@@ -13,6 +13,7 @@ import (
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/config"
+	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
@@ -28,6 +29,7 @@ type Providers struct {
 	Auth         *auth.Service
 	AuthProvider ports.AuthProvider
 	Google       *auth.GoogleOAuth
+	Contacts     *contact.Service
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -76,6 +78,9 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Auth = auth.NewService(issuer, repo)
 	p.AuthProvider = auth.NewProvider(issuer, repo)
 	p.Google = auth.NewGoogleOAuth(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.AppBaseURL+"/auth/google/callback")
+
+	// Domain services
+	p.Contacts = contact.NewService(pool)
 
 	return p, nil
 }

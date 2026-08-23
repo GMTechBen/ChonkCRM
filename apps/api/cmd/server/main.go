@@ -47,6 +47,7 @@ func run() error {
 		Auth:        providers.Auth,
 		Provider:    providers.AuthProvider,
 		Google:      providers.Google,
+		Contacts:    providers.Contacts,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 

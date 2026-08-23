@@ -100,16 +100,20 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 	}
 
 	// Sample custom field defs on contacts
-	customFields := []struct{ key, label, dataType, group string }{
-		{"shirt_size", "Shirt Size", "select", "Merch"},
-		{"trail_skills", "Trail Skills", "multiselect", "Volunteer"},
+	customFields := []struct {
+		key, label, dataType, group, options string
+	}{
+		{"shirt_size", "Shirt Size", "select", "Merch", `["S","M","L","XL"]`},
+		{"trail_skills", "Trail Skills", "multiselect", "Volunteer",
+			`["sawyer","builder","ride_leader","first_aid"]`},
 	}
 	for _, f := range customFields {
 		if _, err := db.Exec(ctx,
-			`INSERT INTO custom_field_defs (entity_type, field_group, key, label, data_type)
-			 VALUES ('contact',$1,$2,$3,$4)
-			 ON CONFLICT (entity_type, key) DO NOTHING`,
-			f.group, f.key, f.label, f.dataType); err != nil {
+			`INSERT INTO custom_field_defs (entity_type, field_group, key, label, data_type, options)
+			 VALUES ('contact',$1,$2,$3,$4,$5::jsonb)
+			 ON CONFLICT (entity_type, key)
+			 DO UPDATE SET label=EXCLUDED.label, data_type=EXCLUDED.data_type, options=EXCLUDED.options`,
+			f.group, f.key, f.label, f.dataType, f.options); err != nil {
 			return fmt.Errorf("seed custom field %s: %w", f.key, err)
 		}
 	}
