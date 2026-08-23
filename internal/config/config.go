@@ -33,6 +33,15 @@ type Config struct {
 
 	LogLevel string // "debug" | "info" | "warn" | "error"
 
+	// Auth
+	AppBaseURL         string        // public base URL (for OAuth redirects)
+	JWTSecret          string        // HS256 signing secret
+	JWTTTL             time.Duration // access token lifetime
+	GoogleClientID     string
+	GoogleClientSecret string
+
+	CORSOrigins []string // allowed browser origins for the SPA
+
 	ShutdownGrace time.Duration
 }
 
@@ -52,7 +61,13 @@ func Load() (Config, error) {
 		SMTPAddr:      getenv("SMTP_ADDR", "localhost:1025"),
 		MailFrom:      getenv("MAIL_FROM", "no-reply@opencrm.local"),
 		LogLevel:      getenv("LOG_LEVEL", "info"),
-		ShutdownGrace: getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
+		AppBaseURL:    getenv("APP_BASE_URL", "http://localhost:8080"),
+		JWTSecret:     getenv("AUTH_JWT_SECRET", "dev-insecure-change-me"),
+		JWTTTL:        getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
+		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
+		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
+		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
 	}
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL is required")
@@ -65,6 +80,16 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func getenvInt(key string, def int) int {

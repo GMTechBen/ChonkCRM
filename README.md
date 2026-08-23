@@ -21,6 +21,7 @@ Postgres and any container host.
 ```bash
 make tidy      # resolve deps, write go.sum (runs in a golang:1.25 container)
 make up        # build + start postgres, api, worker, mailhog, minio
+make seed      # load sample chapters + an admin user
 ```
 
 Then open:
@@ -28,6 +29,24 @@ Then open:
 - API docs (OpenAPI): http://localhost:8080/docs
 - Liveness: http://localhost:8080/healthz — Readiness: http://localhost:8080/readyz
 - MailHog: http://localhost:8025 — MinIO console: http://localhost:9001
+
+Log in with the seeded admin: `admin@opencrm.local` / `REDACTED`
+
+```bash
+curl -s -XPOST localhost:8080/auth/login -H 'content-type: application/json' \
+  -d '{"email":"admin@opencrm.local","password":"REDACTED"}'
+```
+
+### Web admin (SPA)
+
+```bash
+cd apps/web
+corepack pnpm install
+corepack pnpm dev        # http://localhost:5173 (proxied to the API via CORS)
+```
+
+Login supports password, MFA (TOTP), and Google OAuth (set `GOOGLE_CLIENT_ID` /
+`GOOGLE_CLIENT_SECRET` to enable).
 
 `make help` lists all targets. `make down` stops; `make clean` also removes volumes.
 

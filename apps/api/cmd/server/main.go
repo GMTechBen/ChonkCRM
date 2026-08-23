@@ -41,7 +41,14 @@ func run() error {
 	}
 	defer providers.Close()
 
-	handler, _ := httpapi.New(httpapi.Deps{DB: providers.DB, Log: log})
+	handler, _ := httpapi.New(httpapi.Deps{
+		DB:          providers.DB,
+		Log:         log,
+		Auth:        providers.Auth,
+		Provider:    providers.AuthProvider,
+		Google:      providers.Google,
+		CORSOrigins: cfg.CORSOrigins,
+	})
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

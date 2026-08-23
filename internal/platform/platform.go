@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -18,12 +19,15 @@ import (
 
 // Providers holds every resolved dependency for the app.
 type Providers struct {
-	DB     *pgxpool.Pool
-	Blob   ports.BlobStore
-	Secret ports.SecretStore
-	Mail   ports.Mailer
-	SMS    ports.SmsSender
-	Log    *slog.Logger
+	DB           *pgxpool.Pool
+	Blob         ports.BlobStore
+	Secret       ports.SecretStore
+	Mail         ports.Mailer
+	SMS          ports.SmsSender
+	Log          *slog.Logger
+	Auth         *auth.Service
+	AuthProvider ports.AuthProvider
+	Google       *auth.GoogleOAuth
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -64,6 +68,14 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 		pool.Close()
 		return nil, fmt.Errorf("unsupported SMS_ADAPTER %q", cfg.SMSAdapter)
 	}
+
+	// Auth: JWT issuer + DB-backed principal resolution. AUTH_ADAPTER=oidc will
+	// slot an external OIDC provider here in a later phase.
+	repo := auth.NewRepo(pool)
+	issuer := auth.NewTokenIssuer(cfg.JWTSecret, cfg.JWTTTL)
+	p.Auth = auth.NewService(issuer, repo)
+	p.AuthProvider = auth.NewProvider(issuer, repo)
+	p.Google = auth.NewGoogleOAuth(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.AppBaseURL+"/auth/google/callback")
 
 	return p, nil
 }

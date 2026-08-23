@@ -11,27 +11,47 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
 
 // Deps are the collaborators the HTTP layer needs.
 type Deps struct {
-	DB  *pgxpool.Pool
-	Log *slog.Logger
+	DB          *pgxpool.Pool
+	Log         *slog.Logger
+	Auth        *auth.Service
+	Provider    ports.AuthProvider
+	Google      *auth.GoogleOAuth
+	CORSOrigins []string
 }
 
 // New builds the http.Handler and the Huma API. Route groups per domain module
 // register themselves against the returned huma.API in later phases.
+//
+// Middleware order (outermost first): request logging → auth (resolve
+// principal) → audit (record mutations) → Huma mux.
 func New(d Deps) (http.Handler, huma.API) {
 	mux := http.NewServeMux()
 
 	cfg := huma.DefaultConfig("OpenCRM API", "0.1.0")
 	cfg.Info.Description = "Modern, open-source CRM — API-first, AI-agent-accessible. " +
 		"Interactive docs at /docs, OpenAPI spec at /openapi.json."
+	// Declare the bearer security scheme so /docs offers an Authorize button.
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+	}
 	api := humago.New(mux, cfg)
 
 	registerHealth(api, d)
+	registerAuth(api, d)
 
-	return withRequestLogging(d.Log, mux), api
+	var handler http.Handler = mux
+	handler = auditMiddleware(d.DB, d.Log, handler)
+	handler = authMiddleware(d.Provider, handler)
+	handler = corsMiddleware(d.CORSOrigins, handler)
+	handler = withRequestLogging(d.Log, handler)
+	return handler, api
 }
 
 // withRequestLogging is a minimal access log. Auth, RBAC, and audit middleware
