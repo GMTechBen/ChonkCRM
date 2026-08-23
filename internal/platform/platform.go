@@ -25,6 +25,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
+	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
@@ -55,6 +56,7 @@ type Providers struct {
 	Events       *events.Service
 	Commerce     *commerce.Service
 	Volunteer    *volunteer.Service
+	Comms        *comms.Service
 	Bus          *eventbus.Bus
 	River        *river.Client[pgx.Tx]
 	Connectors   *connectors.Service
@@ -135,6 +137,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Events = events.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Commerce = commerce.New(pool, p.Fundraising, p.Contacts)
 	p.Volunteer = volunteer.New(pool, p.Core)
+	p.Comms = comms.New(pool, p.Mail, p.SMS, p.Core, issuer)
 
 	// Insert-only River client for enqueuing jobs from the API; the event bus
 	// fans events out to webhooks + automation.

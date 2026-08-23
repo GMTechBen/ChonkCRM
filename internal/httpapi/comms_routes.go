@@ -1,0 +1,260 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
+)
+
+func registerComms(api huma.API, d Deps) {
+	// ---- Templates ----
+	huma.Register(api, huma.Operation{OperationID: "create-template", Method: http.MethodPost, Path: "/message-templates",
+		Summary: "Create a message template", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name    string `json:"name"`
+				Channel string `json:"channel,omitempty" enum:"email,sms,slack"`
+				Subject string `json:"subject,omitempty"`
+				Body    string `json:"body"`
+			}
+		}) (*struct{ Body comms.Template }, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			t, err := d.Comms.CreateTemplate(ctx, in.Body.Name, in.Body.Channel, in.Body.Subject, in.Body.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body comms.Template }{Body: *t}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "list-templates", Method: http.MethodGet, Path: "/message-templates",
+		Summary: "List templates", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []comms.Template }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			t, err := d.Comms.ListTemplates(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []comms.Template }{Body: t}, nil
+		})
+
+	// ---- Sends ----
+	huma.Register(api, huma.Operation{OperationID: "send-email", Method: http.MethodPost, Path: "/contacts/{id}/send-email",
+		Summary: "Send a template email to a contact", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ContactIDPath
+			Body struct {
+				TemplateID string `json:"template_id" format:"uuid"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.SendEmailToContact(ctx, in.ID, in.Body.TemplateID); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "send-sms", Method: http.MethodPost, Path: "/contacts/{id}/send-sms",
+		Summary: "Send a template SMS to a contact", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ContactIDPath
+			Body struct {
+				TemplateID string `json:"template_id" format:"uuid"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.SendSMSToContact(ctx, in.ID, in.Body.TemplateID); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
+	// ---- Journeys ----
+	huma.Register(api, huma.Operation{OperationID: "create-journey", Method: http.MethodPost, Path: "/journeys",
+		Summary: "Create a journey", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name         string `json:"name"`
+				TriggerEvent string `json:"trigger_event,omitempty"`
+			}
+		}) (*struct{ Body comms.Journey }, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			j, err := d.Comms.CreateJourney(ctx, in.Body.Name, in.Body.TriggerEvent)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body comms.Journey }{Body: *j}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "list-journeys", Method: http.MethodGet, Path: "/journeys",
+		Summary: "List journeys with steps", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []comms.Journey }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			j, err := d.Comms.ListJourneys(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []comms.Journey }{Body: j}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "add-journey-step", Method: http.MethodPost, Path: "/journeys/{id}/steps",
+		Summary: "Add a step to a journey", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				Kind   string         `json:"kind" enum:"email,sms,slack,wait,tag"`
+				Config map[string]any `json:"config,omitempty"`
+			}
+		}) (*struct{ Body comms.Step }, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			st, err := d.Comms.AddStep(ctx, in.ID, in.Body.Kind, in.Body.Config)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body comms.Step }{Body: *st}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "enroll-journey", Method: http.MethodPost, Path: "/journeys/{id}/enroll",
+		Summary: "Enroll a contact in a journey", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				ContactID string `json:"contact_id" format:"uuid"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			return nil, d.Comms.Enroll(ctx, in.ID, in.Body.ContactID)
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "run-journeys-due", Method: http.MethodPost, Path: "/journeys/run-due",
+		Summary: "Process due journey enrollments now", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct {
+			Body struct {
+				Processed int `json:"processed"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			n, err := d.Comms.ProcessDueEnrollments(ctx, time.Now(), 500)
+			if err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					Processed int `json:"processed"`
+				}
+			}{}
+			out.Body.Processed = n
+			return out, nil
+		})
+
+	// ---- Preferences + unsubscribe ----
+	huma.Register(api, huma.Operation{OperationID: "get-preferences", Method: http.MethodGet, Path: "/contacts/{id}/preferences",
+		Summary: "Get a contact's comm preferences", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *ContactIDPath) (*struct{ Body []map[string]any }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			p, err := d.Comms.Preferences(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []map[string]any }{Body: p}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "set-preference", Method: http.MethodPost, Path: "/contacts/{id}/preferences",
+		Summary: "Set a comm preference", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ContactIDPath
+			Body struct {
+				Topic      string `json:"topic,omitempty"`
+				Channel    string `json:"channel,omitempty"`
+				Subscribed bool   `json:"subscribed"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			return nil, d.Comms.SetPreference(ctx, in.ID, in.Body.Topic, in.Body.Channel, in.Body.Subscribed)
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "unsub-link", Method: http.MethodGet, Path: "/contacts/{id}/unsubscribe-link",
+		Summary: "Get a one-click unsubscribe link for a contact", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *ContactIDPath) (*struct {
+			Body struct {
+				Token string `json:"token"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			tok, err := d.Comms.UnsubscribeToken(in.ID)
+			if err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					Token string `json:"token"`
+				}
+			}{}
+			out.Body.Token = tok
+			return out, nil
+		})
+
+	// Public one-click unsubscribe.
+	huma.Register(api, huma.Operation{OperationID: "public-unsubscribe", Method: http.MethodPost, Path: "/public/unsubscribe",
+		Summary: "Unsubscribe via signed token", Tags: []string{"public"}},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Token string `json:"token"`
+			}
+		}) (*struct {
+			Body struct {
+				Status string `json:"status"`
+			}
+		}, error) {
+			if err := d.Comms.Unsubscribe(ctx, in.Body.Token); err != nil {
+				return nil, commsErr(err)
+			}
+			out := &struct {
+				Body struct {
+					Status string `json:"status"`
+				}
+			}{}
+			out.Body.Status = "unsubscribed"
+			return out, nil
+		})
+}
+
+func commsErr(err error) error {
+	var ve *comms.ValidationError
+	switch {
+	case errors.Is(err, comms.ErrNotFound):
+		return huma.Error404NotFound("not found")
+	case errors.As(err, &ve):
+		return huma.Error422UnprocessableEntity(ve.Msg)
+	default:
+		return err
+	}
+}

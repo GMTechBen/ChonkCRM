@@ -22,6 +22,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
+	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -45,6 +46,7 @@ type Deps struct {
 	Events      *events.Service
 	Commerce    *commerce.Service
 	Volunteer   *volunteer.Service
+	Comms       *comms.Service
 	Bus         *eventbus.Bus
 	Connectors  *connectors.Service
 	RecaptchaSecret string
@@ -82,6 +84,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerCommerce(api, d)
 	registerVolunteer(api, d)
 	registerPlatform(api, d)
+	registerComms(api, d)
 	registerPortal(api, d)
 	registerPublic(api, d)
 

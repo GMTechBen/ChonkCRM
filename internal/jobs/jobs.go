@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 )
@@ -220,6 +221,50 @@ func (w *AutomationWorker) runActions(ctx context.Context, actions []action, pay
 			w.Log.Warn("unknown automation action", "type", a.Type)
 		}
 	}
+}
+
+// ---------- Journeys ----------
+
+// JourneyEnrollArgs enrolls a contact into event-triggered journeys.
+type JourneyEnrollArgs struct {
+	Event   string         `json:"event"`
+	Payload map[string]any `json:"payload"`
+}
+
+func (JourneyEnrollArgs) Kind() string { return "journey.enroll" }
+
+// JourneyEnrollWorker enrolls the payload's contact into matching journeys.
+type JourneyEnrollWorker struct {
+	river.WorkerDefaults[JourneyEnrollArgs]
+	Comms *comms.Service
+}
+
+func (w *JourneyEnrollWorker) Work(ctx context.Context, job *river.Job[JourneyEnrollArgs]) error {
+	cid, _ := job.Args.Payload["contact_id"].(string)
+	return w.Comms.EnrollByEvent(ctx, job.Args.Event, cid)
+}
+
+// JourneyTickArgs advances due journey enrollments.
+type JourneyTickArgs struct{}
+
+func (JourneyTickArgs) Kind() string { return "journey.tick" }
+
+// JourneyTickWorker processes due enrollments.
+type JourneyTickWorker struct {
+	river.WorkerDefaults[JourneyTickArgs]
+	Comms *comms.Service
+	Log   *slog.Logger
+}
+
+func (w *JourneyTickWorker) Work(ctx context.Context, _ *river.Job[JourneyTickArgs]) error {
+	n, err := w.Comms.ProcessDueEnrollments(ctx, time.Now(), 200)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		w.Log.Info("journey tick", "processed", n)
+	}
+	return nil
 }
 
 func toFloat(v any) (float64, bool) {

@@ -1,0 +1,284 @@
+// Package comms is the communications + marketing-automation engine: message
+// templates, transactional email/SMS/Slack sends (via the neutral Mailer/
+// SmsSender adapters), engagement scoring, preferences/unsubscribe, and a native
+// Loops-style journey (drip) engine.
+package comms
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+)
+
+// ErrNotFound is returned when an entity is missing.
+var ErrNotFound = errors.New("comms: not found")
+
+// ValidationError signals bad input (HTTP 422).
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
+// Service coordinates communications.
+type Service struct {
+	db     *pgxpool.Pool
+	mail   ports.Mailer
+	sms    ports.SmsSender
+	core   *crmcore.Service
+	issuer *auth.TokenIssuer
+}
+
+// New builds the service.
+func New(db *pgxpool.Pool, mail ports.Mailer, sms ports.SmsSender, core *crmcore.Service, issuer *auth.TokenIssuer) *Service {
+	return &Service{db: db, mail: mail, sms: sms, core: core, issuer: issuer}
+}
+
+// Template is a message template.
+type Template struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Channel string  `json:"channel"`
+	Subject *string `json:"subject,omitempty"`
+	Body    string  `json:"body"`
+}
+
+// ---------- Templates ----------
+
+func (s *Service) CreateTemplate(ctx context.Context, name, channel, subject, body string) (*Template, error) {
+	if channel == "" {
+		channel = "email"
+	}
+	t := &Template{Name: name, Channel: channel, Body: body}
+	if subject != "" {
+		t.Subject = &subject
+	}
+	err := s.db.QueryRow(ctx, `INSERT INTO message_templates (name, channel, subject, body)
+		VALUES ($1,$2,NULLIF($3,''),$4) RETURNING id::text`, name, channel, subject, body).Scan(&t.ID)
+	return t, err
+}
+
+func (s *Service) ListTemplates(ctx context.Context) ([]Template, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, name, channel, subject, body FROM message_templates ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Template{}
+	for rows.Next() {
+		var t Template
+		if err := rows.Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) template(ctx context.Context, id string) (*Template, error) {
+	var t Template
+	err := s.db.QueryRow(ctx, `SELECT id::text, name, channel, subject, body FROM message_templates WHERE id=$1`, id).
+		Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &t, err
+}
+
+// ---------- Contact lookup + rendering ----------
+
+type contactInfo struct {
+	first, last, display, email, phone string
+	doNotEmail, doNotSMS               bool
+}
+
+func (s *Service) contactInfo(ctx context.Context, id string) (*contactInfo, error) {
+	ci := &contactInfo{}
+	err := s.db.QueryRow(ctx, `SELECT COALESCE(first_name,''), COALESCE(last_name,''), display_name,
+		do_not_email, do_not_sms,
+		COALESCE((SELECT address FROM emails WHERE contact_id=c.id ORDER BY is_primary DESC LIMIT 1),''),
+		COALESCE((SELECT number_e164 FROM phones WHERE contact_id=c.id ORDER BY is_primary DESC LIMIT 1),'')
+		FROM contacts c WHERE id=$1 AND deleted_at IS NULL`, id).
+		Scan(&ci.first, &ci.last, &ci.display, &ci.doNotEmail, &ci.doNotSMS, &ci.email, &ci.phone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return ci, err
+}
+
+func render(tmpl string, ci *contactInfo) string {
+	r := strings.NewReplacer(
+		"{{first_name}}", ci.first,
+		"{{last_name}}", ci.last,
+		"{{display_name}}", ci.display,
+		"{{email}}", ci.email,
+	)
+	return r.Replace(tmpl)
+}
+
+// ---------- Sends ----------
+
+// SendEmailToContact renders + sends a template to a contact's primary email,
+// honoring do_not_email + per-topic preferences.
+func (s *Service) SendEmailToContact(ctx context.Context, contactID, templateID string) error {
+	t, err := s.template(ctx, templateID)
+	if err != nil {
+		return err
+	}
+	ci, err := s.contactInfo(ctx, contactID)
+	if err != nil {
+		return err
+	}
+	if ci.email == "" {
+		return &ValidationError{Msg: "contact has no email"}
+	}
+	if ci.doNotEmail || !s.subscribed(ctx, contactID, "email") {
+		_, _ = s.db.Exec(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
+			VALUES ($1,$2,$3,$4,'suppressed')`, contactID, templateID, ci.email, deref(t.Subject))
+		return &ValidationError{Msg: "contact is unsubscribed / do-not-email"}
+	}
+	subject := render(deref(t.Subject), ci)
+	body := render(t.Body, ci)
+	if err := s.mail.Send(ctx, ports.Email{To: []string{ci.email}, Subject: subject, HTML: body}); err != nil {
+		_, _ = s.db.Exec(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
+			VALUES ($1,$2,$3,$4,'failed')`, contactID, templateID, ci.email, subject)
+		return err
+	}
+	_, _ = s.db.Exec(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
+		VALUES ($1,$2,$3,$4,'sent')`, contactID, templateID, ci.email, subject)
+	return nil
+}
+
+// SendSMSToContact renders + sends a template via SMS.
+func (s *Service) SendSMSToContact(ctx context.Context, contactID, templateID string) error {
+	t, err := s.template(ctx, templateID)
+	if err != nil {
+		return err
+	}
+	ci, err := s.contactInfo(ctx, contactID)
+	if err != nil {
+		return err
+	}
+	if ci.phone == "" {
+		return &ValidationError{Msg: "contact has no phone"}
+	}
+	if ci.doNotSMS {
+		return &ValidationError{Msg: "contact is do-not-sms"}
+	}
+	body := render(t.Body, ci)
+	if err := s.sms.Send(ctx, ci.phone, body); err != nil {
+		return err
+	}
+	_, _ = s.db.Exec(ctx, `INSERT INTO sms_sends (contact_id, to_number, body, status) VALUES ($1,$2,$3,'sent')`,
+		contactID, ci.phone, body)
+	return nil
+}
+
+// postSlack posts text to an incoming-webhook URL.
+func postSlack(ctx context.Context, webhookURL, text string) error {
+	if webhookURL == "" {
+		return &ValidationError{Msg: "slack step requires config.webhook_url"}
+	}
+	body, _ := json.Marshal(map[string]string{"text": text})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("slack webhook HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// ---------- Preferences + unsubscribe + engagement ----------
+
+func (s *Service) subscribed(ctx context.Context, contactID, channel string) bool {
+	var sub bool
+	err := s.db.QueryRow(ctx,
+		`SELECT subscribed FROM communication_preferences WHERE contact_id=$1 AND topic='all' AND channel=$2`,
+		contactID, channel).Scan(&sub)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true // opted-in by default
+	}
+	return err == nil && sub
+}
+
+// SetPreference upserts a topic/channel preference.
+func (s *Service) SetPreference(ctx context.Context, contactID, topic, channel string, subscribed bool) error {
+	if topic == "" {
+		topic = "all"
+	}
+	if channel == "" {
+		channel = "email"
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO communication_preferences (contact_id, topic, channel, subscribed)
+		VALUES ($1,$2,$3,$4) ON CONFLICT (contact_id, topic, channel)
+		DO UPDATE SET subscribed=EXCLUDED.subscribed, updated_at=now()`, contactID, topic, channel, subscribed)
+	return err
+}
+
+// Preferences lists a contact's preferences.
+func (s *Service) Preferences(ctx context.Context, contactID string) ([]map[string]any, error) {
+	rows, err := s.db.Query(ctx, `SELECT topic, channel, subscribed FROM communication_preferences WHERE contact_id=$1`, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var topic, channel string
+		var sub bool
+		if err := rows.Scan(&topic, &channel, &sub); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{"topic": topic, "channel": channel, "subscribed": sub})
+	}
+	return out, rows.Err()
+}
+
+// UnsubscribeToken returns a signed token for a one-click unsubscribe link.
+func (s *Service) UnsubscribeToken(contactID string) (string, error) {
+	return s.issuer.IssueWithTTL(contactID, "unsub", "", 365*24*time.Hour)
+}
+
+// Unsubscribe verifies a token and opts the contact out of email.
+func (s *Service) Unsubscribe(ctx context.Context, token string) error {
+	claims, err := s.issuer.Parse(token)
+	if err != nil || claims.Kind != "unsub" {
+		return &ValidationError{Msg: "invalid unsubscribe token"}
+	}
+	if err := s.SetPreference(ctx, claims.Subject, "all", "email", false); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE contacts SET do_not_email=true, updated_at=now() WHERE id=$1`, claims.Subject)
+	return err
+}
+
+// BumpEngagement adjusts a contact's engagement score.
+func (s *Service) BumpEngagement(ctx context.Context, contactID string, delta int) {
+	_, _ = s.db.Exec(ctx, `INSERT INTO engagement_scores (contact_id, score) VALUES ($1,$2)
+		ON CONFLICT (contact_id) DO UPDATE SET score=engagement_scores.score+$2, updated_at=now()`, contactID, delta)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

@@ -73,4 +73,8 @@ func (b *Bus) Publish(ctx context.Context, event string, payload map[string]any)
 	if _, err := b.river.Insert(ctx, jobs.AutomationArgs{Event: event, Payload: payload}, nil); err != nil {
 		b.log.Warn("eventbus enqueue automation", "err", err)
 	}
+	// Enroll into event-triggered journeys.
+	if _, err := b.river.Insert(ctx, jobs.JourneyEnrollArgs{Event: event, Payload: payload}, nil); err != nil {
+		b.log.Warn("eventbus enqueue journey", "err", err)
+	}
 }

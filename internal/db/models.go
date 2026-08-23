@@ -128,6 +128,15 @@ type Chapter struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CommunicationPreference struct {
+	ID         pgtype.UUID        `json:"id"`
+	ContactID  pgtype.UUID        `json:"contact_id"`
+	Topic      string             `json:"topic"`
+	Channel    string             `json:"channel"`
+	Subscribed bool               `json:"subscribed"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Connector struct {
 	ID        pgtype.UUID        `json:"id"`
 	Name      string             `json:"name"`
@@ -264,6 +273,31 @@ type Email struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type EmailEvent struct {
+	ID          int64              `json:"id"`
+	EmailSendID pgtype.UUID        `json:"email_send_id"`
+	Type        string             `json:"type"`
+	At          pgtype.Timestamptz `json:"at"`
+}
+
+type EmailSend struct {
+	ID         pgtype.UUID        `json:"id"`
+	ContactID  pgtype.UUID        `json:"contact_id"`
+	TemplateID pgtype.UUID        `json:"template_id"`
+	ToEmail    string             `json:"to_email"`
+	Subject    *string            `json:"subject"`
+	Status     string             `json:"status"`
+	OpenedAt   pgtype.Timestamptz `json:"opened_at"`
+	ClickedAt  pgtype.Timestamptz `json:"clicked_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type EngagementScore struct {
+	ContactID pgtype.UUID        `json:"contact_id"`
+	Score     int32              `json:"score"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Event struct {
 	ID           pgtype.UUID        `json:"id"`
 	Slug         string             `json:"slug"`
@@ -358,6 +392,42 @@ type Inventory struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Journey struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	TriggerEvent *string            `json:"trigger_event"`
+	IsActive     bool               `json:"is_active"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type JourneyEnrollment struct {
+	ID          pgtype.UUID        `json:"id"`
+	JourneyID   pgtype.UUID        `json:"journey_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	CurrentStep int32              `json:"current_step"`
+	Status      string             `json:"status"`
+	NextRunAt   pgtype.Timestamptz `json:"next_run_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type JourneyEvent struct {
+	ID           int64              `json:"id"`
+	EnrollmentID pgtype.UUID        `json:"enrollment_id"`
+	StepPosition int32              `json:"step_position"`
+	Detail       *string            `json:"detail"`
+	At           pgtype.Timestamptz `json:"at"`
+}
+
+type JourneyStep struct {
+	ID        pgtype.UUID        `json:"id"`
+	JourneyID pgtype.UUID        `json:"journey_id"`
+	Position  int32              `json:"position"`
+	Kind      string             `json:"kind"`
+	Config    []byte             `json:"config"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type List struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`
@@ -422,6 +492,16 @@ type MembershipType struct {
 	LegacyCiviID     *int64             `json:"legacy_civi_id"`
 	LegacyTable      *string            `json:"legacy_table"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type MessageTemplate struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	Channel   string             `json:"channel"`
+	Subject   *string            `json:"subject"`
+	Body      string             `json:"body"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Note struct {
@@ -693,6 +773,15 @@ type Skill struct {
 	ID        pgtype.UUID        `json:"id"`
 	Name      string             `json:"name"`
 	Category  *string            `json:"category"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type SmsSend struct {
+	ID        pgtype.UUID        `json:"id"`
+	ContactID pgtype.UUID        `json:"contact_id"`
+	ToNumber  string             `json:"to_number"`
+	Body      string             `json:"body"`
+	Status    string             `json:"status"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 

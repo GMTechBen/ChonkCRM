@@ -123,6 +123,8 @@ func run() error {
 	river.AddWorker(workers, &MembershipReminderWorker{ms: providers.Membership, log: log})
 	river.AddWorker(workers, &jobs.WebhookDeliverWorker{DB: pool, Log: log})
 	river.AddWorker(workers, &jobs.AutomationWorker{DB: pool, Core: providers.Core, Lists: providers.Lists, Log: log})
+	river.AddWorker(workers, &jobs.JourneyEnrollWorker{Comms: providers.Comms})
+	river.AddWorker(workers, &jobs.JourneyTickWorker{Comms: providers.Comms, Log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
@@ -136,6 +138,11 @@ func run() error {
 			river.NewPeriodicJob(
 				river.PeriodicInterval(24*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return MembershipReminderArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(1*time.Minute),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.JourneyTickArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},
