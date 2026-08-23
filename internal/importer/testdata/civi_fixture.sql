@@ -105,3 +105,26 @@ INSERT INTO civicrm_membership VALUES
   (1,1,1,'2025-01-01','2025-01-01','2026-12-31',NULL),
   (2,2,2,'2024-06-01','2024-06-01','2026-05-31',NULL),
   (3,3,1,'2025-01-01','2025-01-01','2026-12-31',1);  -- household member of #1
+
+CREATE TABLE IF NOT EXISTS civicrm_event (
+  id INT PRIMARY KEY, title VARCHAR(255), is_public TINYINT DEFAULT 1,
+  max_participants INT, start_date DATETIME, end_date DATETIME, is_active TINYINT DEFAULT 1
+);
+INSERT INTO civicrm_event VALUES
+  (1,'Trail Work Day',1,20,'2026-05-01 09:00:00','2026-05-01 15:00:00',1),
+  (2,'Youth MTB Camp',1,10,'2026-07-01 09:00:00','2026-07-05 15:00:00',1);
+
+CREATE TABLE IF NOT EXISTS civicrm_participant (
+  id INT PRIMARY KEY, contact_id INT, event_id INT, status_id INT, fee_amount DECIMAL(20,2)
+);
+INSERT INTO civicrm_participant VALUES
+  (1,1,1,1,0),      -- registered
+  (2,2,1,2,0),      -- attended
+  (3,3,2,1,50.00);  -- registered, paid
+
+CREATE TABLE IF NOT EXISTS cividiscount_item (
+  id INT PRIMARY KEY, code VARCHAR(64), amount DECIMAL(20,2), amount_type VARCHAR(32), count_max INT
+);
+INSERT INTO cividiscount_item VALUES
+  (1,'EARLYBIRD',15,'percentage',100),
+  (2,'FIVEOFF',5.00,'fixed',50);

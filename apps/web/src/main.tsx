@@ -9,6 +9,8 @@ import { Contacts } from "./pages/Contacts";
 import { ContactProfile } from "./pages/ContactProfile";
 import { Lists } from "./pages/Lists";
 import { Fundraising } from "./pages/Fundraising";
+import { Events } from "./pages/Events";
+import { EventDetail } from "./pages/EventDetail";
 import { token } from "./lib/api";
 
 const queryClient = new QueryClient();
@@ -28,6 +30,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
           <Route path="/lists" element={<RequireAuth><Lists /></RequireAuth>} />
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
+          <Route path="/events" element={<RequireAuth><Events /></RequireAuth>} />
+          <Route path="/events/:id" element={<RequireAuth><EventDetail /></RequireAuth>} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

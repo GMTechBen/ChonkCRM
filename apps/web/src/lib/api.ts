@@ -68,6 +68,9 @@ export interface DonationPage { id: string; slug: string; title: string; allow_r
 export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
 export interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
 export interface Membership { id: string; type_name: string; tier?: string; status: string; end_date?: string; auto_renew: boolean }
+export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
+export interface EventItem { id: string; slug: string; title: string; event_type?: string; status: string; capacity: number; registered: number; start_at?: string; location?: string; prices?: EventPrice[] }
+export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -101,6 +104,19 @@ export const api = {
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
       post<DonationPage>("/donation-pages", body),
     p2pPages: () => get<P2PPage[]>("/p2p"),
+  },
+  events: {
+    list: () => get<EventItem[]>("/events"),
+    get: (id: string) => get<EventItem>(`/events/${id}`),
+    create: (body: { slug: string; title: string; event_type?: string; capacity?: number }) =>
+      post<EventItem>("/events", body),
+    addPrice: (id: string, label: string, amount_cents: number) =>
+      post<EventPrice>(`/events/${id}/prices`, { label, amount_cents }),
+    participants: (id: string) => get<Registration[]>(`/events/${id}/participants`),
+    register: (id: string, contact_id: string, price_id?: string) =>
+      post<Registration>(`/events/${id}/register`, { contact_id, price_id, method: "card", token: "tok_web" }),
+    checkin: (regId: string) => post<Registration>(`/registrations/${regId}/checkin`, {}),
+    forContact: (contactId: string) => get<Registration[]>(`/contacts/${contactId}/registrations`),
   },
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),

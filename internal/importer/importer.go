@@ -34,6 +34,9 @@ type Report struct {
 	P2PPages        Pair `json:"p2p_pages"`
 	MembershipTypes Pair `json:"membership_types"`
 	Memberships     Pair `json:"memberships"`
+	Events          Pair `json:"events"`
+	Registrations   Pair `json:"registrations"`
+	PromoCodes      Pair `json:"promo_codes"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -60,6 +63,8 @@ type Importer struct {
 	membershipTypeMap map[int64]string
 	// legacyMembershipID -> new membership UUID
 	membershipMap map[int64]string
+	// legacyEventID -> new event UUID
+	eventMap map[int64]string
 }
 
 // New opens the MySQL source and returns an Importer. parseTime is forced on so
@@ -81,7 +86,8 @@ func New(ctx context.Context, mysqlDSN string, pg *pgxpool.Pool, log *slog.Logge
 	}
 	return &Importer{my: my, pg: pg, log: log,
 		contactMap: map[int64]string{}, tagMap: map[int64]string{}, fundMap: map[int64]string{},
-		membershipTypeMap: map[int64]string{}, membershipMap: map[int64]string{}}, nil
+		membershipTypeMap: map[int64]string{}, membershipMap: map[int64]string{},
+		eventMap: map[int64]string{}}, nil
 }
 
 // Close releases the MySQL connection.
@@ -126,7 +132,152 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importMemberships(ctx, r); err != nil {
 		return nil, fmt.Errorf("memberships: %w", err)
 	}
+	if err := i.importEvents(ctx, r); err != nil {
+		return nil, fmt.Errorf("events: %w", err)
+	}
+	if err := i.importParticipants(ctx, r); err != nil {
+		return nil, fmt.Errorf("participants: %w", err)
+	}
+	if err := i.importDiscounts(ctx, r); err != nil {
+		return nil, fmt.Errorf("discounts: %w", err)
+	}
 	return r, nil
+}
+
+func civiParticipantStatus(id int64) string {
+	switch id {
+	case 2:
+		return "attended"
+	case 4:
+		return "cancelled"
+	default:
+		return "registered"
+	}
+}
+
+func (i *Importer) importEvents(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_event") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(title,''), COALESCE(is_public,1),
+		COALESCE(max_participants,0), start_date, end_date, COALESCE(is_active,1)
+		FROM civicrm_event`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, cap int64
+		var title string
+		var isPublic, active int
+		var startAt, endAt *time.Time
+		if err := rows.Scan(&id, &title, &isPublic, &cap, &startAt, &endAt, &active); err != nil {
+			return err
+		}
+		status := "active"
+		if active == 0 {
+			status = "completed"
+		}
+		var newID string
+		err := i.pg.QueryRow(ctx, `INSERT INTO events
+			(slug, title, capacity, is_public, status, start_at, end_at, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'civicrm_event')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET title=EXCLUDED.title, capacity=EXCLUDED.capacity, updated_at=now()
+			RETURNING id::text`,
+			slugify(title, id), firstNonEmpty(title, "Event"), cap, isPublic == 1, status, startAt, endAt, id).Scan(&newID)
+		if err != nil {
+			return err
+		}
+		i.eventMap[id] = newID
+		r.Events.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Events.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_event")
+	return nil
+}
+
+func (i *Importer) importParticipants(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_participant") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(contact_id,0), COALESCE(event_id,0),
+		COALESCE(status_id,1), COALESCE(fee_amount,0) FROM civicrm_participant`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, contactID, eventID, statusID int64
+		var fee float64
+		if err := rows.Scan(&id, &contactID, &eventID, &statusID, &fee); err != nil {
+			return err
+		}
+		newContact, ok1 := i.contactMap[contactID]
+		newEvent, ok2 := i.eventMap[eventID]
+		if !ok1 || !ok2 {
+			continue
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO registrations
+			(event_id, contact_id, status, amount_cents, source, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,'civi',$5,'civicrm_participant')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET status=EXCLUDED.status, amount_cents=EXCLUDED.amount_cents, updated_at=now()`,
+			newEvent, newContact, civiParticipantStatus(statusID), int64(fee*100+0.5), id); err != nil {
+			return err
+		}
+		r.Registrations.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Registrations.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_participant")
+	return nil
+}
+
+func (i *Importer) importDiscounts(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "cividiscount_item") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(code,''), COALESCE(amount,0),
+		COALESCE(amount_type,''), COALESCE(count_max,0) FROM cividiscount_item`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, countMax int64
+		var code, amountType string
+		var amount float64
+		if err := rows.Scan(&id, &code, &amount, &amountType, &countMax); err != nil {
+			return err
+		}
+		if code == "" {
+			continue
+		}
+		dtype := "amount"
+		value := int64(amount*100 + 0.5)
+		if strings.Contains(strings.ToLower(amountType), "perc") {
+			dtype = "percent"
+			value = int64(amount + 0.5)
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO promo_codes
+			(code, discount_type, discount_value, max_uses, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,'cividiscount_item')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET discount_type=EXCLUDED.discount_type, discount_value=EXCLUDED.discount_value`,
+			code, dtype, value, countMax, id); err != nil {
+			return err
+		}
+		r.PromoCodes.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.PromoCodes.Source = i.sourceCount(ctx, "SELECT count(*) FROM cividiscount_item")
+	return nil
 }
 
 func civiDurationUnit(u string) string {
