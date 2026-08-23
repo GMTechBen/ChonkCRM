@@ -72,6 +72,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerMemberships(api, d)
 	registerEvents(api, d)
 	registerCommerce(api, d)
+	registerPortal(api, d)
 	registerPublic(api, d)
 
 	var handler http.Handler = mux

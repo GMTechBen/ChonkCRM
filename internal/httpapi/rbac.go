@@ -31,6 +31,19 @@ func requirePermission(ctx context.Context, perm string) (*ports.Principal, erro
 	return nil, huma.Error403Forbidden("missing permission: " + perm)
 }
 
+// requireConstituent enforces that the caller is a logged-in constituent
+// (portal user), not a staff user.
+func requireConstituent(ctx context.Context) (*ports.Principal, error) {
+	p, err := requirePrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.Kind != "constituent" {
+		return nil, huma.Error403Forbidden("constituent account required")
+	}
+	return p, nil
+}
+
 func hasPermission(p *ports.Principal, perm string) bool {
 	module := perm
 	if i := strings.IndexByte(perm, '.'); i >= 0 {

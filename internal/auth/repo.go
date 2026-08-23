@@ -87,9 +87,11 @@ func (r *Repo) LoadAuthz(ctx context.Context, userID string) (*Authz, error) {
 	}
 
 	// If any assignment is unscoped (chapter_id IS NULL), the user is global.
+	// COALESCE guards bool_or over an empty set (returns NULL) — e.g. constituents
+	// and staff with no role assignments.
 	var hasGlobal bool
 	if err := r.db.QueryRow(ctx,
-		`SELECT bool_or(chapter_id IS NULL) FROM role_assignments WHERE user_id = $1`,
+		`SELECT COALESCE(bool_or(chapter_id IS NULL), false) FROM role_assignments WHERE user_id = $1`,
 		userID).Scan(&hasGlobal); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}

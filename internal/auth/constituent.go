@@ -79,6 +79,57 @@ func (c *ConstituentAuth) Register(ctx context.Context, email, password, first, 
 	return c.issuer.Issue(constID, "constituent", email)
 }
 
+// ContactID resolves the contact a constituent is linked to.
+func (c *ConstituentAuth) ContactID(ctx context.Context, constituentID string) (string, error) {
+	var id string
+	err := c.db.QueryRow(ctx, `SELECT contact_id::text FROM constituents WHERE id=$1`, constituentID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrInvalidCredentials
+	}
+	return id, err
+}
+
+// Profile returns the constituent's display name + email.
+func (c *ConstituentAuth) Profile(ctx context.Context, constituentID string) (contactID, name, email string, err error) {
+	err = c.db.QueryRow(ctx,
+		`SELECT cn.contact_id::text, c.display_name, cn.email
+		 FROM constituents cn JOIN contacts c ON c.id=cn.contact_id WHERE cn.id=$1`,
+		constituentID).Scan(&contactID, &name, &email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrInvalidCredentials
+	}
+	return
+}
+
+// Entitlements computes access grants from a contact's active memberships:
+// always "member" plus "member:<tier>" for each active tier.
+func (c *ConstituentAuth) Entitlements(ctx context.Context, contactID string) ([]string, error) {
+	rows, err := c.db.Query(ctx, `
+		SELECT DISTINCT COALESCE(mt.tier, lower(mt.name))
+		FROM memberships m JOIN membership_types mt ON mt.id=m.type_id
+		WHERE m.contact_id=$1 AND (m.end_date IS NULL OR m.end_date >= current_date)`, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ents := []string{}
+	member := false
+	for rows.Next() {
+		var tier string
+		if err := rows.Scan(&tier); err != nil {
+			return nil, err
+		}
+		member = true
+		if tier != "" {
+			ents = append(ents, "member:"+tier)
+		}
+	}
+	if member {
+		ents = append([]string{"member"}, ents...)
+	}
+	return ents, rows.Err()
+}
+
 // Login authenticates a constituent and returns an access token.
 func (c *ConstituentAuth) Login(ctx context.Context, email, password string) (string, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
