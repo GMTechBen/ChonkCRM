@@ -17,10 +17,15 @@ vet:
 
 sqlc-verify:
   stage: check
-  image: sqlc/sqlc:latest
-  before_script: []
+  # The sqlc/sqlc image is distroless (no shell), so install the prebuilt binary
+  # in the golang image and fail if committed generated code is stale.
+  variables:
+    SQLC_VERSION: "1.31.1"
   script:
-    - sqlc diff   # fails if generated code is stale vs. queries/schema
+    - wget -q "https://downloads.sqlc.dev/sqlc_${SQLC_VERSION}_linux_amd64.tar.gz" -O /tmp/sqlc.tgz
+    - tar -xzf /tmp/sqlc.tgz -C /usr/local/bin sqlc
+    - sqlc generate
+    - git diff --exit-code -- internal/db || (echo "generated code is stale — run 'make sqlc' and commit"; exit 1)
 
 test:
   stage: test

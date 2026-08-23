@@ -8,6 +8,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Activity struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	Type         string             `json:"type"`
+	Subject      *string            `json:"subject"`
+	Body         *string            `json:"body"`
+	Direction    *string            `json:"direction"`
+	Medium       *string            `json:"medium"`
+	OccurredAt   pgtype.Timestamptz `json:"occurred_at"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	CreatedBy    pgtype.UUID        `json:"created_by"`
+	SourceType   *string            `json:"source_type"`
+	SourceID     pgtype.UUID        `json:"source_id"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type Address struct {
 	ID         pgtype.UUID        `json:"id"`
 	ContactID  pgtype.UUID        `json:"contact_id"`
@@ -33,6 +50,22 @@ type AuditLog struct {
 	EntityID   string             `json:"entity_id"`
 	Changes    []byte             `json:"changes"`
 	At         pgtype.Timestamptz `json:"at"`
+}
+
+type Campaign struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	Description  *string            `json:"description"`
+	GoalCents    int64              `json:"goal_cents"`
+	Currency     string             `json:"currency"`
+	Status       string             `json:"status"`
+	StartDate    pgtype.Date        `json:"start_date"`
+	EndDate      pgtype.Date        `json:"end_date"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	ParentID     pgtype.UUID        `json:"parent_id"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type Chapter struct {
@@ -69,6 +102,20 @@ type Contact struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	SearchTsv        interface{}        `json:"search_tsv"`
+}
+
+type ContactRelationship struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactAID   pgtype.UUID        `json:"contact_a_id"`
+	ContactBID   pgtype.UUID        `json:"contact_b_id"`
+	TypeID       pgtype.UUID        `json:"type_id"`
+	StartDate    pgtype.Date        `json:"start_date"`
+	EndDate      pgtype.Date        `json:"end_date"`
+	IsActive     bool               `json:"is_active"`
+	Description  *string            `json:"description"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type CustomFieldDef struct {
@@ -98,12 +145,114 @@ type Email struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Fund struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	Code         *string            `json:"code"`
+	GlCode       *string            `json:"gl_code"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	IsDeductible bool               `json:"is_deductible"`
+	IsActive     bool               `json:"is_active"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type Identity struct {
 	ID        pgtype.UUID        `json:"id"`
 	UserID    pgtype.UUID        `json:"user_id"`
 	Provider  string             `json:"provider"`
 	Subject   string             `json:"subject"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type List struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	Description  *string            `json:"description"`
+	Kind         string             `json:"kind"`
+	Filter       []byte             `json:"filter"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ListMember struct {
+	ListID    pgtype.UUID        `json:"list_id"`
+	ContactID pgtype.UUID        `json:"contact_id"`
+	AddedAt   pgtype.Timestamptz `json:"added_at"`
+}
+
+type MatchingGift struct {
+	ID                pgtype.UUID        `json:"id"`
+	PaymentID         pgtype.UUID        `json:"payment_id"`
+	EmployerContactID pgtype.UUID        `json:"employer_contact_id"`
+	AmountCents       int64              `json:"amount_cents"`
+	Status            string             `json:"status"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type Note struct {
+	ID           pgtype.UUID        `json:"id"`
+	EntityType   string             `json:"entity_type"`
+	EntityID     pgtype.UUID        `json:"entity_id"`
+	Subject      *string            `json:"subject"`
+	Body         string             `json:"body"`
+	AuthorID     pgtype.UUID        `json:"author_id"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Order struct {
+	ID              pgtype.UUID        `json:"id"`
+	ContactID       pgtype.UUID        `json:"contact_id"`
+	Status          string             `json:"status"`
+	Currency        string             `json:"currency"`
+	TotalCents      int64              `json:"total_cents"`
+	Source          *string            `json:"source"`
+	CampaignID      pgtype.UUID        `json:"campaign_id"`
+	ChapterID       pgtype.UUID        `json:"chapter_id"`
+	RecurringPlanID pgtype.UUID        `json:"recurring_plan_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	LegacyCiviID    *int64             `json:"legacy_civi_id"`
+	LegacyTable     *string            `json:"legacy_table"`
+}
+
+type OrderItem struct {
+	ID                 pgtype.UUID        `json:"id"`
+	OrderID            pgtype.UUID        `json:"order_id"`
+	Kind               string             `json:"kind"`
+	Label              *string            `json:"label"`
+	AmountCents        int64              `json:"amount_cents"`
+	Quantity           int32              `json:"quantity"`
+	FundID             pgtype.UUID        `json:"fund_id"`
+	NonDeductibleCents int64              `json:"non_deductible_cents"`
+	TaxCents           int64              `json:"tax_cents"`
+	EntityType         *string            `json:"entity_type"`
+	EntityID           pgtype.UUID        `json:"entity_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type Payment struct {
+	ID             pgtype.UUID        `json:"id"`
+	OrderID        pgtype.UUID        `json:"order_id"`
+	ContactID      pgtype.UUID        `json:"contact_id"`
+	AmountCents    int64              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Method         string             `json:"method"`
+	Processor      string             `json:"processor"`
+	ProcessorTxnID *string            `json:"processor_txn_id"`
+	Status         string             `json:"status"`
+	FeeCents       int64              `json:"fee_cents"`
+	NetCents       int64              `json:"net_cents"`
+	CheckNumber    *string            `json:"check_number"`
+	ReceivedAt     pgtype.Timestamptz `json:"received_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	LegacyCiviID   *int64             `json:"legacy_civi_id"`
+	LegacyTable    *string            `json:"legacy_table"`
 }
 
 type Permission struct {
@@ -119,6 +268,61 @@ type Phone struct {
 	IsPrimary  bool               `json:"is_primary"`
 	SmsOk      bool               `json:"sms_ok"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Receipt struct {
+	ID              pgtype.UUID        `json:"id"`
+	ContactID       pgtype.UUID        `json:"contact_id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	Kind            string             `json:"kind"`
+	DeductibleCents int64              `json:"deductible_cents"`
+	Currency        string             `json:"currency"`
+	PeriodYear      *int32             `json:"period_year"`
+	PdfKey          *string            `json:"pdf_key"`
+	IssuedAt        pgtype.Timestamptz `json:"issued_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type RecurringPlan struct {
+	ID                      pgtype.UUID        `json:"id"`
+	ContactID               pgtype.UUID        `json:"contact_id"`
+	AmountCents             int64              `json:"amount_cents"`
+	Currency                string             `json:"currency"`
+	Frequency               string             `json:"frequency"`
+	IntervalCount           int32              `json:"interval_count"`
+	FundID                  pgtype.UUID        `json:"fund_id"`
+	CampaignID              pgtype.UUID        `json:"campaign_id"`
+	Processor               string             `json:"processor"`
+	ProcessorSubscriptionID *string            `json:"processor_subscription_id"`
+	PaymentToken            *string            `json:"payment_token"`
+	Status                  string             `json:"status"`
+	NextRunAt               pgtype.Timestamptz `json:"next_run_at"`
+	InstallmentsTotal       int32              `json:"installments_total"`
+	InstallmentsDone        int32              `json:"installments_done"`
+	FailureCount            int32              `json:"failure_count"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	LegacyCiviID            *int64             `json:"legacy_civi_id"`
+	LegacyTable             *string            `json:"legacy_table"`
+}
+
+type Refund struct {
+	ID                pgtype.UUID        `json:"id"`
+	PaymentID         pgtype.UUID        `json:"payment_id"`
+	AmountCents       int64              `json:"amount_cents"`
+	Reason            *string            `json:"reason"`
+	ProcessorRefundID *string            `json:"processor_refund_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type RelationshipType struct {
+	ID           pgtype.UUID        `json:"id"`
+	NameAB       string             `json:"name_a_b"`
+	NameBA       string             `json:"name_b_a"`
+	Description  *string            `json:"description"`
+	IsActive     bool               `json:"is_active"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type Role struct {
@@ -140,6 +344,34 @@ type RoleAssignment struct {
 type RolePermission struct {
 	RoleID       pgtype.UUID `json:"role_id"`
 	PermissionID pgtype.UUID `json:"permission_id"`
+}
+
+type SoftCredit struct {
+	ID          pgtype.UUID        `json:"id"`
+	PaymentID   pgtype.UUID        `json:"payment_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	AmountCents int64              `json:"amount_cents"`
+	Type        string             `json:"type"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type Tag struct {
+	ID           pgtype.UUID        `json:"id"`
+	Name         string             `json:"name"`
+	Label        string             `json:"label"`
+	ParentID     pgtype.UUID        `json:"parent_id"`
+	Color        *string            `json:"color"`
+	UsedFor      string             `json:"used_for"`
+	IsActive     bool               `json:"is_active"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type Taggable struct {
+	TagID      pgtype.UUID        `json:"tag_id"`
+	EntityType string             `json:"entity_type"`
+	EntityID   pgtype.UUID        `json:"entity_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type User struct {

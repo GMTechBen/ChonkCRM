@@ -28,7 +28,7 @@ const createContact = `-- name: CreateContact :one
 INSERT INTO contacts (kind, first_name, last_name, org_name, display_name,
                       lifecycle_stage, source, primary_chapter_id, custom)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at
+RETURNING id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at, search_tsv
 `
 
 type CreateContactParams struct {
@@ -79,12 +79,13 @@ func (q *Queries) CreateContact(ctx context.Context, arg CreateContactParams) (C
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.SearchTsv,
 	)
 	return i, err
 }
 
 const getContact = `-- name: GetContact :one
-SELECT id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at FROM contacts
+SELECT id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at, search_tsv FROM contacts
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -114,12 +115,13 @@ func (q *Queries) GetContact(ctx context.Context, id pgtype.UUID) (Contact, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.SearchTsv,
 	)
 	return i, err
 }
 
 const listContacts = `-- name: ListContacts :many
-SELECT id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at FROM contacts
+SELECT id, kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_minor, do_not_email, do_not_phone, do_not_sms, is_deceased, preferred_channel, primary_chapter_id, custom, legacy_civi_id, legacy_table, created_at, updated_at, deleted_at, search_tsv FROM contacts
 WHERE deleted_at IS NULL
   AND ($1::uuid IS NULL OR primary_chapter_id = $1)
 ORDER BY lower(display_name)
@@ -164,6 +166,7 @@ func (q *Queries) ListContacts(ctx context.Context, arg ListContactsParams) ([]C
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.SearchTsv,
 		); err != nil {
 			return nil, err
 		}
