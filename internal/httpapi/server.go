@@ -14,6 +14,8 @@ import (
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
 
@@ -25,6 +27,8 @@ type Deps struct {
 	Provider    ports.AuthProvider
 	Google      *auth.GoogleOAuth
 	Contacts    *contact.Service
+	Core        *crmcore.Service
+	Lists       *lists.Service
 	CORSOrigins []string
 }
 
@@ -48,6 +52,9 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerHealth(api, d)
 	registerAuth(api, d)
 	registerContacts(api, d)
+	registerEngagement(api, d)
+	registerLists(api, d)
+	registerDedupe(api, d)
 
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)

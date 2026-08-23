@@ -48,6 +48,8 @@ func run() error {
 		Provider:    providers.AuthProvider,
 		Google:      providers.Google,
 		Contacts:    providers.Contacts,
+		Core:        providers.Core,
+		Lists:       providers.Lists,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 
