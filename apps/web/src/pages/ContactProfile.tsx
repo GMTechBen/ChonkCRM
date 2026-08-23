@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../lib/api";
+import { api, money } from "../lib/api";
 import { Layout } from "../components/Layout";
 
 export function ContactProfile() {
@@ -13,11 +13,34 @@ export function ContactProfile() {
   const rels = useQuery({ queryKey: ["rels", id], queryFn: () => api.contacts.relationships(id) });
   const tags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
 
+  const giving = useQuery({ queryKey: ["giving", id], queryFn: () => api.fundraising.giving(id) });
+  const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
+
   const [note, setNote] = useState("");
   const addNote = useMutation({
     mutationFn: () => api.contacts.addNote(id, "", note),
     onSuccess: () => { setNote(""); qc.invalidateQueries({ queryKey: ["notes", id] }); },
   });
+
+  const [amount, setAmount] = useState("");
+  const [fundId, setFundId] = useState("");
+  const [method, setMethod] = useState("cash");
+  const addDonation = useMutation({
+    mutationFn: () => api.fundraising.recordDonation({
+      contact_id: id,
+      amount_cents: Math.round(parseFloat(amount || "0") * 100),
+      fund_id: fundId || undefined,
+      method,
+    }),
+    onSuccess: () => {
+      setAmount("");
+      qc.invalidateQueries({ queryKey: ["giving", id] });
+      qc.invalidateQueries({ queryKey: ["acts", id] });
+    },
+  });
+  const givingTotal = (giving.data ?? [])
+    .filter((o) => o.status === "completed")
+    .reduce((s, o) => s + o.total_cents, 0);
 
   const c = contact.data;
   const tagLabels = (c?.tag_ids ?? []).map(
@@ -114,6 +137,62 @@ export function ContactProfile() {
                   </ul>
                 ) : (
                   <p className="text-sm text-slate-400">No notes yet</p>
+                )}
+              </Panel>
+
+              <Panel title={`Giving · ${money(givingTotal)} lifetime`}>
+                <div className="mb-3 flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="block text-xs text-slate-500">Amount</label>
+                    <input
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="50.00"
+                      className="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-500">Fund</label>
+                    <select value={fundId} onChange={(e) => setFundId(e.target.value)}
+                      className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                      <option value="">—</option>
+                      {funds.data?.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-500">Method</label>
+                    <select value={method} onChange={(e) => setMethod(e.target.value)}
+                      className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                      <option value="cash">Cash</option>
+                      <option value="check">Check</option>
+                      <option value="card">Card</option>
+                    </select>
+                  </div>
+                  <button
+                    disabled={!amount || addDonation.isPending}
+                    onClick={() => addDonation.mutate()}
+                    className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Record gift
+                  </button>
+                </div>
+                {giving.data?.length ? (
+                  <table className="w-full text-sm">
+                    <tbody>
+                      {giving.data.map((o) => (
+                        <tr key={o.id} className="border-b border-slate-100">
+                          <td className="py-1.5 text-slate-800">{money(o.total_cents, o.currency)}</td>
+                          <td className="py-1.5 text-slate-500">{o.payments?.[0]?.method ?? "—"}</td>
+                          <td className="py-1.5">
+                            <span className={`rounded-full px-2 py-0.5 text-xs ${o.status === "completed" ? "bg-green-100 text-green-700" : o.status.includes("refund") ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{o.status}</span>
+                          </td>
+                          <td className="py-1.5 text-right text-xs text-slate-400">{new Date(o.created_at).toLocaleDateString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="text-sm text-slate-400">No gifts yet</p>
                 )}
               </Panel>
 

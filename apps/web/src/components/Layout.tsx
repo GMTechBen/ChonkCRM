@@ -5,6 +5,7 @@ const nav = [
   { to: "/", label: "Dashboard" },
   { to: "/contacts", label: "Contacts" },
   { to: "/lists", label: "Lists & Segments" },
+  { to: "/fundraising", label: "Fundraising" },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {

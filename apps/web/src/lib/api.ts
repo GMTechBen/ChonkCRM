@@ -56,6 +56,15 @@ export interface Tag { id: string; name: string; label: string; color?: string }
 export interface List { id: string; name: string; kind: string; count: number; filter: Record<string, unknown> }
 export interface Member { id: string; display_name: string }
 
+export interface Fund { id: string; name: string; code?: string; is_deductible: boolean }
+export interface Campaign { id: string; name: string; goal_cents: number; raised_cents: number; status: string }
+export interface OrderItem { kind: string; amount_cents: number; fund_id?: string }
+export interface Payment { id: string; amount_cents: number; method: string; status: string; net_cents: number }
+export interface Order { id: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[] }
+export interface DonationInput { contact_id: string; amount_cents: number; fund_id?: string; campaign_id?: string; method?: string }
+export interface SummaryBucket { key: string; label: string; cents: number; count: number }
+export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
+
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
   verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
@@ -78,4 +87,14 @@ export const api = {
     all: () => get<List[]>("/lists"),
     members: (id: string) => get<Member[]>(`/lists/${id}/members`),
   },
+  fundraising: {
+    funds: () => get<Fund[]>("/funds"),
+    campaigns: () => get<Campaign[]>("/campaigns"),
+    recordDonation: (body: DonationInput) => post<Order>("/donations", body),
+    giving: (contactId: string) => get<Order[]>(`/contacts/${contactId}/giving`),
+    summary: () => get<Summary>("/reports/giving-summary"),
+  },
 };
+
+export const money = (cents: number, currency = "USD") =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
