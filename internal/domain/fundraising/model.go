@@ -1,0 +1,134 @@
+// Package fundraising implements funds, campaigns, and the unified order model
+// (orders -> order_items + payments), recurring plans, refunds, and receipts.
+// All money is integer cents.
+package fundraising
+
+import "time"
+
+// Fund is a designation money is allocated to.
+type Fund struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Code         *string `json:"code,omitempty"`
+	GLCode       *string `json:"gl_code,omitempty"`
+	ChapterID    *string `json:"chapter_id,omitempty"`
+	IsDeductible bool    `json:"is_deductible"`
+	IsActive     bool    `json:"is_active"`
+}
+
+// Campaign is an appeal with a goal; RaisedCents is computed.
+type Campaign struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	GoalCents  int64   `json:"goal_cents"`
+	Currency   string  `json:"currency"`
+	Status     string  `json:"status"`
+	ChapterID  *string `json:"chapter_id,omitempty"`
+	RaisedCents int64  `json:"raised_cents"`
+}
+
+// OrderItem is one line of an order.
+type OrderItem struct {
+	ID                 string  `json:"id"`
+	Kind               string  `json:"kind"`
+	Label              *string `json:"label,omitempty"`
+	AmountCents        int64   `json:"amount_cents"`
+	Quantity           int     `json:"quantity"`
+	FundID             *string `json:"fund_id,omitempty"`
+	NonDeductibleCents int64   `json:"non_deductible_cents"`
+}
+
+// Payment is a payment against an order.
+type Payment struct {
+	ID             string    `json:"id"`
+	OrderID        string    `json:"order_id"`
+	ContactID      string    `json:"contact_id"`
+	AmountCents    int64     `json:"amount_cents"`
+	Currency       string    `json:"currency"`
+	Method         string    `json:"method"`
+	Processor      string    `json:"processor"`
+	ProcessorTxnID *string   `json:"processor_txn_id,omitempty"`
+	Status         string    `json:"status"`
+	FeeCents       int64     `json:"fee_cents"`
+	NetCents       int64     `json:"net_cents"`
+	ReceivedAt     time.Time `json:"received_at"`
+}
+
+// Order is a checkout container.
+type Order struct {
+	ID          string      `json:"id"`
+	ContactID   string      `json:"contact_id"`
+	Status      string      `json:"status"`
+	Currency    string      `json:"currency"`
+	TotalCents  int64       `json:"total_cents"`
+	Source      *string     `json:"source,omitempty"`
+	CampaignID  *string     `json:"campaign_id,omitempty"`
+	ChapterID   *string     `json:"chapter_id,omitempty"`
+	CreatedAt   time.Time   `json:"created_at"`
+	Items       []OrderItem `json:"items,omitempty"`
+	Payments    []Payment   `json:"payments,omitempty"`
+}
+
+// RecurringPlan is a scheduled recurring gift.
+type RecurringPlan struct {
+	ID               string     `json:"id"`
+	ContactID        string     `json:"contact_id"`
+	AmountCents      int64      `json:"amount_cents"`
+	Currency         string     `json:"currency"`
+	Frequency        string     `json:"frequency"`
+	IntervalCount    int        `json:"interval_count"`
+	FundID           *string    `json:"fund_id,omitempty"`
+	CampaignID       *string    `json:"campaign_id,omitempty"`
+	Processor        string     `json:"processor"`
+	Status           string     `json:"status"`
+	NextRunAt        *time.Time `json:"next_run_at,omitempty"`
+	InstallmentsTotal int       `json:"installments_total"`
+	InstallmentsDone  int       `json:"installments_done"`
+	FailureCount      int       `json:"failure_count"`
+}
+
+// DonationInput records a single gift.
+type DonationInput struct {
+	ContactID          string  `json:"contact_id"`
+	AmountCents        int64   `json:"amount_cents"`
+	Currency           string  `json:"currency,omitempty"`
+	FundID             *string `json:"fund_id,omitempty"`
+	CampaignID         *string `json:"campaign_id,omitempty"`
+	ChapterID          *string `json:"chapter_id,omitempty"`
+	Method             string  `json:"method,omitempty"` // cash|check|card|ach|other
+	Token              string  `json:"token,omitempty"`  // card processor token
+	CheckNumber        string  `json:"check_number,omitempty"`
+	Source             string  `json:"source,omitempty"`
+	NonDeductibleCents int64   `json:"non_deductible_cents,omitempty"`
+	SoftCreditContactID *string `json:"soft_credit_contact_id,omitempty"`
+}
+
+// RecurringInput creates a recurring plan.
+type RecurringInput struct {
+	ContactID         string     `json:"contact_id"`
+	AmountCents       int64      `json:"amount_cents"`
+	Currency          string     `json:"currency,omitempty"`
+	Frequency         string     `json:"frequency,omitempty"`
+	IntervalCount     int        `json:"interval_count,omitempty"`
+	FundID            *string    `json:"fund_id,omitempty"`
+	CampaignID        *string    `json:"campaign_id,omitempty"`
+	Token             string     `json:"token,omitempty"`
+	StartAt           *time.Time `json:"start_at,omitempty"`
+	InstallmentsTotal int        `json:"installments_total,omitempty"`
+}
+
+// SummaryBucket is an aggregate row.
+type SummaryBucket struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Cents  int64  `json:"cents"`
+	Count  int64  `json:"count"`
+}
+
+// Summary is a financial rollup.
+type Summary struct {
+	TotalCents  int64           `json:"total_cents"`
+	Count       int64           `json:"count"`
+	ByFund      []SummaryBucket `json:"by_fund"`
+	ByCampaign  []SummaryBucket `json:"by_campaign"`
+}

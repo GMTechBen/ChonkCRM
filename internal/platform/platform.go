@@ -15,8 +15,10 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
+	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
 
@@ -27,6 +29,7 @@ type Providers struct {
 	Secret       ports.SecretStore
 	Mail         ports.Mailer
 	SMS          ports.SmsSender
+	Pay          ports.PaymentProcessor
 	Log          *slog.Logger
 	Auth         *auth.Service
 	AuthProvider ports.AuthProvider
@@ -34,6 +37,7 @@ type Providers struct {
 	Contacts     *contact.Service
 	Core         *crmcore.Service
 	Lists        *lists.Service
+	Fundraising  *fundraising.Service
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -75,6 +79,22 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 		return nil, fmt.Errorf("unsupported SMS_ADAPTER %q", cfg.SMSAdapter)
 	}
 
+	switch cfg.PayAdapter {
+	case "manual":
+		p.Pay = payments.NewManual()
+	case "mock":
+		p.Pay = payments.NewMock()
+	case "stripe":
+		if cfg.StripeSecretKey == "" {
+			pool.Close()
+			return nil, fmt.Errorf("PAY_ADAPTER=stripe requires STRIPE_SECRET_KEY")
+		}
+		p.Pay = payments.NewStripe(cfg.StripeSecretKey)
+	default:
+		pool.Close()
+		return nil, fmt.Errorf("unsupported PAY_ADAPTER %q", cfg.PayAdapter)
+	}
+
 	// Auth: JWT issuer + DB-backed principal resolution. AUTH_ADAPTER=oidc will
 	// slot an external OIDC provider here in a later phase.
 	repo := auth.NewRepo(pool)
@@ -87,6 +107,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Contacts = contact.NewService(pool)
 	p.Core = crmcore.New(pool)
 	p.Lists = lists.New(pool)
+	p.Fundraising = fundraising.NewService(pool, p.Pay, p.Core)
 
 	return p, nil
 }

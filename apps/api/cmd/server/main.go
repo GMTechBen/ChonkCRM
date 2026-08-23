@@ -50,6 +50,7 @@ func run() error {
 		Contacts:    providers.Contacts,
 		Core:        providers.Core,
 		Lists:       providers.Lists,
+		Fundraising: providers.Fundraising,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 

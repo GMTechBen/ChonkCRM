@@ -50,25 +50,44 @@ type SmsSender interface {
 	Send(ctx context.Context, to, body string) error
 }
 
-// PaymentIntentRequest starts a payment.
-type PaymentIntentRequest struct {
+// ChargeRequest is an immediate charge (offline record, simulated, or real card
+// via a saved token/payment-method).
+type ChargeRequest struct {
 	AmountCents int64
 	Currency    string
+	Method      string // cash|check|card|ach|other
+	Token       string // processor payment-method/token for card charges
 	Description string
 	Metadata    map[string]string
 }
 
-// PaymentIntentResult is the gateway's response.
-type PaymentIntentResult struct {
-	ID           string
-	ClientSecret string
-	Status       string
+// ChargeResult is the gateway's response to a charge.
+type ChargeResult struct {
+	ProcessorTxnID string
+	Status         string // completed|pending|failed
+	FeeCents       int64
+	NetCents       int64
 }
 
-// PaymentProcessor abstracts payment gateways: Stripe (primary), iATS (legacy).
+// RefundRequest refunds a prior charge (full or partial).
+type RefundRequest struct {
+	ProcessorTxnID string
+	AmountCents    int64
+	Reason         string
+}
+
+// RefundResult is the gateway's response to a refund.
+type RefundResult struct {
+	ProcessorRefundID string
+	Status            string
+}
+
+// PaymentProcessor abstracts payment gateways: manual (offline), mock (testing),
+// Stripe (primary), iATS (legacy).
 type PaymentProcessor interface {
 	Name() string
-	CreatePaymentIntent(ctx context.Context, req PaymentIntentRequest) (PaymentIntentResult, error)
+	Charge(ctx context.Context, req ChargeRequest) (ChargeResult, error)
+	Refund(ctx context.Context, req RefundRequest) (RefundResult, error)
 }
 
 // Enqueuer submits background jobs. Backed by River (in-Postgres) in every

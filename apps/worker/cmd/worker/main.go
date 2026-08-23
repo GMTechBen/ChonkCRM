@@ -1,10 +1,6 @@
 // Command worker runs background jobs via River (Postgres-backed queue). It runs
 // as a separate always-on process (a Fly worker / second Cloud Run service in
-// prod) but shares the same database as the API — no external broker.
-//
-// Phase 0 registers a single demo job to prove the pipeline end-to-end;
-// real jobs (recurring billing, imports, webhook delivery, email/SMS/Slack
-// sends, journeys) land with their modules.
+// prod) sharing the same database as the API — no external broker.
 package main
 
 import (
@@ -14,14 +10,16 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 
 	"gitlab.com/gmtech1/opencrm/internal/config"
+	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/observability"
+	"gitlab.com/gmtech1/opencrm/internal/platform"
 )
 
 // HeartbeatArgs is a trivial demo job.
@@ -42,6 +40,27 @@ func (w *HeartbeatWorker) Work(_ context.Context, job *river.Job[HeartbeatArgs])
 	return nil
 }
 
+// RecurringBillingArgs triggers a pass over due recurring plans.
+type RecurringBillingArgs struct{}
+
+func (RecurringBillingArgs) Kind() string { return "recurring_billing" }
+
+// RecurringBillingWorker charges all recurring plans whose next_run_at has passed.
+type RecurringBillingWorker struct {
+	river.WorkerDefaults[RecurringBillingArgs]
+	fr  *fundraising.Service
+	log *slog.Logger
+}
+
+func (w *RecurringBillingWorker) Work(ctx context.Context, _ *river.Job[RecurringBillingArgs]) error {
+	n, err := w.fr.ChargeDueRecurring(ctx, time.Now(), 500)
+	if err != nil {
+		return err
+	}
+	w.log.Info("recurring billing pass", "processed", n)
+	return nil
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
@@ -59,11 +78,12 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	providers, err := platform.Build(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer providers.Close()
+	pool := providers.DB
 
 	// Ensure River's own tables exist (idempotent).
 	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
@@ -76,22 +96,27 @@ func run() error {
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &HeartbeatWorker{log: log})
+	river.AddWorker(workers, &RecurringBillingWorker{fr: providers.Fundraising, log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 10},
-		},
+		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
 		Workers: workers,
+		PeriodicJobs: []*river.PeriodicJob{
+			river.NewPeriodicJob(
+				river.PeriodicInterval(1*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return RecurringBillingArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+		},
 	})
 	if err != nil {
 		return err
 	}
 
-	log.Info("worker starting")
+	log.Info("worker starting", "pay_adapter", providers.Pay.Name())
 	if err := client.Start(ctx); err != nil {
 		return err
 	}
-
 	<-ctx.Done()
 	log.Info("worker stopping")
 	stopCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)

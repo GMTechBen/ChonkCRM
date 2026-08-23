@@ -40,6 +40,8 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 
+	StripeSecretKey string
+
 	CORSOrigins []string // allowed browser origins for the SPA
 
 	ShutdownGrace time.Duration
@@ -56,7 +58,7 @@ func Load() (Config, error) {
 		MailAdapter:   getenv("MAIL_ADAPTER", "smtp"),
 		SMSAdapter:    getenv("SMS_ADAPTER", "log"),
 		AuthAdapter:   getenv("AUTH_ADAPTER", "local"),
-		PayAdapter:    getenv("PAY_ADAPTER", "stripe"),
+		PayAdapter:    getenv("PAY_ADAPTER", "manual"),
 		BlobLocalDir:  getenv("BLOB_LOCAL_DIR", "./.data/blobs"),
 		SMTPAddr:      getenv("SMTP_ADDR", "localhost:1025"),
 		MailFrom:      getenv("MAIL_FROM", "no-reply@opencrm.local"),
@@ -66,6 +68,7 @@ func Load() (Config, error) {
 		JWTTTL:        getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
 		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
+		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),
 		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
 	}
