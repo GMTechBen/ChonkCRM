@@ -50,3 +50,28 @@ INSERT INTO civicrm_tag VALUES (1,'Volunteer','Volunteers'),(2,'Donor','Donors')
 INSERT INTO civicrm_entity_tag VALUES
   (1,1,1,'civicrm_contact'),
   (2,2,2,'civicrm_contact');
+
+CREATE TABLE IF NOT EXISTS civicrm_financial_type (
+  id INT PRIMARY KEY, name VARCHAR(64), is_deductible TINYINT DEFAULT 1
+);
+INSERT INTO civicrm_financial_type VALUES (1,'Donation',1),(2,'Event Fee',0);
+
+CREATE TABLE IF NOT EXISTS civicrm_contribution (
+  id INT PRIMARY KEY, contact_id INT, financial_type_id INT,
+  total_amount DECIMAL(20,2), currency VARCHAR(3), contribution_status_id INT,
+  trxn_id VARCHAR(255), source VARCHAR(255), receive_date DATETIME, is_test TINYINT DEFAULT 0
+);
+INSERT INTO civicrm_contribution VALUES
+  (1,1,1,100.00,'USD',1,'ch_1','web','2026-01-15 10:00:00',0),
+  (2,2,1,50.00,'USD',1,'ch_2','mail','2026-02-01 09:00:00',0),
+  (3,3,1,250.00,'USD',1,'ch_3','event','2026-03-10 12:00:00',0),
+  (4,1,1,25.00,'USD',2,'ch_4','web','2026-03-20 08:00:00',0),  -- pending (excluded from money total)
+  (5,2,1,999.00,'USD',1,'ch_5','test','2026-03-21 08:00:00',1); -- is_test (excluded)
+
+CREATE TABLE IF NOT EXISTS civicrm_contribution_recur (
+  id INT PRIMARY KEY, contact_id INT, amount DECIMAL(20,2), currency VARCHAR(3),
+  frequency_unit VARCHAR(16), frequency_interval INT,
+  next_sched_contribution_date DATETIME, installments INT DEFAULT 0
+);
+INSERT INTO civicrm_contribution_recur VALUES
+  (1,1,20.00,'USD','month',1,'2026-04-01 00:00:00',0);

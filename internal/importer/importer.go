@@ -13,6 +13,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"strings"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,11 +22,17 @@ import (
 
 // Report captures source vs. target counts per entity for parity checks.
 type Report struct {
-	Contacts  Pair `json:"contacts"`
-	Emails    Pair `json:"emails"`
-	Phones    Pair `json:"phones"`
-	Addresses Pair `json:"addresses"`
-	Tags      Pair `json:"tags"`
+	Contacts      Pair `json:"contacts"`
+	Emails        Pair `json:"emails"`
+	Phones        Pair `json:"phones"`
+	Addresses     Pair `json:"addresses"`
+	Tags          Pair `json:"tags"`
+	Funds         Pair `json:"funds"`
+	Contributions Pair `json:"contributions"`
+	Recurring     Pair `json:"recurring"`
+	// TotalContributedCents lets us reconcile money source vs. target.
+	SourceContributedCents int64 `json:"source_contributed_cents"`
+	TargetContributedCents int64 `json:"target_contributed_cents"`
 }
 
 // Pair is a source/target count.
@@ -42,10 +50,20 @@ type Importer struct {
 	contactMap map[int64]string
 	// legacyTagID -> new tag UUID
 	tagMap map[int64]string
+	// legacyFinancialTypeID -> new fund UUID
+	fundMap map[int64]string
 }
 
-// New opens the MySQL source and returns an Importer.
+// New opens the MySQL source and returns an Importer. parseTime is forced on so
+// DATE/DATETIME columns scan into time.Time.
 func New(ctx context.Context, mysqlDSN string, pg *pgxpool.Pool, log *slog.Logger) (*Importer, error) {
+	if !strings.Contains(mysqlDSN, "parseTime") {
+		sep := "?"
+		if strings.Contains(mysqlDSN, "?") {
+			sep = "&"
+		}
+		mysqlDSN += sep + "parseTime=true"
+	}
 	my, err := sql.Open("mysql", mysqlDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open mysql: %w", err)
@@ -54,7 +72,7 @@ func New(ctx context.Context, mysqlDSN string, pg *pgxpool.Pool, log *slog.Logge
 		return nil, fmt.Errorf("ping mysql: %w", err)
 	}
 	return &Importer{my: my, pg: pg, log: log,
-		contactMap: map[int64]string{}, tagMap: map[int64]string{}}, nil
+		contactMap: map[int64]string{}, tagMap: map[int64]string{}, fundMap: map[int64]string{}}, nil
 }
 
 // Close releases the MySQL connection.
@@ -78,7 +96,204 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importTags(ctx, r); err != nil {
 		return nil, fmt.Errorf("tags: %w", err)
 	}
+	if err := i.importFunds(ctx, r); err != nil {
+		return nil, fmt.Errorf("funds: %w", err)
+	}
+	if err := i.importContributions(ctx, r); err != nil {
+		return nil, fmt.Errorf("contributions: %w", err)
+	}
+	if err := i.importRecurring(ctx, r); err != nil {
+		return nil, fmt.Errorf("recurring: %w", err)
+	}
 	return r, nil
+}
+
+// civiContribStatus maps CiviCRM contribution_status_id to our order/payment status.
+func civiContribStatus(id int64) string {
+	switch id {
+	case 1:
+		return "completed"
+	case 3:
+		return "cancelled"
+	case 4:
+		return "failed"
+	case 7:
+		return "refunded"
+	default:
+		return "pending"
+	}
+}
+
+func civiFrequency(unit string) string {
+	switch unit {
+	case "day", "week", "month", "year":
+		return unit
+	default:
+		return "month"
+	}
+}
+
+func (i *Importer) importFunds(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_financial_type") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx,
+		`SELECT id, name, COALESCE(is_deductible,1) FROM civicrm_financial_type`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		var ded int
+		if err := rows.Scan(&id, &name, &ded); err != nil {
+			return err
+		}
+		var newID string
+		err := i.pg.QueryRow(ctx, `INSERT INTO funds (name, is_deductible, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,'civicrm_financial_type')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET name=EXCLUDED.name, is_deductible=EXCLUDED.is_deductible
+			RETURNING id::text`, name, ded == 1, id).Scan(&newID)
+		if err != nil {
+			return err
+		}
+		i.fundMap[id] = newID
+		r.Funds.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Funds.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_financial_type")
+	return nil
+}
+
+func (i *Importer) importContributions(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_contribution") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, contact_id,
+		COALESCE(financial_type_id,0), COALESCE(total_amount,0), COALESCE(currency,'USD'),
+		COALESCE(contribution_status_id,1), COALESCE(trxn_id,''), COALESCE(source,''),
+		receive_date, COALESCE(is_test,0)
+		FROM civicrm_contribution WHERE COALESCE(is_test,0)=0`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, contactID, finType, statusID int64
+		var amount float64
+		var currency, trxn, source string
+		var receiveDate *time.Time
+		var isTest int
+		if err := rows.Scan(&id, &contactID, &finType, &amount, &currency, &statusID,
+			&trxn, &source, &receiveDate, &isTest); err != nil {
+			return err
+		}
+		newContact, ok := i.contactMap[contactID]
+		if !ok {
+			continue // contact wasn't imported (deleted/missing)
+		}
+		cents := int64(amount*100 + 0.5)
+		status := civiContribStatus(statusID)
+		var fundID any
+		if f, ok := i.fundMap[finType]; ok {
+			fundID = f
+		}
+		recv := time.Now()
+		if receiveDate != nil {
+			recv = *receiveDate
+		}
+
+		// Upsert order by legacy id, then rebuild its children (idempotent).
+		var orderID string
+		if err := i.pg.QueryRow(ctx, `INSERT INTO orders
+			(contact_id, status, currency, total_cents, source, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,'civicrm_contribution')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET status=EXCLUDED.status, total_cents=EXCLUDED.total_cents, updated_at=now()
+			RETURNING id::text`, newContact, status, currency, cents, source, id).Scan(&orderID); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx, `DELETE FROM order_items WHERE order_id=$1`, orderID); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx, `DELETE FROM payments WHERE order_id=$1`, orderID); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO order_items (order_id, kind, label, amount_cents, fund_id)
+			VALUES ($1,'donation','Contribution',$2,$3)`, orderID, cents, fundID); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO payments
+			(order_id, contact_id, amount_cents, currency, method, processor, processor_txn_id,
+			 status, net_cents, received_at, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,'other','import',NULLIF($5,''),$6,$3,$7,$8,'civicrm_contribution')`,
+			orderID, newContact, cents, currency, trxn, status, recv, id); err != nil {
+			return err
+		}
+		r.Contributions.Target++
+		if status == "completed" {
+			r.TargetContributedCents += cents
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Contributions.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_contribution WHERE COALESCE(is_test,0)=0")
+	// Source money total for completed contributions (status 1), in cents.
+	var srcDollars float64
+	_ = i.my.QueryRowContext(ctx,
+		`SELECT COALESCE(sum(total_amount),0) FROM civicrm_contribution
+		 WHERE COALESCE(is_test,0)=0 AND contribution_status_id=1`).Scan(&srcDollars)
+	r.SourceContributedCents = int64(srcDollars*100 + 0.5)
+	return nil
+}
+
+func (i *Importer) importRecurring(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_contribution_recur") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, contact_id, COALESCE(amount,0),
+		COALESCE(currency,'USD'), COALESCE(frequency_unit,'month'), COALESCE(frequency_interval,1),
+		next_sched_contribution_date, COALESCE(installments,0)
+		FROM civicrm_contribution_recur`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, contactID, interval, installments int64
+		var amount float64
+		var currency, unit string
+		var nextDate *time.Time
+		if err := rows.Scan(&id, &contactID, &amount, &currency, &unit, &interval, &nextDate, &installments); err != nil {
+			return err
+		}
+		newContact, ok := i.contactMap[contactID]
+		if !ok {
+			continue
+		}
+		cents := int64(amount*100 + 0.5)
+		_, err := i.pg.Exec(ctx, `INSERT INTO recurring_plans
+			(contact_id, amount_cents, currency, frequency, interval_count, processor,
+			 status, next_run_at, installments_total, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,'import','active',$6,$7,$8,'civicrm_contribution_recur')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET amount_cents=EXCLUDED.amount_cents, next_run_at=EXCLUDED.next_run_at, updated_at=now()`,
+			newContact, cents, currency, civiFrequency(unit), interval, nextDate, installments, id)
+		if err != nil {
+			return err
+		}
+		r.Recurring.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Recurring.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_contribution_recur")
+	return nil
 }
 
 func kindFromCivi(t string) string {
