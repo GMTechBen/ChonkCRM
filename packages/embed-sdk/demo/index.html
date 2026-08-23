@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hugo site — donation embed demo</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; background: #f8fafc; }
+      .hero { background: linear-gradient(135deg,#0ea5e9,#0f172a); color:#fff; padding:60px 20px; text-align:center; }
+      .hero h1 { margin:0; font-size:32px; }
+      .content { max-width: 720px; margin: -40px auto 60px; padding: 0 20px; }
+    </style>
+  </head>
+  <body>
+    <div class="hero">
+      <h1>Chonk Cat Collective</h1>
+      <p>Protecting and building trails across Washington</p>
+    </div>
+    <div class="content">
+      <!-- Drop-in donation widget -->
+      <div id="give"></div>
+    </div>
+
+    <!-- Built widget bundle -->
+    <script src="../dist/opencrm-embed.js"></script>
+    <script>
+      OpenCRM.mountDonation("#give", {
+        apiUrl: "http://localhost:8080",
+        pageSlug: "spring",
+      });
+    </script>
+  </body>
+</html>

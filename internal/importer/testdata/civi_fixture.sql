@@ -75,3 +75,16 @@ CREATE TABLE IF NOT EXISTS civicrm_contribution_recur (
 );
 INSERT INTO civicrm_contribution_recur VALUES
   (1,1,20.00,'USD','month',1,'2026-04-01 00:00:00',0);
+
+CREATE TABLE IF NOT EXISTS civicrm_contribution_page (
+  id INT PRIMARY KEY, title VARCHAR(255), intro_text TEXT,
+  is_active TINYINT DEFAULT 1, financial_type_id INT, campaign_id INT
+);
+INSERT INTO civicrm_contribution_page VALUES
+  (1,'General Donation','Support our trails',1,1,NULL),
+  (2,'Spring Appeal 2026','Give this spring',1,1,NULL);
+
+CREATE TABLE IF NOT EXISTS civicrm_pcp (
+  id INT PRIMARY KEY, contact_id INT, title VARCHAR(255), goal_amount DECIMAL(20,2)
+);
+INSERT INTO civicrm_pcp VALUES (1,1,'Terry Rides for Trails',1000.00);

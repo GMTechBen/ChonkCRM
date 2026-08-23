@@ -64,6 +64,8 @@ export interface Order { id: string; status: string; total_cents: number; curren
 export interface DonationInput { contact_id: string; amount_cents: number; fund_id?: string; campaign_id?: string; method?: string }
 export interface SummaryBucket { key: string; label: string; cents: number; count: number }
 export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
+export interface DonationPage { id: string; slug: string; title: string; allow_recurring: boolean; config: { preset_amounts?: number[] } }
+export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -93,6 +95,10 @@ export const api = {
     recordDonation: (body: DonationInput) => post<Order>("/donations", body),
     giving: (contactId: string) => get<Order[]>(`/contacts/${contactId}/giving`),
     summary: () => get<Summary>("/reports/giving-summary"),
+    donationPages: () => get<DonationPage[]>("/donation-pages"),
+    createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
+      post<DonationPage>("/donation-pages", body),
+    p2pPages: () => get<P2PPage[]>("/p2p"),
   },
 };
 

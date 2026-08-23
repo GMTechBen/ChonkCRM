@@ -30,6 +30,8 @@ type Report struct {
 	Funds         Pair `json:"funds"`
 	Contributions Pair `json:"contributions"`
 	Recurring     Pair `json:"recurring"`
+	DonationPages Pair `json:"donation_pages"`
+	P2PPages      Pair `json:"p2p_pages"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -105,7 +107,114 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importRecurring(ctx, r); err != nil {
 		return nil, fmt.Errorf("recurring: %w", err)
 	}
+	if err := i.importContributionPages(ctx, r); err != nil {
+		return nil, fmt.Errorf("contribution_pages: %w", err)
+	}
+	if err := i.importPCP(ctx, r); err != nil {
+		return nil, fmt.Errorf("pcp: %w", err)
+	}
 	return r, nil
+}
+
+// slugify makes a URL-safe, unique-per-legacy-id slug.
+func slugify(title string, id int64) string {
+	var b strings.Builder
+	prev := false
+	for _, r := range strings.ToLower(title) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prev = false
+		} else if !prev {
+			b.WriteByte('-')
+			prev = true
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if s == "" {
+		s = "page"
+	}
+	return fmt.Sprintf("%s-%d", s, id)
+}
+
+func (i *Importer) importContributionPages(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_contribution_page") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(title,''), COALESCE(intro_text,''),
+		COALESCE(is_active,1), COALESCE(financial_type_id,0), COALESCE(campaign_id,0)
+		FROM civicrm_contribution_page`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, finType, campID int64
+		var title, intro string
+		var active int
+		if err := rows.Scan(&id, &title, &intro, &active, &finType, &campID); err != nil {
+			return err
+		}
+		var fundID any
+		if f, ok := i.fundMap[finType]; ok {
+			fundID = f
+		}
+		var introPtr any
+		if intro != "" {
+			introPtr = intro
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO donation_pages
+			(slug, title, intro, default_fund_id, is_active, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,$6,'civicrm_contribution_page')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET title=EXCLUDED.title, intro=EXCLUDED.intro, updated_at=now()`,
+			slugify(title, id), firstNonEmpty(title, "Donation"), introPtr, fundID, active == 1, id); err != nil {
+			return err
+		}
+		r.DonationPages.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.DonationPages.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_contribution_page")
+	return nil
+}
+
+func (i *Importer) importPCP(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_pcp") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(contact_id,0), COALESCE(title,''),
+		COALESCE(goal_amount,0) FROM civicrm_pcp`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, contactID int64
+		var title string
+		var goal float64
+		if err := rows.Scan(&id, &contactID, &title, &goal); err != nil {
+			return err
+		}
+		var owner any
+		if c, ok := i.contactMap[contactID]; ok {
+			owner = c
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO p2p_pages
+			(slug, title, owner_contact_id, goal_cents, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,'civicrm_pcp')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET title=EXCLUDED.title, goal_cents=EXCLUDED.goal_cents`,
+			slugify(title, id), firstNonEmpty(title, "Fundraiser"), owner, int64(goal*100+0.5), id); err != nil {
+			return err
+		}
+		r.P2PPages.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.P2PPages.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_pcp")
+	return nil
 }
 
 // civiContribStatus maps CiviCRM contribution_status_id to our order/payment status.
