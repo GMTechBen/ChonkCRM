@@ -18,6 +18,7 @@ import (
 
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/observability"
 	"gitlab.com/gmtech1/opencrm/internal/platform"
 )
@@ -61,6 +62,27 @@ func (w *RecurringBillingWorker) Work(ctx context.Context, _ *river.Job[Recurrin
 	return nil
 }
 
+// MembershipReminderArgs triggers a pass over soon-to-expire memberships.
+type MembershipReminderArgs struct{}
+
+func (MembershipReminderArgs) Kind() string { return "membership_reminder" }
+
+// MembershipReminderWorker logs reminders for memberships expiring within 30 days.
+type MembershipReminderWorker struct {
+	river.WorkerDefaults[MembershipReminderArgs]
+	ms  *membership.Service
+	log *slog.Logger
+}
+
+func (w *MembershipReminderWorker) Work(ctx context.Context, _ *river.Job[MembershipReminderArgs]) error {
+	n, err := w.ms.RemindExpiring(ctx, 30)
+	if err != nil {
+		return err
+	}
+	w.log.Info("membership reminder pass", "reminded", n)
+	return nil
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
@@ -97,6 +119,7 @@ func run() error {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &HeartbeatWorker{log: log})
 	river.AddWorker(workers, &RecurringBillingWorker{fr: providers.Fundraising, log: log})
+	river.AddWorker(workers, &MembershipReminderWorker{ms: providers.Membership, log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
@@ -105,6 +128,11 @@ func run() error {
 			river.NewPeriodicJob(
 				river.PeriodicInterval(1*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return RecurringBillingArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(24*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return MembershipReminderArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},
