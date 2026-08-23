@@ -41,6 +41,19 @@ type Address struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type ApiKey struct {
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Prefix      string             `json:"prefix"`
+	KeyHash     string             `json:"key_hash"`
+	Permissions []string           `json:"permissions"`
+	ChapterID   pgtype.UUID        `json:"chapter_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	LastUsedAt  pgtype.Timestamptz `json:"last_used_at"`
+	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	ActorID    pgtype.UUID        `json:"actor_id"`
@@ -50,6 +63,16 @@ type AuditLog struct {
 	EntityID   string             `json:"entity_id"`
 	Changes    []byte             `json:"changes"`
 	At         pgtype.Timestamptz `json:"at"`
+}
+
+type AutomationRule struct {
+	ID         pgtype.UUID        `json:"id"`
+	Name       string             `json:"name"`
+	Trigger    string             `json:"trigger"`
+	Conditions []byte             `json:"conditions"`
+	Actions    []byte             `json:"actions"`
+	IsActive   bool               `json:"is_active"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type Campaign struct {
@@ -103,6 +126,23 @@ type Chapter struct {
 	IsActive       bool               `json:"is_active"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Connector struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	Kind      string             `json:"kind"`
+	Config    []byte             `json:"config"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type ConnectorRun struct {
+	ID          int64              `json:"id"`
+	ConnectorID pgtype.UUID        `json:"connector_id"`
+	Status      string             `json:"status"`
+	Detail      *string            `json:"detail"`
+	At          pgtype.Timestamptz `json:"at"`
 }
 
 type Constituent struct {
@@ -630,6 +670,15 @@ type RolePermission struct {
 	PermissionID pgtype.UUID `json:"permission_id"`
 }
 
+type RuleRun struct {
+	ID      int64              `json:"id"`
+	RuleID  pgtype.UUID        `json:"rule_id"`
+	Event   string             `json:"event"`
+	Matched bool               `json:"matched"`
+	Detail  *string            `json:"detail"`
+	At      pgtype.Timestamptz `json:"at"`
+}
+
 type Shipment struct {
 	ID            pgtype.UUID        `json:"id"`
 	FulfillmentID pgtype.UUID        `json:"fulfillment_id"`
@@ -673,6 +722,25 @@ type Taggable struct {
 	EntityType string             `json:"entity_type"`
 	EntityID   pgtype.UUID        `json:"entity_id"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Team struct {
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description"`
+	ChapterID   pgtype.UUID        `json:"chapter_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TeamMember struct {
+	TeamID    pgtype.UUID        `json:"team_id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type TeamRole struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	RoleID pgtype.UUID `json:"role_id"`
 }
 
 type User struct {
@@ -748,4 +816,26 @@ type VolunteerSignup struct {
 	Status      string             `json:"status"`
 	CheckedInAt pgtype.Timestamptz `json:"checked_in_at"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type Webhook struct {
+	ID        pgtype.UUID        `json:"id"`
+	Url       string             `json:"url"`
+	Events    []string           `json:"events"`
+	Secret    string             `json:"secret"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type WebhookDelivery struct {
+	ID           pgtype.UUID        `json:"id"`
+	WebhookID    pgtype.UUID        `json:"webhook_id"`
+	Event        string             `json:"event"`
+	Payload      []byte             `json:"payload"`
+	Status       string             `json:"status"`
+	Attempts     int32              `json:"attempts"`
+	ResponseCode *int32             `json:"response_code"`
+	LastError    *string            `json:"last_error"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt  pgtype.Timestamptz `json:"delivered_at"`
 }

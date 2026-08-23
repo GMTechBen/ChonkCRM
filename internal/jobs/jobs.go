@@ -1,0 +1,239 @@
+// Package jobs defines River background job args + workers shared by the API
+// (which enqueues) and the worker process (which runs them): webhook delivery
+// and automation-rule evaluation.
+package jobs
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+
+	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+)
+
+// ---------- Webhook delivery ----------
+
+// WebhookDeliverArgs delivers one queued webhook_deliveries row.
+type WebhookDeliverArgs struct {
+	DeliveryID string `json:"delivery_id"`
+}
+
+func (WebhookDeliverArgs) Kind() string { return "webhook.deliver" }
+
+// WebhookDeliverWorker POSTs the payload with an HMAC signature and records the outcome.
+type WebhookDeliverWorker struct {
+	river.WorkerDefaults[WebhookDeliverArgs]
+	DB  *pgxpool.Pool
+	Log *slog.Logger
+}
+
+var httpClient = &http.Client{Timeout: 15 * time.Second}
+
+func (w *WebhookDeliverWorker) Work(ctx context.Context, job *river.Job[WebhookDeliverArgs]) error {
+	var url, secret, event string
+	var payload []byte
+	err := w.DB.QueryRow(ctx, `SELECT wh.url, wh.secret, d.event, d.payload
+		FROM webhook_deliveries d JOIN webhooks wh ON wh.id=d.webhook_id
+		WHERE d.id=$1`, job.Args.DeliveryID).Scan(&url, &secret, &event, &payload)
+	if err != nil {
+		return err
+	}
+	sig := hmacHex(secret, payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-OpenCRM-Event", event)
+	req.Header.Set("X-OpenCRM-Signature", "sha256="+sig)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		w.record(ctx, job.Args.DeliveryID, "failed", 0, err.Error())
+		return err // River retries
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		w.record(ctx, job.Args.DeliveryID, "delivered", resp.StatusCode, "")
+		return nil
+	}
+	w.record(ctx, job.Args.DeliveryID, "failed", resp.StatusCode, fmt.Sprintf("HTTP %d", resp.StatusCode))
+	return fmt.Errorf("webhook non-2xx: %d", resp.StatusCode)
+}
+
+func (w *WebhookDeliverWorker) record(ctx context.Context, id, status string, code int, errStr string) {
+	var codePtr any
+	if code > 0 {
+		codePtr = code
+	}
+	var deliveredAt any
+	if status == "delivered" {
+		deliveredAt = time.Now()
+	}
+	_, _ = w.DB.Exec(ctx, `UPDATE webhook_deliveries
+		SET status=$1, attempts=attempts+1, response_code=$2, last_error=NULLIF($3,''), delivered_at=$4
+		WHERE id=$5`, status, codePtr, errStr, deliveredAt, id)
+}
+
+func hmacHex(secret string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// ---------- Automation rules ----------
+
+// AutomationArgs evaluates active rules for an event.
+type AutomationArgs struct {
+	Event   string         `json:"event"`
+	Payload map[string]any `json:"payload"`
+}
+
+func (AutomationArgs) Kind() string { return "automation.run" }
+
+// AutomationWorker matches rules to the event and runs their actions.
+type AutomationWorker struct {
+	river.WorkerDefaults[AutomationArgs]
+	DB    *pgxpool.Pool
+	Core  *crmcore.Service
+	Lists *lists.Service
+	Log   *slog.Logger
+}
+
+type ruleRow struct {
+	id         string
+	conditions []condition
+	actions    []action
+}
+type condition struct {
+	Field string `json:"field"`
+	Op    string `json:"op"`
+	Value any    `json:"value"`
+}
+type action struct {
+	Type         string `json:"type"`
+	TagID        string `json:"tag_id,omitempty"`
+	ListID       string `json:"list_id,omitempty"`
+	Subject      string `json:"subject,omitempty"`
+	ActivityType string `json:"activity_type,omitempty"`
+}
+
+func (w *AutomationWorker) Work(ctx context.Context, job *river.Job[AutomationArgs]) error {
+	rows, err := w.DB.Query(ctx,
+		`SELECT id::text, conditions, actions FROM automation_rules WHERE is_active AND trigger=$1`, job.Args.Event)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var rules []ruleRow
+	for rows.Next() {
+		var r ruleRow
+		var cond, act []byte
+		if err := rows.Scan(&r.id, &cond, &act); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(cond, &r.conditions)
+		_ = json.Unmarshal(act, &r.actions)
+		rules = append(rules, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range rules {
+		matched := evalConditions(r.conditions, job.Args.Payload)
+		if matched {
+			w.runActions(ctx, r.actions, job.Args.Payload)
+		}
+		_, _ = w.DB.Exec(ctx, `INSERT INTO rule_runs (rule_id, event, matched) VALUES ($1,$2,$3)`,
+			r.id, job.Args.Event, matched)
+	}
+	return nil
+}
+
+func evalConditions(conds []condition, payload map[string]any) bool {
+	for _, c := range conds {
+		if !evalOne(c, payload[c.Field]) {
+			return false
+		}
+	}
+	return true
+}
+
+func evalOne(c condition, actual any) bool {
+	switch c.Op {
+	case "eq", "":
+		return fmt.Sprintf("%v", actual) == fmt.Sprintf("%v", c.Value)
+	case "gt", "gte", "lt", "lte":
+		a, ok1 := toFloat(actual)
+		b, ok2 := toFloat(c.Value)
+		if !ok1 || !ok2 {
+			return false
+		}
+		switch c.Op {
+		case "gt":
+			return a > b
+		case "gte":
+			return a >= b
+		case "lt":
+			return a < b
+		default:
+			return a <= b
+		}
+	default:
+		return false
+	}
+}
+
+func (w *AutomationWorker) runActions(ctx context.Context, actions []action, payload map[string]any) {
+	contactID, _ := payload["contact_id"].(string)
+	for _, a := range actions {
+		switch a.Type {
+		case "add_tag":
+			if contactID != "" && a.TagID != "" {
+				_ = w.Core.AttachTag(ctx, a.TagID, "contact", contactID)
+			}
+		case "add_to_list":
+			if contactID != "" && a.ListID != "" {
+				_ = w.Lists.AddMember(ctx, a.ListID, contactID)
+			}
+		case "log_activity":
+			if contactID != "" {
+				subj := a.Subject
+				at := a.ActivityType
+				if at == "" {
+					at = "automation"
+				}
+				_, _ = w.Core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: at, Subject: &subj})
+			}
+		default:
+			w.Log.Warn("unknown automation action", "type", a.Type)
+		}
+	}
+}
+
+func toFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}

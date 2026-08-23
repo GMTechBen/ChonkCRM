@@ -19,6 +19,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/opencrm/internal/jobs"
 	"gitlab.com/gmtech1/opencrm/internal/observability"
 	"gitlab.com/gmtech1/opencrm/internal/platform"
 )
@@ -120,6 +121,8 @@ func run() error {
 	river.AddWorker(workers, &HeartbeatWorker{log: log})
 	river.AddWorker(workers, &RecurringBillingWorker{fr: providers.Fundraising, log: log})
 	river.AddWorker(workers, &MembershipReminderWorker{ms: providers.Membership, log: log})
+	river.AddWorker(workers, &jobs.WebhookDeliverWorker{DB: pool, Log: log})
+	river.AddWorker(workers, &jobs.AutomationWorker{DB: pool, Core: providers.Core, Lists: providers.Lists, Log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},

@@ -43,6 +43,9 @@ func registerContacts(api huma.API, d Deps) {
 			return nil, contactErr(err)
 		}
 		_ = Audit(ctx, d.DB, "create", "contacts", c.ID, nil)
+		if d.Bus != nil {
+			d.Bus.Publish(ctx, "contact.created", map[string]any{"contact_id": c.ID, "display_name": c.DisplayName})
+		}
 		return &ContactOutput{Body: *c}, nil
 	})
 

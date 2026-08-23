@@ -69,6 +69,11 @@ func registerMemberships(api huma.API, d Deps) {
 			return nil, membershipErr(err)
 		}
 		_ = Audit(ctx, d.DB, "create", "memberships", m.ID, nil)
+		if d.Bus != nil {
+			d.Bus.Publish(ctx, "membership.created", map[string]any{
+				"contact_id": m.ContactID, "membership_id": m.ID, "type": m.TypeName,
+			})
+		}
 		return &struct{ Body membership.Membership }{Body: *m}, nil
 	})
 

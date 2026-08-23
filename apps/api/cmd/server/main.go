@@ -57,6 +57,7 @@ func run() error {
 		Events:      providers.Events,
 		Commerce:    providers.Commerce,
 		Volunteer:   providers.Volunteer,
+		Bus:         providers.Bus,
 		RecaptchaSecret: cfg.RecaptchaSecret,
 		CORSOrigins: cfg.CORSOrigins,
 	})

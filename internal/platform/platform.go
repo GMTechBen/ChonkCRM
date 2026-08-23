@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/config"
@@ -22,6 +25,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
+	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -49,6 +53,8 @@ type Providers struct {
 	Events       *events.Service
 	Commerce     *commerce.Service
 	Volunteer    *volunteer.Service
+	Bus          *eventbus.Bus
+	River        *river.Client[pgx.Tx]
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -125,6 +131,16 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Events = events.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Commerce = commerce.New(pool, p.Fundraising, p.Contacts)
 	p.Volunteer = volunteer.New(pool, p.Core)
+
+	// Insert-only River client for enqueuing jobs from the API; the event bus
+	// fans events out to webhooks + automation.
+	riverClient, err := river.NewClient(riverpgxv5.New(pool), &river.Config{})
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("river client: %w", err)
+	}
+	p.River = riverClient
+	p.Bus = eventbus.New(pool, riverClient, log)
 
 	return p, nil
 }
