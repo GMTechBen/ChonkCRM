@@ -12,8 +12,15 @@ func corsMiddleware(origins []string, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" && allowed[origin] {
-			h := w.Header()
+		h := w.Header()
+		// Public embed endpoints are meant to be called from any site (the Hugo
+		// site and beyond), so allow any origin without credentials.
+		if len(r.URL.Path) >= 8 && r.URL.Path[:8] == "/public/" {
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+			h.Set("Access-Control-Allow-Headers", "Content-Type")
+			h.Set("Access-Control-Max-Age", "600")
+		} else if origin != "" && allowed[origin] {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Vary", "Origin")
 			h.Set("Access-Control-Allow-Credentials", "true")

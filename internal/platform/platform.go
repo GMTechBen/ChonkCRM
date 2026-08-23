@@ -17,6 +17,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -38,6 +39,8 @@ type Providers struct {
 	Core         *crmcore.Service
 	Lists        *lists.Service
 	Fundraising  *fundraising.Service
+	Public       *publicgiving.Service
+	Constituent  *auth.ConstituentAuth
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -108,6 +111,8 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Core = crmcore.New(pool)
 	p.Lists = lists.New(pool)
 	p.Fundraising = fundraising.NewService(pool, p.Pay, p.Core)
+	p.Public = publicgiving.New(pool, p.Fundraising, p.Contacts)
+	p.Constituent = auth.NewConstituentAuth(pool, issuer)
 
 	return p, nil
 }

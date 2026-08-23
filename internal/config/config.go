@@ -41,6 +41,7 @@ type Config struct {
 	GoogleClientSecret string
 
 	StripeSecretKey string
+	RecaptchaSecret string
 
 	CORSOrigins []string // allowed browser origins for the SPA
 
@@ -69,6 +70,7 @@ func Load() (Config, error) {
 		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
 		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),
+		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
 		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
 	}

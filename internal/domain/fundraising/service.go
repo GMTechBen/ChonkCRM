@@ -147,10 +147,12 @@ func (s *Service) RecordDonation(ctx context.Context, in DonationInput, actorID 
 
 	var orderID string
 	if err := tx.QueryRow(ctx, `INSERT INTO orders
-		(contact_id, status, currency, total_cents, source, campaign_id, chapter_id)
-		VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::uuid,NULLIF($7,'')::uuid) RETURNING id::text`,
+		(contact_id, status, currency, total_cents, source, campaign_id, chapter_id,
+		 donation_page_id, p2p_page_id)
+		VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::uuid,NULLIF($7,'')::uuid,
+		        NULLIF($8,'')::uuid,NULLIF($9,'')::uuid) RETURNING id::text`,
 		in.ContactID, orderStatus, currency, in.AmountCents, in.Source,
-		deref(in.CampaignID), deref(in.ChapterID)).Scan(&orderID); err != nil {
+		deref(in.CampaignID), deref(in.ChapterID), deref(in.DonationPageID), deref(in.P2PPageID)).Scan(&orderID); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO order_items

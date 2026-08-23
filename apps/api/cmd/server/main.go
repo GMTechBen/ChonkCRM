@@ -51,6 +51,9 @@ func run() error {
 		Core:        providers.Core,
 		Lists:       providers.Lists,
 		Fundraising: providers.Fundraising,
+		Public:      providers.Public,
+		Constituent: providers.Constituent,
+		RecaptchaSecret: cfg.RecaptchaSecret,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 

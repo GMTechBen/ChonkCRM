@@ -68,6 +68,41 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 	return s.repo.Search(ctx, p)
 }
 
+// FindOrCreateByEmail returns the id of the contact owning the email, creating a
+// new person contact (with the email + optional name/chapter) if none exists.
+// Used by public/guest donation flows.
+func (s *Service) FindOrCreateByEmail(ctx context.Context, email, first, last, chapterID string) (string, error) {
+	var id string
+	err := s.db.QueryRow(ctx,
+		`SELECT c.id::text FROM emails e JOIN contacts c ON c.id=e.contact_id
+		 WHERE lower(e.address)=lower($1) AND c.deleted_at IS NULL
+		 ORDER BY c.created_at LIMIT 1`, email).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	in := Input{Kind: "person", Source: strPtr("public"),
+		Emails: &[]Email{{Address: email, IsPrimary: true}}}
+	if first != "" {
+		in.FirstName = &first
+	}
+	if last != "" {
+		in.LastName = &last
+	}
+	if first == "" && last == "" {
+		in.DisplayName = &email // guest donors often provide only an email
+	}
+	if chapterID != "" {
+		in.PrimaryChapterID = &chapterID
+	}
+	c, err := s.Create(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	return c.ID, nil
+}
+
+func strPtr(s string) *string { return &s }
+
 type fieldDef struct {
 	dataType string
 	required bool

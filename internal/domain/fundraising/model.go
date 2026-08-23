@@ -101,6 +101,8 @@ type DonationInput struct {
 	Source             string  `json:"source,omitempty"`
 	NonDeductibleCents int64   `json:"non_deductible_cents,omitempty"`
 	SoftCreditContactID *string `json:"soft_credit_contact_id,omitempty"`
+	DonationPageID      *string `json:"donation_page_id,omitempty"`
+	P2PPageID           *string `json:"p2p_page_id,omitempty"`
 }
 
 // RecurringInput creates a recurring plan.
