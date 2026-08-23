@@ -15,6 +15,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/events"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
@@ -36,6 +37,7 @@ type Deps struct {
 	Public      *publicgiving.Service
 	Constituent *auth.ConstituentAuth
 	Membership  *membership.Service
+	Events      *events.Service
 	RecaptchaSecret string
 	CORSOrigins []string
 }
@@ -66,6 +68,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerFundraising(api, d)
 	registerDonationPages(api, d)
 	registerMemberships(api, d)
+	registerEvents(api, d)
 	registerPublic(api, d)
 
 	var handler http.Handler = mux

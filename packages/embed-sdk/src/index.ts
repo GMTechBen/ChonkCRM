@@ -251,6 +251,78 @@ export async function mountMembership(target: string | HTMLElement, opts: Member
   root.appendChild(wrap);
 }
 
+interface EventOptions { apiUrl: string; slug: string }
+interface EventInfo {
+  title: string; description?: string; location?: string;
+  prices?: { id: string; label: string; amount_cents: number; currency: string }[];
+}
+
+// mountEventSignup renders an event registration form for a public event slug.
+export async function mountEventSignup(target: string | HTMLElement, opts: EventOptions): Promise<void> {
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!document.getElementById("ocrm-style")) {
+    const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
+  }
+  let ev: EventInfo;
+  try { ev = await j<EventInfo>(`${opts.apiUrl}/public/events/${opts.slug}`); }
+  catch (e) { root.textContent = e instanceof Error ? e.message : "Event not found"; return; }
+
+  const prices = ev.prices || [];
+  const state = { priceId: prices[0]?.id || "" };
+  const card = el("div", { class: "ocrm-card" });
+  card.appendChild(el("h2", {}, ev.title));
+  if (ev.location) card.appendChild(el("p", { class: "intro" }, ev.location));
+
+  if (prices.length) {
+    const amts = el("div", { class: "ocrm-amts" });
+    const btns: HTMLButtonElement[] = [];
+    prices.forEach((p) => {
+      const label = p.amount_cents > 0 ? `${p.label} · ${fmt(p.amount_cents, p.currency)}` : `${p.label} · Free`;
+      const b = el("button", {}, label);
+      b.style.gridColumn = "1 / -1";
+      if (p.id === state.priceId) b.classList.add("active");
+      b.onclick = () => { state.priceId = p.id; btns.forEach((x) => x.classList.remove("active")); b.classList.add("active"); };
+      btns.push(b);
+      amts.appendChild(b);
+    });
+    card.appendChild(amts);
+  }
+
+  card.appendChild(el("label", {}, "Email"));
+  const email = el("input", { type: "email", placeholder: "you@example.org" });
+  card.appendChild(email);
+  card.appendChild(el("label", {}, "Name (optional)"));
+  const name = el("input", { type: "text", placeholder: "First Last" });
+  card.appendChild(name);
+
+  const msg = el("div");
+  const reg = el("button", { class: "ocrm-give" }, "Register");
+  reg.onclick = async () => {
+    msg.className = ""; msg.textContent = "";
+    if (!email.value) { showErr(msg, "Enter your email"); return; }
+    reg.disabled = true; reg.textContent = "Registering…";
+    const [first, ...rest] = name.value.trim().split(" ");
+    try {
+      const res = await j<{ status: string }>(`${opts.apiUrl}/public/events/${opts.slug}/register`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), price_id: state.priceId || undefined, method: "card", token: "tok_embed_demo" }),
+      });
+      showOk(msg, res.status === "waitlisted" ? "You're on the waitlist — we'll be in touch!" : "You're registered! See you there.");
+    } catch (e) {
+      showErr(msg, e instanceof Error ? e.message : "Something went wrong");
+      reg.textContent = "Register";
+    } finally { reg.disabled = false; }
+  };
+  card.appendChild(reg);
+  card.appendChild(msg);
+
+  const wrap = el("div", { class: "ocrm" });
+  wrap.appendChild(card);
+  root.innerHTML = "";
+  root.appendChild(wrap);
+}
+
 function fmt(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
 }

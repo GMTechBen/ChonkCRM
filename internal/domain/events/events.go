@@ -1,0 +1,490 @@
+// Package events implements events, occurrences, pricing, promo codes, and
+// registrations (with capacity/waitlist handling and check-in).
+package events
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+)
+
+// ErrNotFound is returned when an entity is missing.
+var ErrNotFound = errors.New("events: not found")
+
+// ValidationError signals bad input (HTTP 422).
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
+// Service coordinates events.
+type Service struct {
+	db       *pgxpool.Pool
+	fr       *fundraising.Service
+	core     *crmcore.Service
+	contacts *contact.Service
+}
+
+// New builds the service.
+func New(db *pgxpool.Pool, fr *fundraising.Service, core *crmcore.Service, contacts *contact.Service) *Service {
+	return &Service{db: db, fr: fr, core: core, contacts: contacts}
+}
+
+// Event is a happening people can register for.
+type Event struct {
+	ID          string     `json:"id"`
+	Slug        string     `json:"slug"`
+	Title       string     `json:"title"`
+	EventType   *string    `json:"event_type,omitempty"`
+	Description *string    `json:"description,omitempty"`
+	ChapterID   *string    `json:"chapter_id,omitempty"`
+	Status      string     `json:"status"`
+	IsPublic    bool       `json:"is_public"`
+	Capacity    int        `json:"capacity"`
+	HasWaitlist bool       `json:"has_waitlist"`
+	StartAt     *time.Time `json:"start_at,omitempty"`
+	EndAt       *time.Time `json:"end_at,omitempty"`
+	Location    *string    `json:"location,omitempty"`
+	Prices      []Price    `json:"prices,omitempty"`
+	Registered  int        `json:"registered"`
+}
+
+// Price is a fee level.
+type Price struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	AmountCents int64  `json:"amount_cents"`
+	Currency    string `json:"currency"`
+}
+
+// Registration is a participant record.
+type Registration struct {
+	ID          string     `json:"id"`
+	EventID     string     `json:"event_id"`
+	ContactID   string     `json:"contact_id"`
+	ContactName string     `json:"contact_name,omitempty"`
+	Status      string     `json:"status"`
+	Role        string     `json:"role"`
+	AmountCents int64      `json:"amount_cents"`
+	CheckedInAt *time.Time `json:"checked_in_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// EventInput creates/updates an event.
+type EventInput struct {
+	Slug        string     `json:"slug"`
+	Title       string     `json:"title"`
+	EventType   *string    `json:"event_type,omitempty"`
+	Description *string    `json:"description,omitempty"`
+	ChapterID   *string    `json:"chapter_id,omitempty"`
+	Capacity    int        `json:"capacity,omitempty"`
+	HasWaitlist *bool      `json:"has_waitlist,omitempty"`
+	StartAt     *time.Time `json:"start_at,omitempty"`
+	EndAt       *time.Time `json:"end_at,omitempty"`
+	Location    *string    `json:"location,omitempty"`
+}
+
+// RegisterInput registers a contact.
+type RegisterInput struct {
+	ContactID string `json:"contact_id"`
+	EventID   string `json:"event_id,omitempty"` // set from the path on the staff route
+	PriceID   string `json:"price_id,omitempty"`
+	Role      string `json:"role,omitempty"`
+	PromoCode string `json:"promo_code,omitempty"`
+	Method    string `json:"method,omitempty"`
+	Token     string `json:"token,omitempty"`
+	Source    string `json:"source,omitempty"`
+}
+
+// ---------- Events ----------
+
+// CreateEvent inserts an event.
+func (s *Service) CreateEvent(ctx context.Context, in EventInput) (*Event, error) {
+	if in.Slug == "" || in.Title == "" {
+		return nil, &ValidationError{Msg: "slug and title are required"}
+	}
+	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO events
+		(slug, title, event_type, description, chapter_id, capacity, has_waitlist, start_at, end_at, location)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10) RETURNING id::text`,
+		in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
+		in.StartAt, in.EndAt, in.Location).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetEvent(ctx, id)
+}
+
+// AddPrice adds a fee level.
+func (s *Service) AddPrice(ctx context.Context, eventID, label string, amountCents int64) (*Price, error) {
+	p := &Price{Label: label, AmountCents: amountCents, Currency: "USD"}
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO event_prices (event_id, label, amount_cents) VALUES ($1,$2,$3) RETURNING id::text`,
+		eventID, label, amountCents).Scan(&p.ID)
+	return p, err
+}
+
+// ListEvents returns events (optionally only upcoming/public).
+func (s *Service) ListEvents(ctx context.Context, publicOnly bool) ([]Event, error) {
+	q := `SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
+		capacity, has_waitlist, start_at, end_at, location FROM events`
+	if publicOnly {
+		q += ` WHERE is_public AND status='active'`
+	}
+	q += ` ORDER BY start_at DESC NULLS LAST, created_at DESC`
+	rows, err := s.db.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Event{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Registered = s.registeredCount(ctx, out[i].ID)
+	}
+	return out, nil
+}
+
+// GetEvent returns an event with prices + registered count.
+func (s *Service) GetEvent(ctx context.Context, id string) (*Event, error) {
+	e, err := scanEvent(s.db.QueryRow(ctx,
+		`SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
+		 capacity, has_waitlist, start_at, end_at, location FROM events WHERE id=$1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadPrices(ctx, e); err != nil {
+		return nil, err
+	}
+	e.Registered = s.registeredCount(ctx, e.ID)
+	return e, nil
+}
+
+// GetEventBySlug is the public fetch.
+func (s *Service) GetEventBySlug(ctx context.Context, slug string) (*Event, error) {
+	var id string
+	err := s.db.QueryRow(ctx, `SELECT id::text FROM events WHERE slug=$1 AND is_public`, slug).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetEvent(ctx, id)
+}
+
+func (s *Service) loadPrices(ctx context.Context, e *Event) error {
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, label, amount_cents, currency FROM event_prices
+		 WHERE event_id=$1 AND is_active ORDER BY weight, amount_cents`, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p Price
+		if err := rows.Scan(&p.ID, &p.Label, &p.AmountCents, &p.Currency); err != nil {
+			return err
+		}
+		e.Prices = append(e.Prices, p)
+	}
+	return rows.Err()
+}
+
+func (s *Service) registeredCount(ctx context.Context, eventID string) int {
+	var n int
+	_ = s.db.QueryRow(ctx,
+		`SELECT count(*) FROM registrations WHERE event_id=$1 AND status IN ('registered','attended')`,
+		eventID).Scan(&n)
+	return n
+}
+
+func scanEvent(row pgx.Row) (*Event, error) {
+	var e Event
+	if err := row.Scan(&e.ID, &e.Slug, &e.Title, &e.EventType, &e.Description, &e.ChapterID,
+		&e.Status, &e.IsPublic, &e.Capacity, &e.HasWaitlist, &e.StartAt, &e.EndAt, &e.Location); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// ---------- Promo codes ----------
+
+// CreatePromoCode inserts a promo code.
+func (s *Service) CreatePromoCode(ctx context.Context, code, discountType string, value int64, maxUses int) (string, error) {
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO promo_codes (code, discount_type, discount_value, max_uses)
+		VALUES ($1,$2,$3,$4) RETURNING id::text`, code, discountType, value, maxUses).Scan(&id)
+	return id, err
+}
+
+type promo struct {
+	id           string
+	discountType string
+	value        int64
+}
+
+func (s *Service) resolvePromo(ctx context.Context, code string) (*promo, error) {
+	if code == "" {
+		return nil, nil
+	}
+	var p promo
+	var maxUses, used int
+	err := s.db.QueryRow(ctx, `SELECT id::text, discount_type, discount_value, max_uses, used_count
+		FROM promo_codes WHERE code=$1 AND is_active
+		  AND (active_from IS NULL OR active_from <= current_date)
+		  AND (active_to IS NULL OR active_to >= current_date)`, code).
+		Scan(&p.id, &p.discountType, &p.value, &maxUses, &used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &ValidationError{Msg: "invalid or expired promo code"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if maxUses > 0 && used >= maxUses {
+		return nil, &ValidationError{Msg: "promo code usage limit reached"}
+	}
+	return &p, nil
+}
+
+func applyDiscount(amount int64, p *promo) int64 {
+	if p == nil {
+		return amount
+	}
+	if p.discountType == "percent" {
+		d := amount * p.value / 100
+		return maxZero(amount - d)
+	}
+	return maxZero(amount - p.value)
+}
+
+// ---------- Registration ----------
+
+// Register enrolls a contact, handling capacity/waitlist, promo codes, and payment.
+func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string) (*Registration, error) {
+	if in.ContactID == "" || in.EventID == "" {
+		return nil, &ValidationError{Msg: "contact_id and event_id are required"}
+	}
+	e, err := s.GetEvent(ctx, in.EventID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Determine fee.
+	var amount int64
+	var priceID any
+	if in.PriceID != "" {
+		if err := s.db.QueryRow(ctx,
+			`SELECT amount_cents FROM event_prices WHERE id=$1 AND event_id=$2`,
+			in.PriceID, in.EventID).Scan(&amount); err != nil {
+			return nil, &ValidationError{Msg: "invalid price for event"}
+		}
+		priceID = in.PriceID
+	}
+
+	// Promo.
+	pr, err := s.resolvePromo(ctx, in.PromoCode)
+	if err != nil {
+		return nil, err
+	}
+	amount = applyDiscount(amount, pr)
+
+	// Capacity -> waitlist.
+	status := "registered"
+	if e.Capacity > 0 && s.registeredCount(ctx, e.ID) >= e.Capacity {
+		if !e.HasWaitlist {
+			return nil, &ValidationError{Msg: "event is full"}
+		}
+		status = "waitlisted"
+	}
+
+	role := in.Role
+	if role == "" {
+		role = "attendee"
+	}
+
+	// Payment for paid, non-waitlisted registrations.
+	var orderID any
+	if status == "registered" && amount > 0 && in.Method != "" {
+		order, err := s.fr.RecordDonation(ctx, fundraising.DonationInput{
+			ContactID: in.ContactID, AmountCents: amount, Method: in.Method, Token: in.Token,
+			Source: "event", ChapterID: e.ChapterID,
+		}, actorID)
+		if err != nil {
+			return nil, err
+		}
+		orderID = order.ID
+	}
+
+	var promoID any
+	if pr != nil {
+		promoID = pr.id
+	}
+	var id string
+	err = s.db.QueryRow(ctx, `INSERT INTO registrations
+		(event_id, contact_id, status, role, price_id, amount_cents, order_id, promo_code_id, source)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id::text`,
+		in.EventID, in.ContactID, status, role, priceID, amount, orderID, promoID, nzStr(in.Source, "manual")).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	if pr != nil {
+		_, _ = s.db.Exec(ctx, `UPDATE promo_codes SET used_count=used_count+1 WHERE id=$1`, pr.id)
+	}
+	subj := fmt.Sprintf("Registered: %s (%s)", e.Title, status)
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+		ContactID: in.ContactID, Type: "event_registration", Subject: &subj, CreatedBy: nonEmpty(actorID),
+	})
+	return s.getRegistration(ctx, id)
+}
+
+// PublicRegister is the guest signup path.
+func (s *Service) PublicRegister(ctx context.Context, email, first, last, eventSlug, priceID, promoCode, method, token string) (*Registration, error) {
+	e, err := s.GetEventBySlug(ctx, eventSlug)
+	if err != nil {
+		return nil, err
+	}
+	contactID, err := s.contacts.FindOrCreateByEmail(ctx, email, first, last, "")
+	if err != nil {
+		return nil, err
+	}
+	m := method
+	if m == "" {
+		m = "card"
+	}
+	return s.Register(ctx, RegisterInput{
+		ContactID: contactID, EventID: e.ID, PriceID: priceID, PromoCode: promoCode,
+		Method: m, Token: token, Source: "public",
+	}, "")
+}
+
+// CheckIn marks a registration attended.
+func (s *Service) CheckIn(ctx context.Context, registrationID string) (*Registration, error) {
+	ct, err := s.db.Exec(ctx,
+		`UPDATE registrations SET status='attended', checked_in_at=now(), updated_at=now()
+		 WHERE id=$1 AND status IN ('registered','waitlisted')`, registrationID)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.getRegistration(ctx, registrationID)
+}
+
+// Cancel cancels a registration.
+func (s *Service) Cancel(ctx context.Context, registrationID string) error {
+	ct, err := s.db.Exec(ctx,
+		`UPDATE registrations SET status='cancelled', updated_at=now() WHERE id=$1`, registrationID)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Participants lists an event's registrations.
+func (s *Service) Participants(ctx context.Context, eventID string) ([]Registration, error) {
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
+		c.display_name, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+		FROM registrations r JOIN contacts c ON c.id=r.contact_id
+		WHERE r.event_id=$1 ORDER BY r.created_at`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Registration{}
+	for rows.Next() {
+		var r Registration
+		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ForContact lists a contact's registrations with event titles.
+func (s *Service) ForContact(ctx context.Context, contactID string) ([]Registration, error) {
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
+		e.title, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+		FROM registrations r JOIN events e ON e.id=r.event_id
+		WHERE r.contact_id=$1 ORDER BY r.created_at DESC`, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Registration{}
+	for rows.Next() {
+		var r Registration
+		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) getRegistration(ctx context.Context, id string) (*Registration, error) {
+	var r Registration
+	err := s.db.QueryRow(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
+		c.display_name, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+		FROM registrations r JOIN contacts c ON c.id=r.contact_id WHERE r.id=$1`, id).
+		Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+// --- helpers ---
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+func nzStr(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+func maxZero(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
+}

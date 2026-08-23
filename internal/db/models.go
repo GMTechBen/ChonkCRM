@@ -181,6 +181,50 @@ type Email struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Event struct {
+	ID           pgtype.UUID        `json:"id"`
+	Slug         string             `json:"slug"`
+	Title        string             `json:"title"`
+	EventType    *string            `json:"event_type"`
+	Description  *string            `json:"description"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	CampaignID   pgtype.UUID        `json:"campaign_id"`
+	Status       string             `json:"status"`
+	IsPublic     bool               `json:"is_public"`
+	IsOnlineReg  bool               `json:"is_online_reg"`
+	Capacity     int32              `json:"capacity"`
+	HasWaitlist  bool               `json:"has_waitlist"`
+	StartAt      pgtype.Timestamptz `json:"start_at"`
+	EndAt        pgtype.Timestamptz `json:"end_at"`
+	Location     *string            `json:"location"`
+	Config       []byte             `json:"config"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type EventOccurrence struct {
+	ID        pgtype.UUID        `json:"id"`
+	EventID   pgtype.UUID        `json:"event_id"`
+	StartAt   pgtype.Timestamptz `json:"start_at"`
+	EndAt     pgtype.Timestamptz `json:"end_at"`
+	Capacity  int32              `json:"capacity"`
+	Location  *string            `json:"location"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type EventPrice struct {
+	ID          pgtype.UUID        `json:"id"`
+	EventID     pgtype.UUID        `json:"event_id"`
+	Label       string             `json:"label"`
+	AmountCents int64              `json:"amount_cents"`
+	Currency    string             `json:"currency"`
+	IsActive    bool               `json:"is_active"`
+	Weight      int32              `json:"weight"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Fund struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`
@@ -372,6 +416,22 @@ type Phone struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type PromoCode struct {
+	ID            pgtype.UUID        `json:"id"`
+	Code          string             `json:"code"`
+	Description   *string            `json:"description"`
+	DiscountType  string             `json:"discount_type"`
+	DiscountValue int64              `json:"discount_value"`
+	MaxUses       int32              `json:"max_uses"`
+	UsedCount     int32              `json:"used_count"`
+	ActiveFrom    pgtype.Date        `json:"active_from"`
+	ActiveTo      pgtype.Date        `json:"active_to"`
+	IsActive      bool               `json:"is_active"`
+	LegacyCiviID  *int64             `json:"legacy_civi_id"`
+	LegacyTable   *string            `json:"legacy_table"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type Receipt struct {
 	ID              pgtype.UUID        `json:"id"`
 	ContactID       pgtype.UUID        `json:"contact_id"`
@@ -415,6 +475,25 @@ type Refund struct {
 	Reason            *string            `json:"reason"`
 	ProcessorRefundID *string            `json:"processor_refund_id"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type Registration struct {
+	ID           pgtype.UUID        `json:"id"`
+	EventID      pgtype.UUID        `json:"event_id"`
+	OccurrenceID pgtype.UUID        `json:"occurrence_id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	Status       string             `json:"status"`
+	Role         string             `json:"role"`
+	PriceID      pgtype.UUID        `json:"price_id"`
+	AmountCents  int64              `json:"amount_cents"`
+	OrderID      pgtype.UUID        `json:"order_id"`
+	PromoCodeID  pgtype.UUID        `json:"promo_code_id"`
+	CheckedInAt  pgtype.Timestamptz `json:"checked_in_at"`
+	Source       *string            `json:"source"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type RelationshipType struct {
