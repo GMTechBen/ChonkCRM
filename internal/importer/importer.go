@@ -37,6 +37,7 @@ type Report struct {
 	Events          Pair `json:"events"`
 	Registrations   Pair `json:"registrations"`
 	PromoCodes      Pair `json:"promo_codes"`
+	Products        Pair `json:"products"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -141,7 +142,65 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importDiscounts(ctx, r); err != nil {
 		return nil, fmt.Errorf("discounts: %w", err)
 	}
+	if err := i.importProducts(ctx, r); err != nil {
+		return nil, fmt.Errorf("products: %w", err)
+	}
 	return r, nil
+}
+
+func (i *Importer) importProducts(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_product") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(name,''), COALESCE(description,''),
+		COALESCE(sku,''), COALESCE(price,0), COALESCE(is_active,1) FROM civicrm_product`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name, desc, sku string
+		var price float64
+		var active int
+		if err := rows.Scan(&id, &name, &desc, &sku, &price, &active); err != nil {
+			return err
+		}
+		var descPtr any
+		if desc != "" {
+			descPtr = desc
+		}
+		var newID string
+		err := i.pg.QueryRow(ctx, `INSERT INTO products (slug, name, description, kind, is_active, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,'physical',$4,$5,'civicrm_product')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, updated_at=now()
+			RETURNING id::text`,
+			slugify(name, id), firstNonEmpty(name, "Product"), descPtr, active == 1, id).Scan(&newID)
+		if err != nil {
+			return err
+		}
+		// Rebuild the single default variant (idempotent).
+		if _, err := i.pg.Exec(ctx, `DELETE FROM product_variants WHERE product_id=$1`, newID); err != nil {
+			return err
+		}
+		var varID string
+		if err := i.pg.QueryRow(ctx,
+			`INSERT INTO product_variants (product_id, name, sku, price_cents) VALUES ($1,'',NULLIF($2,''),$3) RETURNING id::text`,
+			newID, sku, int64(price*100+0.5)).Scan(&varID); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx,
+			`INSERT INTO inventory (variant_id, on_hand, backorder) VALUES ($1,0,true)`, varID); err != nil {
+			return err
+		}
+		r.Products.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Products.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_product")
+	return nil
 }
 
 func civiParticipantStatus(id int64) string {

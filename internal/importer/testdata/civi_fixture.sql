@@ -128,3 +128,11 @@ CREATE TABLE IF NOT EXISTS cividiscount_item (
 INSERT INTO cividiscount_item VALUES
   (1,'EARLYBIRD',15,'percentage',100),
   (2,'FIVEOFF',5.00,'fixed',50);
+
+CREATE TABLE IF NOT EXISTS civicrm_product (
+  id INT PRIMARY KEY, name VARCHAR(255), description TEXT, sku VARCHAR(64),
+  price DECIMAL(20,2), is_active TINYINT DEFAULT 1
+);
+INSERT INTO civicrm_product VALUES
+  (1,'Sticker Pack','Vinyl trail stickers','STK',5.00,1),
+  (2,'Trail Cap','Embroidered cap','CAP',20.00,1);

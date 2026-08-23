@@ -71,6 +71,8 @@ export interface Membership { id: string; type_name: string; tier?: string; stat
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
 export interface EventItem { id: string; slug: string; title: string; event_type?: string; status: string; capacity: number; registered: number; start_at?: string; location?: string; prices?: EventPrice[] }
 export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string }
+export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; on_hand: number }
+export interface Product { id: string; slug: string; name: string; kind: string; is_active: boolean; variants?: ProductVariant[] }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -104,6 +106,12 @@ export const api = {
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
       post<DonationPage>("/donation-pages", body),
     p2pPages: () => get<P2PPage[]>("/p2p"),
+  },
+  commerce: {
+    products: () => get<Product[]>("/products"),
+    createProduct: (body: { slug: string; name: string; kind?: string }) => post<Product>("/products", body),
+    addVariant: (id: string, body: { name?: string; sku?: string; price_cents: number; on_hand?: number }) =>
+      post<ProductVariant>(`/products/${id}/variants`, body),
   },
   events: {
     list: () => get<EventItem[]>("/events"),
