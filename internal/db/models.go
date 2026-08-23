@@ -79,6 +79,25 @@ type Chapter struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Constituent struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	Email        string             `json:"email"`
+	PasswordHash *string            `json:"password_hash"`
+	VerifiedAt   pgtype.Timestamptz `json:"verified_at"`
+	IsActive     bool               `json:"is_active"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ConstituentIdentity struct {
+	ID            pgtype.UUID        `json:"id"`
+	ConstituentID pgtype.UUID        `json:"constituent_id"`
+	Provider      string             `json:"provider"`
+	Subject       string             `json:"subject"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type Contact struct {
 	ID               pgtype.UUID        `json:"id"`
 	Kind             string             `json:"kind"`
@@ -131,6 +150,23 @@ type CustomFieldDef struct {
 	Weight     int32              `json:"weight"`
 	IsActive   bool               `json:"is_active"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type DonationPage struct {
+	ID                      pgtype.UUID        `json:"id"`
+	Slug                    string             `json:"slug"`
+	Title                   string             `json:"title"`
+	Intro                   *string            `json:"intro"`
+	IsActive                bool               `json:"is_active"`
+	CampaignID              pgtype.UUID        `json:"campaign_id"`
+	DefaultFundID           pgtype.UUID        `json:"default_fund_id"`
+	AllowRecurring          bool               `json:"allow_recurring"`
+	AllowChapterDesignation bool               `json:"allow_chapter_designation"`
+	Config                  []byte             `json:"config"`
+	LegacyCiviID            *int64             `json:"legacy_civi_id"`
+	LegacyTable             *string            `json:"legacy_table"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Email struct {
@@ -193,6 +229,45 @@ type MatchingGift struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
+type Membership struct {
+	ID                pgtype.UUID        `json:"id"`
+	ContactID         pgtype.UUID        `json:"contact_id"`
+	TypeID            pgtype.UUID        `json:"type_id"`
+	JoinDate          pgtype.Date        `json:"join_date"`
+	StartDate         pgtype.Date        `json:"start_date"`
+	EndDate           pgtype.Date        `json:"end_date"`
+	AutoRenew         bool               `json:"auto_renew"`
+	RecurringPlanID   pgtype.UUID        `json:"recurring_plan_id"`
+	OwnerMembershipID pgtype.UUID        `json:"owner_membership_id"`
+	Source            *string            `json:"source"`
+	StatusOverride    *string            `json:"status_override"`
+	LegacyCiviID      *int64             `json:"legacy_civi_id"`
+	LegacyTable       *string            `json:"legacy_table"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MembershipType struct {
+	ID               pgtype.UUID        `json:"id"`
+	Name             string             `json:"name"`
+	Tier             *string            `json:"tier"`
+	Description      *string            `json:"description"`
+	PriceCents       int64              `json:"price_cents"`
+	Currency         string             `json:"currency"`
+	DurationUnit     string             `json:"duration_unit"`
+	DurationInterval int32              `json:"duration_interval"`
+	AutoRenewDefault bool               `json:"auto_renew_default"`
+	GraceDays        int32              `json:"grace_days"`
+	ChapterID        pgtype.UUID        `json:"chapter_id"`
+	DefaultFundID    pgtype.UUID        `json:"default_fund_id"`
+	Benefits         []byte             `json:"benefits"`
+	IsActive         bool               `json:"is_active"`
+	Weight           int32              `json:"weight"`
+	LegacyCiviID     *int64             `json:"legacy_civi_id"`
+	LegacyTable      *string            `json:"legacy_table"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type Note struct {
 	ID           pgtype.UUID        `json:"id"`
 	EntityType   string             `json:"entity_type"`
@@ -219,6 +294,8 @@ type Order struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	LegacyCiviID    *int64             `json:"legacy_civi_id"`
 	LegacyTable     *string            `json:"legacy_table"`
+	DonationPageID  pgtype.UUID        `json:"donation_page_id"`
+	P2pPageID       pgtype.UUID        `json:"p2p_page_id"`
 }
 
 type OrderItem struct {
@@ -234,6 +311,31 @@ type OrderItem struct {
 	EntityType         *string            `json:"entity_type"`
 	EntityID           pgtype.UUID        `json:"entity_id"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type P2pPage struct {
+	ID             pgtype.UUID        `json:"id"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Story          *string            `json:"story"`
+	OwnerContactID pgtype.UUID        `json:"owner_contact_id"`
+	CampaignID     pgtype.UUID        `json:"campaign_id"`
+	TeamID         pgtype.UUID        `json:"team_id"`
+	GoalCents      int64              `json:"goal_cents"`
+	Currency       string             `json:"currency"`
+	IsActive       bool               `json:"is_active"`
+	LegacyCiviID   *int64             `json:"legacy_civi_id"`
+	LegacyTable    *string            `json:"legacy_table"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type P2pTeam struct {
+	ID         pgtype.UUID        `json:"id"`
+	Name       string             `json:"name"`
+	CampaignID pgtype.UUID        `json:"campaign_id"`
+	GoalCents  int64              `json:"goal_cents"`
+	Slug       string             `json:"slug"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type Payment struct {
