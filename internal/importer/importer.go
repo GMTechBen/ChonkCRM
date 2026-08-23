@@ -30,8 +30,10 @@ type Report struct {
 	Funds         Pair `json:"funds"`
 	Contributions Pair `json:"contributions"`
 	Recurring     Pair `json:"recurring"`
-	DonationPages Pair `json:"donation_pages"`
-	P2PPages      Pair `json:"p2p_pages"`
+	DonationPages   Pair `json:"donation_pages"`
+	P2PPages        Pair `json:"p2p_pages"`
+	MembershipTypes Pair `json:"membership_types"`
+	Memberships     Pair `json:"memberships"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -54,6 +56,10 @@ type Importer struct {
 	tagMap map[int64]string
 	// legacyFinancialTypeID -> new fund UUID
 	fundMap map[int64]string
+	// legacyMembershipTypeID -> new membership_type UUID
+	membershipTypeMap map[int64]string
+	// legacyMembershipID -> new membership UUID
+	membershipMap map[int64]string
 }
 
 // New opens the MySQL source and returns an Importer. parseTime is forced on so
@@ -74,7 +80,8 @@ func New(ctx context.Context, mysqlDSN string, pg *pgxpool.Pool, log *slog.Logge
 		return nil, fmt.Errorf("ping mysql: %w", err)
 	}
 	return &Importer{my: my, pg: pg, log: log,
-		contactMap: map[int64]string{}, tagMap: map[int64]string{}, fundMap: map[int64]string{}}, nil
+		contactMap: map[int64]string{}, tagMap: map[int64]string{}, fundMap: map[int64]string{},
+		membershipTypeMap: map[int64]string{}, membershipMap: map[int64]string{}}, nil
 }
 
 // Close releases the MySQL connection.
@@ -113,7 +120,132 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importPCP(ctx, r); err != nil {
 		return nil, fmt.Errorf("pcp: %w", err)
 	}
+	if err := i.importMembershipTypes(ctx, r); err != nil {
+		return nil, fmt.Errorf("membership_types: %w", err)
+	}
+	if err := i.importMemberships(ctx, r); err != nil {
+		return nil, fmt.Errorf("memberships: %w", err)
+	}
 	return r, nil
+}
+
+func civiDurationUnit(u string) string {
+	switch u {
+	case "month", "year", "lifetime":
+		return u
+	default:
+		return "year" // clamp day/other to year (our schema's CHECK)
+	}
+}
+
+func (i *Importer) importMembershipTypes(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_membership_type") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(name,''), COALESCE(minimum_fee,0),
+		COALESCE(duration_unit,'year'), COALESCE(duration_interval,1), COALESCE(financial_type_id,0)
+		FROM civicrm_membership_type`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, finType, interval int64
+		var name, unit string
+		var fee float64
+		if err := rows.Scan(&id, &name, &fee, &unit, &interval, &finType); err != nil {
+			return err
+		}
+		var fundID any
+		if f, ok := i.fundMap[finType]; ok {
+			fundID = f
+		}
+		var newID string
+		err := i.pg.QueryRow(ctx, `INSERT INTO membership_types
+			(name, price_cents, duration_unit, duration_interval, default_fund_id, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,$6,'civicrm_membership_type')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET name=EXCLUDED.name, price_cents=EXCLUDED.price_cents
+			RETURNING id::text`,
+			firstNonEmpty(name, "Membership"), int64(fee*100+0.5), civiDurationUnit(unit), interval, fundID, id).Scan(&newID)
+		if err != nil {
+			return err
+		}
+		i.membershipTypeMap[id] = newID
+		r.MembershipTypes.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.MembershipTypes.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_membership_type")
+	return nil
+}
+
+func (i *Importer) importMemberships(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_membership") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(contact_id,0), COALESCE(membership_type_id,0),
+		join_date, start_date, end_date, owner_membership_id
+		FROM civicrm_membership`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type ownerLink struct{ newID string; legacyOwner int64 }
+	var links []ownerLink
+	for rows.Next() {
+		var id, contactID, typeID int64
+		var joinDate, startDate, endDate *time.Time
+		var ownerLegacy *int64
+		if err := rows.Scan(&id, &contactID, &typeID, &joinDate, &startDate, &endDate, &ownerLegacy); err != nil {
+			return err
+		}
+		newContact, ok1 := i.contactMap[contactID]
+		newType, ok2 := i.membershipTypeMap[typeID]
+		if !ok1 || !ok2 {
+			continue
+		}
+		jd := coalesceDate(joinDate)
+		sd := coalesceDate(startDate)
+		var newID string
+		err := i.pg.QueryRow(ctx, `INSERT INTO memberships
+			(contact_id, type_id, join_date, start_date, end_date, source, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,'civi',$6,'civicrm_membership')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET type_id=EXCLUDED.type_id, end_date=EXCLUDED.end_date, updated_at=now()
+			RETURNING id::text`,
+			newContact, newType, jd, sd, endDate, id).Scan(&newID)
+		if err != nil {
+			return err
+		}
+		i.membershipMap[id] = newID
+		if ownerLegacy != nil {
+			links = append(links, ownerLink{newID: newID, legacyOwner: *ownerLegacy})
+		}
+		r.Memberships.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Second pass: resolve household/related owner links now that all rows exist.
+	for _, l := range links {
+		if ownerNew, ok := i.membershipMap[l.legacyOwner]; ok {
+			if _, err := i.pg.Exec(ctx,
+				`UPDATE memberships SET owner_membership_id=$1 WHERE id=$2`, ownerNew, l.newID); err != nil {
+				return err
+			}
+		}
+	}
+	r.Memberships.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_membership")
+	return nil
+}
+
+func coalesceDate(t *time.Time) time.Time {
+	if t != nil {
+		return *t
+	}
+	return time.Now()
 }
 
 // slugify makes a URL-safe, unique-per-legacy-id slug.

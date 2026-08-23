@@ -88,3 +88,20 @@ CREATE TABLE IF NOT EXISTS civicrm_pcp (
   id INT PRIMARY KEY, contact_id INT, title VARCHAR(255), goal_amount DECIMAL(20,2)
 );
 INSERT INTO civicrm_pcp VALUES (1,1,'Terry Rides for Trails',1000.00);
+
+CREATE TABLE IF NOT EXISTS civicrm_membership_type (
+  id INT PRIMARY KEY, name VARCHAR(128), minimum_fee DECIMAL(20,2),
+  duration_unit VARCHAR(16), duration_interval INT, financial_type_id INT
+);
+INSERT INTO civicrm_membership_type VALUES
+  (1,'Basic',48.67,'year',1,1),
+  (2,'Builder',80.73,'year',1,1);
+
+CREATE TABLE IF NOT EXISTS civicrm_membership (
+  id INT PRIMARY KEY, contact_id INT, membership_type_id INT,
+  join_date DATE, start_date DATE, end_date DATE, owner_membership_id INT
+);
+INSERT INTO civicrm_membership VALUES
+  (1,1,1,'2025-01-01','2025-01-01','2026-12-31',NULL),
+  (2,2,2,'2024-06-01','2024-06-01','2026-05-31',NULL),
+  (3,3,1,'2025-01-01','2025-01-01','2026-12-31',1);  -- household member of #1

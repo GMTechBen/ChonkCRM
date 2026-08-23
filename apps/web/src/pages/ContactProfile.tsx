@@ -15,6 +15,17 @@ export function ContactProfile() {
 
   const giving = useQuery({ queryKey: ["giving", id], queryFn: () => api.fundraising.giving(id) });
   const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
+  const memberships = useQuery({ queryKey: ["memberships", id], queryFn: () => api.memberships.forContact(id) });
+  const mtypes = useQuery({ queryKey: ["mtypes"], queryFn: api.memberships.types });
+  const [joinType, setJoinType] = useState("");
+  const joinM = useMutation({
+    mutationFn: () => api.memberships.join(id, joinType),
+    onSuccess: () => { setJoinType(""); qc.invalidateQueries({ queryKey: ["memberships", id] }); qc.invalidateQueries({ queryKey: ["giving", id] }); },
+  });
+  const renewM = useMutation({
+    mutationFn: (mid: string) => api.memberships.renew(mid),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["memberships", id] }),
+  });
 
   const [note, setNote] = useState("");
   const addNote = useMutation({
@@ -91,6 +102,38 @@ export function ContactProfile() {
                     ))}
                   </dl>
                 )}
+              </Panel>
+
+              <Panel title="Membership">
+                {memberships.data?.length ? (
+                  <ul className="mb-3 space-y-2">
+                    {memberships.data.map((m) => (
+                      <li key={m.id} className="flex items-center justify-between text-sm">
+                        <span className="text-slate-800">
+                          {m.type_name}{" "}
+                          <span className={`ml-1 rounded-full px-2 py-0.5 text-xs ${m.status === "current" ? "bg-green-100 text-green-700" : m.status === "grace" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{m.status}</span>
+                        </span>
+                        <span className="flex items-center gap-2 text-xs text-slate-400">
+                          {m.end_date ? `ends ${m.end_date.slice(0, 10)}` : "lifetime"}
+                          <button onClick={() => renewM.mutate(m.id)} className="rounded border border-slate-300 px-2 py-0.5 text-slate-600 hover:bg-slate-50">Renew</button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mb-3 text-sm text-slate-400">No memberships</p>
+                )}
+                <div className="flex gap-2">
+                  <select value={joinType} onChange={(e) => setJoinType(e.target.value)}
+                    className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="">Add membership…</option>
+                    {mtypes.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <button disabled={!joinType || joinM.isPending} onClick={() => joinM.mutate()}
+                    className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
+                    Join
+                  </button>
+                </div>
               </Panel>
 
               <Panel title="Relationships">

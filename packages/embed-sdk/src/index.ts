@@ -187,6 +187,70 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
   root.appendChild(wrap);
 }
 
+interface MemberOptions { apiUrl: string; currency?: string }
+interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
+
+// mountMembership renders a membership tier picker + guest signup.
+export async function mountMembership(target: string | HTMLElement, opts: MemberOptions): Promise<void> {
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!document.getElementById("ocrm-style")) {
+    const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
+  }
+  const currency = opts.currency || "USD";
+  let types: MembershipType[] = [];
+  try { types = await j<MembershipType[]>(`${opts.apiUrl}/public/membership-types`); } catch { /* ignore */ }
+
+  const state = { typeId: types[0]?.id || "" };
+  const card = el("div", { class: "ocrm-card" });
+  card.appendChild(el("h2", {}, "Become a member"));
+
+  const amts = el("div", { class: "ocrm-amts" });
+  const btns: HTMLButtonElement[] = [];
+  types.forEach((t) => {
+    const b = el("button", {}, `${t.name} · ${fmt(t.price_cents, currency)}/${t.duration_unit === "year" ? "yr" : t.duration_unit}`);
+    b.style.gridColumn = "1 / -1";
+    if (t.id === state.typeId) b.classList.add("active");
+    b.onclick = () => { state.typeId = t.id; btns.forEach((x) => x.classList.remove("active")); b.classList.add("active"); };
+    btns.push(b);
+    amts.appendChild(b);
+  });
+  card.appendChild(amts);
+
+  card.appendChild(el("label", {}, "Email"));
+  const email = el("input", { type: "email", placeholder: "you@example.org" });
+  card.appendChild(email);
+  card.appendChild(el("label", {}, "Name (optional)"));
+  const name = el("input", { type: "text", placeholder: "First Last" });
+  card.appendChild(name);
+
+  const msg = el("div");
+  const join = el("button", { class: "ocrm-give" }, "Join");
+  join.onclick = async () => {
+    msg.className = ""; msg.textContent = "";
+    if (!email.value || !state.typeId) { showErr(msg, "Choose a tier and enter your email"); return; }
+    join.disabled = true; join.textContent = "Processing…";
+    const [first, ...rest] = name.value.trim().split(" ");
+    try {
+      const res = await j<{ status: string }>(`${opts.apiUrl}/public/memberships/join`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), type_id: state.typeId, method: "card", token: "tok_embed_demo" }),
+      });
+      showOk(msg, `Welcome! Your membership is ${res.status}.`);
+    } catch (e) {
+      showErr(msg, e instanceof Error ? e.message : "Something went wrong");
+      join.textContent = "Join";
+    } finally { join.disabled = false; }
+  };
+  card.appendChild(join);
+  card.appendChild(msg);
+
+  const wrap = el("div", { class: "ocrm" });
+  wrap.appendChild(card);
+  root.innerHTML = "";
+  root.appendChild(wrap);
+}
+
 function fmt(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
 }

@@ -66,6 +66,8 @@ export interface SummaryBucket { key: string; label: string; cents: number; coun
 export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
 export interface DonationPage { id: string; slug: string; title: string; allow_recurring: boolean; config: { preset_amounts?: number[] } }
 export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
+export interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
+export interface Membership { id: string; type_name: string; tier?: string; status: string; end_date?: string; auto_renew: boolean }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -99,6 +101,14 @@ export const api = {
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
       post<DonationPage>("/donation-pages", body),
     p2pPages: () => get<P2PPage[]>("/p2p"),
+  },
+  memberships: {
+    types: () => get<MembershipType[]>("/membership-types"),
+    forContact: (contactId: string) => get<Membership[]>(`/contacts/${contactId}/memberships`),
+    join: (contactId: string, typeId: string, method = "card") =>
+      post<Membership>("/memberships", { contact_id: contactId, type_id: typeId, method, token: "tok_web" }),
+    renew: (id: string) => post<Membership>(`/memberships/${id}/renew`, {}),
+    counts: () => get<Record<string, number>>("/reports/membership-counts"),
   },
 };
 

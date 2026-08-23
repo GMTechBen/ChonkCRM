@@ -118,6 +118,18 @@ func registerMemberships(api huma.API, d Deps) {
 		return &struct{ Body map[string]int64 }{Body: c}, nil
 	})
 
+	// Public list of membership types (for the embed widget).
+	huma.Register(api, huma.Operation{
+		OperationID: "public-membership-types", Method: http.MethodGet, Path: "/public/membership-types",
+		Summary: "List membership types (public)", Tags: []string{"public"},
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []membership.MembershipType }, error) {
+		t, err := d.Membership.ListTypes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []membership.MembershipType }{Body: t}, nil
+	})
+
 	// Public guest membership join.
 	huma.Register(api, huma.Operation{
 		OperationID: "public-join-membership", Method: http.MethodPost, Path: "/public/memberships/join",
