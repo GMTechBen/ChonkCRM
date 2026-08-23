@@ -202,6 +202,123 @@ func (s *Service) RecordDonation(ctx context.Context, in DonationInput, actorID 
 	return s.GetOrder(ctx, orderID)
 }
 
+// LineItem is one line of a generic order (used by commerce/events checkout).
+type LineItem struct {
+	Kind               string  // donation|event_registration|membership|product
+	Label              string
+	AmountCents        int64
+	Quantity           int
+	FundID             *string
+	EntityType         *string
+	EntityID           *string
+	NonDeductibleCents int64
+}
+
+// PlaceOrderInput places a multi-line order and charges it once.
+type PlaceOrderInput struct {
+	ContactID  string
+	Currency   string
+	Items      []LineItem
+	Method     string
+	Token      string
+	Source     string
+	CampaignID *string
+	ChapterID  *string
+}
+
+// PlaceOrder creates an order + items + a single payment on the shared rails.
+// Donations, event fees, memberships, and merch all funnel through here.
+func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput, actorID string) (*Order, error) {
+	if in.ContactID == "" {
+		return nil, &ValidationError{Msg: "contact_id is required"}
+	}
+	var total int64
+	for _, it := range in.Items {
+		q := it.Quantity
+		if q <= 0 {
+			q = 1
+		}
+		total += it.AmountCents * int64(q)
+	}
+	if total < 0 {
+		return nil, &ValidationError{Msg: "order total cannot be negative"}
+	}
+	currency := orUSD(in.Currency)
+	method := in.Method
+	if method == "" {
+		method = "card"
+	}
+
+	var charge ports.ChargeResult
+	processor := "manual"
+	if method == "card" && total > 0 {
+		res, err := s.pay.Charge(ctx, ports.ChargeRequest{
+			AmountCents: total, Currency: currency, Method: method, Token: in.Token, Description: in.Source,
+		})
+		if err != nil {
+			return nil, err
+		}
+		charge = res
+		processor = s.pay.Name()
+	} else {
+		charge = ports.ChargeResult{Status: "completed", NetCents: total}
+	}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	orderStatus := "completed"
+	if charge.Status == "failed" {
+		orderStatus = "failed"
+	} else if charge.Status == "pending" {
+		orderStatus = "pending"
+	}
+
+	var orderID string
+	if err := tx.QueryRow(ctx, `INSERT INTO orders
+		(contact_id, status, currency, total_cents, source, campaign_id, chapter_id)
+		VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::uuid,NULLIF($7,'')::uuid) RETURNING id::text`,
+		in.ContactID, orderStatus, currency, total, in.Source, deref(in.CampaignID), deref(in.ChapterID)).Scan(&orderID); err != nil {
+		return nil, err
+	}
+	for _, it := range in.Items {
+		q := it.Quantity
+		if q <= 0 {
+			q = 1
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO order_items
+			(order_id, kind, label, amount_cents, quantity, fund_id, non_deductible_cents, entity_type, entity_id)
+			VALUES ($1,$2,$3,$4,$5,NULLIF($6,'')::uuid,$7,$8,NULLIF($9,'')::uuid)`,
+			orderID, it.Kind, it.Label, it.AmountCents, q, deref(it.FundID),
+			it.NonDeductibleCents, it.EntityType, deref(it.EntityID)); err != nil {
+			return nil, err
+		}
+	}
+	if total > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO payments
+			(order_id, contact_id, amount_cents, currency, method, processor, processor_txn_id, status, fee_cents, net_cents)
+			VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10)`,
+			orderID, in.ContactID, total, currency, method, processor, charge.ProcessorTxnID,
+			charge.Status, charge.FeeCents, charge.NetCents); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	if orderStatus == "completed" && s.core != nil {
+		subj := fmt.Sprintf("Order %s", money(total, currency))
+		_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+			ContactID: in.ContactID, Type: "order", Subject: &subj, CreatedBy: nonEmptyPtr(actorID),
+		})
+	}
+	return s.GetOrder(ctx, orderID)
+}
+
 // GetOrder loads an order with items and payments.
 func (s *Service) GetOrder(ctx context.Context, id string) (*Order, error) {
 	var o Order

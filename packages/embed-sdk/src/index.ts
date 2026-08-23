@@ -323,6 +323,78 @@ export async function mountEventSignup(target: string | HTMLElement, opts: Event
   root.appendChild(wrap);
 }
 
+interface StoreOptions { apiUrl: string; productSlug?: string }
+interface ProductVariant { id: string; name: string; price_cents: number; currency: string; on_hand: number }
+interface Product { slug: string; name: string; description?: string; variants?: ProductVariant[] }
+
+// mountBuyButton renders a single-product buy widget for a product slug.
+export async function mountBuyButton(target: string | HTMLElement, opts: StoreOptions): Promise<void> {
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  if (!root || !opts.productSlug) throw new Error("OpenCRM: mount target + productSlug required");
+  ensureStyle();
+  let p: Product;
+  try { p = await j<Product>(`${opts.apiUrl}/public/products/${opts.productSlug}`); }
+  catch (e) { root.textContent = e instanceof Error ? e.message : "Product not found"; return; }
+  root.innerHTML = "";
+  root.appendChild(buyCard(opts.apiUrl, p));
+}
+
+// mountStore renders a grid of active products, each with a buy form.
+export async function mountStore(target: string | HTMLElement, opts: StoreOptions): Promise<void> {
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  if (!root) throw new Error("OpenCRM: mount target not found");
+  ensureStyle();
+  let products: Product[] = [];
+  try { products = await j<Product[]>(`${opts.apiUrl}/public/products`); } catch { /* ignore */ }
+  const wrap = el("div", { class: "ocrm" });
+  if (!products.length) wrap.appendChild(el("p", { class: "intro" }, "No products available."));
+  products.forEach((p) => wrap.appendChild(buyCard(opts.apiUrl, p)));
+  root.innerHTML = "";
+  root.appendChild(wrap);
+}
+
+function buyCard(apiUrl: string, p: Product): HTMLElement {
+  const v = (p.variants || [])[0];
+  const card = el("div", { class: "ocrm-card" });
+  card.style.marginBottom = "16px";
+  card.appendChild(el("h2", {}, p.name));
+  if (p.description) card.appendChild(el("p", { class: "intro" }, p.description));
+  if (!v) { card.appendChild(el("p", { class: "intro" }, "Unavailable")); return card; }
+  card.appendChild(el("p", { class: "intro" }, `${fmt(v.price_cents, v.currency)} · ${v.on_hand > 0 ? `${v.on_hand} in stock` : "out of stock"}`));
+
+  card.appendChild(el("label", {}, "Email"));
+  const email = el("input", { type: "email", placeholder: "you@example.org" });
+  card.appendChild(email);
+  const msg = el("div");
+  const buy = el("button", { class: "ocrm-give" }, `Buy · ${fmt(v.price_cents, v.currency)}`);
+  buy.onclick = async () => {
+    msg.className = ""; msg.textContent = "";
+    if (!email.value) { showErr(msg, "Enter your email"); return; }
+    buy.disabled = true; buy.textContent = "Processing…";
+    try {
+      await j(`${apiUrl}/public/buy`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ variant_id: v.id, quantity: 1, email: email.value, method: "card", token: "tok_embed_demo" }),
+      });
+      showOk(msg, "Thank you! Your order is confirmed.");
+      buy.textContent = "Bought ✓";
+    } catch (e) {
+      showErr(msg, e instanceof Error ? e.message : "Something went wrong");
+      buy.textContent = `Buy · ${fmt(v.price_cents, v.currency)}`;
+      buy.disabled = false;
+    }
+  };
+  card.appendChild(buy);
+  card.appendChild(msg);
+  return card;
+}
+
+function ensureStyle() {
+  if (!document.getElementById("ocrm-style")) {
+    const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
+  }
+}
+
 function fmt(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
 }

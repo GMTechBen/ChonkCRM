@@ -1,0 +1,408 @@
+// Package commerce implements the merch storefront: products, variants,
+// inventory, carts, and checkout — all funneling through the shared order model
+// (fundraising.PlaceOrder) so merch, donations, and memberships share one ledger.
+package commerce
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+)
+
+// ErrNotFound is returned when an entity is missing.
+var ErrNotFound = errors.New("commerce: not found")
+
+// ValidationError signals bad input (HTTP 422).
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
+// Service coordinates commerce.
+type Service struct {
+	db       *pgxpool.Pool
+	fr       *fundraising.Service
+	contacts *contact.Service
+}
+
+// New builds the service.
+func New(db *pgxpool.Pool, fr *fundraising.Service, contacts *contact.Service) *Service {
+	return &Service{db: db, fr: fr, contacts: contacts}
+}
+
+// Variant is a purchasable SKU.
+type Variant struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	SKU         *string `json:"sku,omitempty"`
+	PriceCents  int64  `json:"price_cents"`
+	Currency    string `json:"currency"`
+	OnHand      int    `json:"on_hand"`
+}
+
+// Product is a storefront item.
+type Product struct {
+	ID          string    `json:"id"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description,omitempty"`
+	Kind        string    `json:"kind"`
+	FundID      *string   `json:"fund_id,omitempty"`
+	IsActive    bool      `json:"is_active"`
+	Variants    []Variant `json:"variants,omitempty"`
+}
+
+// ---------- Products ----------
+
+// CreateProduct inserts a product.
+func (s *Service) CreateProduct(ctx context.Context, slug, name, kind string, fundID *string) (*Product, error) {
+	if slug == "" || name == "" {
+		return nil, &ValidationError{Msg: "slug and name are required"}
+	}
+	if kind == "" {
+		kind = "physical"
+	}
+	var id string
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO products (slug, name, kind, fund_id) VALUES ($1,$2,$3,NULLIF($4,'')::uuid) RETURNING id::text`,
+		slug, name, kind, deref(fundID)).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetProduct(ctx, id)
+}
+
+// AddVariant adds a SKU with initial inventory.
+func (s *Service) AddVariant(ctx context.Context, productID, name string, sku *string, priceCents int64, onHand int) (*Variant, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var id string
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO product_variants (product_id, name, sku, price_cents) VALUES ($1,$2,NULLIF($3,''),$4) RETURNING id::text`,
+		productID, name, deref(sku), priceCents).Scan(&id); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO inventory (variant_id, on_hand) VALUES ($1,$2)`, id, onHand); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &Variant{ID: id, Name: name, SKU: sku, PriceCents: priceCents, Currency: "USD", OnHand: onHand}, nil
+}
+
+// ListProducts returns products (optionally only active/public).
+func (s *Service) ListProducts(ctx context.Context, activeOnly bool) ([]Product, error) {
+	q := `SELECT id::text, slug, name, description, kind, fund_id::text, is_active FROM products`
+	if activeOnly {
+		q += ` WHERE is_active`
+	}
+	q += ` ORDER BY created_at DESC`
+	rows, err := s.db.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Product
+	for rows.Next() {
+		var p Product
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		vs, err := s.variants(ctx, out[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		out[i].Variants = vs
+	}
+	if out == nil {
+		out = []Product{}
+	}
+	return out, nil
+}
+
+// GetProduct returns a product with variants + inventory.
+func (s *Service) GetProduct(ctx context.Context, id string) (*Product, error) {
+	var p Product
+	err := s.db.QueryRow(ctx,
+		`SELECT id::text, slug, name, description, kind, fund_id::text, is_active FROM products WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	vs, err := s.variants(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	p.Variants = vs
+	return &p, nil
+}
+
+// GetProductBySlug is the public fetch.
+func (s *Service) GetProductBySlug(ctx context.Context, slug string) (*Product, error) {
+	var id string
+	err := s.db.QueryRow(ctx, `SELECT id::text FROM products WHERE slug=$1 AND is_active`, slug).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetProduct(ctx, id)
+}
+
+func (s *Service) variants(ctx context.Context, productID string) ([]Variant, error) {
+	rows, err := s.db.Query(ctx, `SELECT v.id::text, v.name, v.sku, v.price_cents, v.currency,
+		COALESCE(i.on_hand,0) FROM product_variants v LEFT JOIN inventory i ON i.variant_id=v.id
+		WHERE v.product_id=$1 AND v.is_active ORDER BY v.weight, v.price_cents`, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Variant{}
+	for rows.Next() {
+		var v Variant
+		if err := rows.Scan(&v.ID, &v.Name, &v.SKU, &v.PriceCents, &v.Currency, &v.OnHand); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// ---------- Cart ----------
+
+// CartView is a cart with resolved line items.
+type CartView struct {
+	Token      string      `json:"token"`
+	Status     string      `json:"status"`
+	Items      []CartLine  `json:"items"`
+	TotalCents int64       `json:"total_cents"`
+}
+
+// CartLine is one cart entry.
+type CartLine struct {
+	VariantID    string `json:"variant_id"`
+	Name         string `json:"name"`
+	Quantity     int    `json:"quantity"`
+	UnitPriceCents int64 `json:"unit_price_cents"`
+}
+
+// CreateCart opens a new cart and returns its token.
+func (s *Service) CreateCart(ctx context.Context, contactID string) (string, error) {
+	token := uuid.NewString()
+	_, err := s.db.Exec(ctx, `INSERT INTO carts (token, contact_id) VALUES ($1, NULLIF($2,'')::uuid)`, token, contactID)
+	return token, err
+}
+
+// AddItem adds/increments a variant in the cart (snapshotting the price).
+func (s *Service) AddItem(ctx context.Context, token, variantID string, qty int) error {
+	if qty <= 0 {
+		qty = 1
+	}
+	var cartID, status string
+	err := s.db.QueryRow(ctx, `SELECT id::text, status FROM carts WHERE token=$1`, token).Scan(&cartID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" {
+		return &ValidationError{Msg: "cart is not open"}
+	}
+	var price int64
+	if err := s.db.QueryRow(ctx, `SELECT price_cents FROM product_variants WHERE id=$1 AND is_active`, variantID).Scan(&price); err != nil {
+		return &ValidationError{Msg: "invalid variant"}
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO cart_items (cart_id, variant_id, quantity, unit_price_cents)
+		VALUES ($1,$2,$3,$4)
+		ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity`,
+		cartID, variantID, qty, price)
+	return err
+}
+
+// GetCart returns the cart with line items and total.
+func (s *Service) GetCart(ctx context.Context, token string) (*CartView, error) {
+	var cartID, status string
+	err := s.db.QueryRow(ctx, `SELECT id::text, status FROM carts WHERE token=$1`, token).Scan(&cartID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	cv := &CartView{Token: token, Status: status, Items: []CartLine{}}
+	rows, err := s.db.Query(ctx, `SELECT ci.variant_id::text, v.name, ci.quantity, ci.unit_price_cents
+		FROM cart_items ci JOIN product_variants v ON v.id=ci.variant_id WHERE ci.cart_id=$1`, cartID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var l CartLine
+		if err := rows.Scan(&l.VariantID, &l.Name, &l.Quantity, &l.UnitPriceCents); err != nil {
+			return nil, err
+		}
+		cv.TotalCents += l.UnitPriceCents * int64(l.Quantity)
+		cv.Items = append(cv.Items, l)
+	}
+	return cv, rows.Err()
+}
+
+// ---------- Checkout ----------
+
+// Checkout converts an open cart into a paid order, decrements inventory, and
+// creates a fulfillment.
+func (s *Service) Checkout(ctx context.Context, token, contactID, method, payToken string, actorID string) (*fundraising.Order, error) {
+	cart, err := s.GetCart(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if cart.Status != "open" {
+		return nil, &ValidationError{Msg: "cart already checked out"}
+	}
+	if len(cart.Items) == 0 {
+		return nil, &ValidationError{Msg: "cart is empty"}
+	}
+	if contactID == "" {
+		return nil, &ValidationError{Msg: "contact_id is required"}
+	}
+	items, err := s.lineItemsForCart(ctx, cart)
+	if err != nil {
+		return nil, err
+	}
+	order, err := s.fr.PlaceOrder(ctx, fundraising.PlaceOrderInput{
+		ContactID: contactID, Items: items, Method: method, Token: payToken, Source: "store",
+	}, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.finalize(ctx, token, order.ID, cart); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// PublicBuy is a guest single-variant purchase (embed buy-button).
+func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, email, first, last, method, payToken string) (*fundraising.Order, error) {
+	if email == "" {
+		return nil, &ValidationError{Msg: "email is required"}
+	}
+	if qty <= 0 {
+		qty = 1
+	}
+	var price int64
+	var name string
+	var fundID *string
+	err := s.db.QueryRow(ctx, `SELECT v.price_cents, p.name || CASE WHEN v.name<>'' THEN ' - '||v.name ELSE '' END,
+		p.fund_id::text FROM product_variants v JOIN products p ON p.id=v.product_id
+		WHERE v.id=$1 AND v.is_active`, variantID).Scan(&price, &name, &fundID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &ValidationError{Msg: "invalid variant"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkStock(ctx, variantID, qty); err != nil {
+		return nil, err
+	}
+	contactID, err := s.contacts.FindOrCreateByEmail(ctx, email, first, last, "")
+	if err != nil {
+		return nil, err
+	}
+	m := method
+	if m == "" {
+		m = "card"
+	}
+	vt := "product_variant"
+	order, err := s.fr.PlaceOrder(ctx, fundraising.PlaceOrderInput{
+		ContactID: contactID, Method: m, Token: payToken, Source: "store",
+		Items: []fundraising.LineItem{{
+			Kind: "product", Label: name, AmountCents: price, Quantity: qty,
+			FundID: fundID, EntityType: &vt, EntityID: &variantID,
+		}},
+	}, "")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE inventory SET on_hand = on_hand - $1, updated_at=now() WHERE variant_id=$2`, qty, variantID); err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, order.ID); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (s *Service) lineItemsForCart(ctx context.Context, cart *CartView) ([]fundraising.LineItem, error) {
+	items := make([]fundraising.LineItem, 0, len(cart.Items))
+	for _, l := range cart.Items {
+		if err := s.checkStock(ctx, l.VariantID, l.Quantity); err != nil {
+			return nil, err
+		}
+		var fundID *string
+		_ = s.db.QueryRow(ctx, `SELECT p.fund_id::text FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1`, l.VariantID).Scan(&fundID)
+		vt := "product_variant"
+		vid := l.VariantID
+		items = append(items, fundraising.LineItem{
+			Kind: "product", Label: l.Name, AmountCents: l.UnitPriceCents, Quantity: l.Quantity,
+			FundID: fundID, EntityType: &vt, EntityID: &vid,
+		})
+	}
+	return items, nil
+}
+
+func (s *Service) finalize(ctx context.Context, token, orderID string, cart *CartView) error {
+	for _, l := range cart.Items {
+		if _, err := s.db.Exec(ctx, `UPDATE inventory SET on_hand = on_hand - $1, updated_at=now() WHERE variant_id=$2`, l.Quantity, l.VariantID); err != nil {
+			return err
+		}
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE carts SET status='checked_out', updated_at=now() WHERE token=$1`, token); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, orderID)
+	return err
+}
+
+func (s *Service) checkStock(ctx context.Context, variantID string, qty int) error {
+	var onHand int
+	var backorder bool
+	err := s.db.QueryRow(ctx, `SELECT on_hand, backorder FROM inventory WHERE variant_id=$1`, variantID).Scan(&onHand, &backorder)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no inventory row = untracked
+	}
+	if err != nil {
+		return err
+	}
+	if !backorder && onHand < qty {
+		return &ValidationError{Msg: fmt.Sprintf("insufficient stock (%d available)", onHand)}
+	}
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

@@ -68,6 +68,24 @@ type Campaign struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type Cart struct {
+	ID        pgtype.UUID        `json:"id"`
+	ContactID pgtype.UUID        `json:"contact_id"`
+	Token     string             `json:"token"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CartItem struct {
+	ID             pgtype.UUID        `json:"id"`
+	CartID         pgtype.UUID        `json:"cart_id"`
+	VariantID      pgtype.UUID        `json:"variant_id"`
+	Quantity       int32              `json:"quantity"`
+	UnitPriceCents int64              `json:"unit_price_cents"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Chapter struct {
 	ID             pgtype.UUID        `json:"id"`
 	Name           string             `json:"name"`
@@ -225,6 +243,14 @@ type EventPrice struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type Fulfillment struct {
+	ID        pgtype.UUID        `json:"id"`
+	OrderID   pgtype.UUID        `json:"order_id"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Fund struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`
@@ -244,6 +270,14 @@ type Identity struct {
 	Provider  string             `json:"provider"`
 	Subject   string             `json:"subject"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type Inventory struct {
+	VariantID pgtype.UUID        `json:"variant_id"`
+	OnHand    int32              `json:"on_hand"`
+	Reserved  int32              `json:"reserved"`
+	Backorder bool               `json:"backorder"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type List struct {
@@ -416,6 +450,37 @@ type Phone struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Product struct {
+	ID           pgtype.UUID        `json:"id"`
+	Slug         string             `json:"slug"`
+	Name         string             `json:"name"`
+	Description  *string            `json:"description"`
+	Kind         string             `json:"kind"`
+	ImageKey     *string            `json:"image_key"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	FundID       pgtype.UUID        `json:"fund_id"`
+	TaxClass     *string            `json:"tax_class"`
+	IsActive     bool               `json:"is_active"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProductVariant struct {
+	ID             pgtype.UUID        `json:"id"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	Sku            *string            `json:"sku"`
+	Name           string             `json:"name"`
+	Options        []byte             `json:"options"`
+	PriceCents     int64              `json:"price_cents"`
+	CompareAtCents *int64             `json:"compare_at_cents"`
+	Currency       string             `json:"currency"`
+	IsActive       bool               `json:"is_active"`
+	Weight         int32              `json:"weight"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type PromoCode struct {
 	ID            pgtype.UUID        `json:"id"`
 	Code          string             `json:"code"`
@@ -525,6 +590,16 @@ type RoleAssignment struct {
 type RolePermission struct {
 	RoleID       pgtype.UUID `json:"role_id"`
 	PermissionID pgtype.UUID `json:"permission_id"`
+}
+
+type Shipment struct {
+	ID            pgtype.UUID        `json:"id"`
+	FulfillmentID pgtype.UUID        `json:"fulfillment_id"`
+	Carrier       *string            `json:"carrier"`
+	Tracking      *string            `json:"tracking"`
+	Address       []byte             `json:"address"`
+	ShippedAt     pgtype.Timestamptz `json:"shipped_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type SoftCredit struct {

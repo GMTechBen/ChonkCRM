@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/events"
@@ -38,6 +39,7 @@ type Deps struct {
 	Constituent *auth.ConstituentAuth
 	Membership  *membership.Service
 	Events      *events.Service
+	Commerce    *commerce.Service
 	RecaptchaSecret string
 	CORSOrigins []string
 }
@@ -69,6 +71,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerDonationPages(api, d)
 	registerMemberships(api, d)
 	registerEvents(api, d)
+	registerCommerce(api, d)
 	registerPublic(api, d)
 
 	var handler http.Handler = mux
