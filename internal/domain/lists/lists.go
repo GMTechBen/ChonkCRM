@@ -207,6 +207,16 @@ func buildFilter(f map[string]any) (string, []any) {
 			where = append(where, "custom->>"+next(k)+" = "+next(fmt.Sprintf("%v", val)))
 		}
 	}
+	// Volunteer targeting: has a skill, or holds a (non-expired) certification.
+	if v, ok := f["has_skill"].(string); ok && v != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM contact_skills cs WHERE cs.contact_id=contacts.id "+
+			"AND cs.skill_id="+next(v)+"::uuid)")
+	}
+	if v, ok := f["has_cert"].(string); ok && v != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM contact_certifications cc WHERE cc.contact_id=contacts.id "+
+			"AND cc.certification_id="+next(v)+"::uuid "+
+			"AND (cc.expires_at IS NULL OR cc.expires_at >= current_date))")
+	}
 	return strings.Join(where, " AND "), args
 }
 

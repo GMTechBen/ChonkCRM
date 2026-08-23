@@ -73,6 +73,10 @@ export interface EventItem { id: string; slug: string; title: string; event_type
 export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string }
 export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; on_hand: number }
 export interface Product { id: string; slug: string; name: string; kind: string; is_active: boolean; variants?: ProductVariant[] }
+export interface VolNamed { id: string; name: string }
+export interface VolCert { id: string; name: string; status: string; expires_at?: string }
+export interface VolSummary { skills: VolNamed[]; certs: VolCert[]; hours_total: number }
+export interface Opportunity { id: string; title: string; type: string; needed_count: number; is_active: boolean }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -125,6 +129,18 @@ export const api = {
       post<Registration>(`/events/${id}/register`, { contact_id, price_id, method: "card", token: "tok_web" }),
     checkin: (regId: string) => post<Registration>(`/registrations/${regId}/checkin`, {}),
     forContact: (contactId: string) => get<Registration[]>(`/contacts/${contactId}/registrations`),
+  },
+  volunteer: {
+    summary: (cid: string) => get<VolSummary>(`/contacts/${cid}/volunteer`),
+    skills: () => get<VolNamed[]>("/skills"),
+    certs: () => get<VolNamed[]>("/certifications"),
+    createSkill: (name: string) => post<VolNamed>("/skills", { name }),
+    createCert: (name: string, valid_months: number) => post<VolNamed>("/certifications", { name, valid_months }),
+    attachSkill: (cid: string, skill_id: string) => post<void>(`/contacts/${cid}/skills`, { skill_id }),
+    issueCert: (cid: string, certification_id: string) => post<void>(`/contacts/${cid}/certifications`, { certification_id, source: "manual" }),
+    logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
+    opportunities: () => get<Opportunity[]>("/opportunities"),
+    createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
   },
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),

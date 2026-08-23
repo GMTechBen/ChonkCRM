@@ -86,6 +86,14 @@ type CartItem struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type Certification struct {
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description"`
+	ValidMonths int32              `json:"valid_months"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Chapter struct {
 	ID             pgtype.UUID        `json:"id"`
 	Name           string             `json:"name"`
@@ -142,6 +150,17 @@ type Contact struct {
 	SearchTsv        interface{}        `json:"search_tsv"`
 }
 
+type ContactCertification struct {
+	ID              pgtype.UUID        `json:"id"`
+	ContactID       pgtype.UUID        `json:"contact_id"`
+	CertificationID pgtype.UUID        `json:"certification_id"`
+	IssuedAt        pgtype.Date        `json:"issued_at"`
+	ExpiresAt       pgtype.Date        `json:"expires_at"`
+	Source          *string            `json:"source"`
+	VerifiedBy      pgtype.UUID        `json:"verified_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type ContactRelationship struct {
 	ID           pgtype.UUID        `json:"id"`
 	ContactAID   pgtype.UUID        `json:"contact_a_id"`
@@ -153,6 +172,12 @@ type ContactRelationship struct {
 	Description  *string            `json:"description"`
 	LegacyCiviID *int64             `json:"legacy_civi_id"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type ContactSkill struct {
+	ContactID pgtype.UUID        `json:"contact_id"`
+	SkillID   pgtype.UUID        `json:"skill_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type CustomFieldDef struct {
@@ -261,6 +286,19 @@ type Fund struct {
 	IsActive     bool               `json:"is_active"`
 	LegacyCiviID *int64             `json:"legacy_civi_id"`
 	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type HoursLog struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	Hours        pgtype.Numeric     `json:"hours"`
+	Source       string             `json:"source"`
+	SourceID     pgtype.UUID        `json:"source_id"`
+	ActivityDate pgtype.Date        `json:"activity_date"`
+	ImpactCents  int64              `json:"impact_cents"`
+	VerifiedBy   pgtype.UUID        `json:"verified_by"`
+	Note         *string            `json:"note"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -602,6 +640,13 @@ type Shipment struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type Skill struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	Category  *string            `json:"category"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type SoftCredit struct {
 	ID          pgtype.UUID        `json:"id"`
 	PaymentID   pgtype.UUID        `json:"payment_id"`
@@ -640,4 +685,67 @@ type User struct {
 	IsActive     bool               `json:"is_active"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VolunteerAssignment struct {
+	ID            pgtype.UUID        `json:"id"`
+	ContactID     pgtype.UUID        `json:"contact_id"`
+	RoleID        pgtype.UUID        `json:"role_id"`
+	EventID       pgtype.UUID        `json:"event_id"`
+	OpportunityID pgtype.UUID        `json:"opportunity_id"`
+	ShiftID       pgtype.UUID        `json:"shift_id"`
+	Status        string             `json:"status"`
+	CheckedInAt   pgtype.Timestamptz `json:"checked_in_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type VolunteerOpportunity struct {
+	ID           pgtype.UUID        `json:"id"`
+	Title        string             `json:"title"`
+	Type         string             `json:"type"`
+	ChapterID    pgtype.UUID        `json:"chapter_id"`
+	Location     *string            `json:"location"`
+	Description  *string            `json:"description"`
+	NeededCount  int32              `json:"needed_count"`
+	StartsOn     pgtype.Date        `json:"starts_on"`
+	IsActive     bool               `json:"is_active"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type VolunteerProfile struct {
+	ContactID        pgtype.UUID        `json:"contact_id"`
+	Interests        *string            `json:"interests"`
+	Availability     []byte             `json:"availability"`
+	WaiverSignedAt   pgtype.Timestamptz `json:"waiver_signed_at"`
+	EmergencyContact []byte             `json:"emergency_contact"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VolunteerRole struct {
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type VolunteerShift struct {
+	ID            pgtype.UUID        `json:"id"`
+	OpportunityID pgtype.UUID        `json:"opportunity_id"`
+	StartAt       pgtype.Timestamptz `json:"start_at"`
+	EndAt         pgtype.Timestamptz `json:"end_at"`
+	Capacity      int32              `json:"capacity"`
+	RoleID        pgtype.UUID        `json:"role_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type VolunteerSignup struct {
+	ID          pgtype.UUID        `json:"id"`
+	ShiftID     pgtype.UUID        `json:"shift_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	Status      string             `json:"status"`
+	CheckedInAt pgtype.Timestamptz `json:"checked_in_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }

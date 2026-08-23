@@ -136,3 +136,10 @@ CREATE TABLE IF NOT EXISTS civicrm_product (
 INSERT INTO civicrm_product VALUES
   (1,'Sticker Pack','Vinyl trail stickers','STK',5.00,1),
   (2,'Trail Cap','Embroidered cap','CAP',20.00,1);
+
+CREATE TABLE IF NOT EXISTS civicrm_volunteer_project (
+  id INT PRIMARY KEY, title VARCHAR(255), is_active TINYINT DEFAULT 1
+);
+INSERT INTO civicrm_volunteer_project VALUES
+  (1,'Trail Stewardship Program',1),
+  (2,'Youth Camp Volunteers',1);

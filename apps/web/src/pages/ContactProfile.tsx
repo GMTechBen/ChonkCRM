@@ -27,6 +27,17 @@ export function ContactProfile() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["memberships", id] }),
   });
 
+  const vol = useQuery({ queryKey: ["vol", id], queryFn: () => api.volunteer.summary(id) });
+  const skillCat = useQuery({ queryKey: ["skillCat"], queryFn: api.volunteer.skills });
+  const certCat = useQuery({ queryKey: ["certCat"], queryFn: api.volunteer.certs });
+  const [skillId, setSkillId] = useState("");
+  const [certId, setCertId] = useState("");
+  const [hoursVal, setHoursVal] = useState("");
+  const invVol = () => qc.invalidateQueries({ queryKey: ["vol", id] });
+  const attachSkill = useMutation({ mutationFn: () => api.volunteer.attachSkill(id, skillId), onSuccess: () => { setSkillId(""); invVol(); } });
+  const issueCert = useMutation({ mutationFn: () => api.volunteer.issueCert(id, certId), onSuccess: () => { setCertId(""); invVol(); } });
+  const logHours = useMutation({ mutationFn: () => api.volunteer.logHours(id, parseFloat(hoursVal || "0"), ""), onSuccess: () => { setHoursVal(""); invVol(); } });
+
   const [note, setNote] = useState("");
   const addNote = useMutation({
     mutationFn: () => api.contacts.addNote(id, "", note),
@@ -133,6 +144,43 @@ export function ContactProfile() {
                     className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
                     Join
                   </button>
+                </div>
+              </Panel>
+
+              <Panel title={`Volunteer · ${vol.data?.hours_total ?? 0} hrs`}>
+                <div className="mb-2">
+                  <p className="text-xs uppercase tracking-wide text-slate-400">Skills</p>
+                  <div className="flex flex-wrap gap-1">
+                    {vol.data?.skills.length ? vol.data.skills.map((s) => (
+                      <span key={s.id} className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">{s.name}</span>
+                    )) : <span className="text-sm text-slate-400">None</span>}
+                  </div>
+                  <div className="mt-1 flex gap-1">
+                    <select value={skillId} onChange={(e) => setSkillId(e.target.value)} className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-xs">
+                      <option value="">Add skill…</option>
+                      {skillCat.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                    <button disabled={!skillId} onClick={() => attachSkill.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Add</button>
+                  </div>
+                </div>
+                <div className="mb-2">
+                  <p className="text-xs uppercase tracking-wide text-slate-400">Certifications</p>
+                  {vol.data?.certs.length ? vol.data.certs.map((c) => (
+                    <p key={c.id} className="text-sm">
+                      {c.name} <span className={`rounded-full px-2 py-0.5 text-xs ${c.status === "active" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>{c.status}</span>
+                    </p>
+                  )) : <p className="text-sm text-slate-400">None</p>}
+                  <div className="mt-1 flex gap-1">
+                    <select value={certId} onChange={(e) => setCertId(e.target.value)} className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-xs">
+                      <option value="">Issue cert…</option>
+                      {certCat.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <button disabled={!certId} onClick={() => issueCert.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Issue</button>
+                  </div>
+                </div>
+                <div className="mt-1 flex gap-1">
+                  <input value={hoursVal} onChange={(e) => setHoursVal(e.target.value)} placeholder="Log hours" className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-xs" />
+                  <button disabled={!hoursVal} onClick={() => logHours.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Log</button>
                 </div>
               </Panel>
 

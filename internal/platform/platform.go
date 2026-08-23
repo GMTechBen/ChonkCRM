@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
+	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -47,6 +48,7 @@ type Providers struct {
 	Membership   *membership.Service
 	Events       *events.Service
 	Commerce     *commerce.Service
+	Volunteer    *volunteer.Service
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -122,6 +124,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Membership = membership.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Events = events.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Commerce = commerce.New(pool, p.Fundraising, p.Contacts)
+	p.Volunteer = volunteer.New(pool, p.Core)
 
 	return p, nil
 }

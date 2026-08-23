@@ -38,6 +38,7 @@ type Report struct {
 	Registrations   Pair `json:"registrations"`
 	PromoCodes      Pair `json:"promo_codes"`
 	Products        Pair `json:"products"`
+	Opportunities   Pair `json:"opportunities"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -145,7 +146,47 @@ func (i *Importer) Run(ctx context.Context) (*Report, error) {
 	if err := i.importProducts(ctx, r); err != nil {
 		return nil, fmt.Errorf("products: %w", err)
 	}
+	if err := i.importVolunteerProjects(ctx, r); err != nil {
+		return nil, fmt.Errorf("volunteer_projects: %w", err)
+	}
 	return r, nil
+}
+
+// importVolunteerProjects best-effort maps the CiviVolunteer extension's projects
+// to opportunities. Skills/certs/hours largely live in custom fields + activities
+// (already imported) and vary per install, so they're not force-mapped here.
+func (i *Importer) importVolunteerProjects(ctx context.Context, r *Report) error {
+	if !i.tableExists(ctx, "civicrm_volunteer_project") {
+		return nil
+	}
+	rows, err := i.my.QueryContext(ctx,
+		`SELECT id, COALESCE(title,''), COALESCE(is_active,1) FROM civicrm_volunteer_project`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var title string
+		var active int
+		if err := rows.Scan(&id, &title, &active); err != nil {
+			return err
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO volunteer_opportunities
+			(title, type, is_active, legacy_civi_id, legacy_table)
+			VALUES ($1,'event',$2,$3,'civicrm_volunteer_project')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET title=EXCLUDED.title`,
+			firstNonEmpty(title, "Volunteer Project"), active == 1, id); err != nil {
+			return err
+		}
+		r.Opportunities.Target++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r.Opportunities.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_volunteer_project")
+	return nil
 }
 
 func (i *Importer) importProducts(ctx context.Context, r *Report) error {
