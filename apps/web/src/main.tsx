@@ -5,6 +5,9 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
+import { Contacts } from "./pages/Contacts";
+import { ContactProfile } from "./pages/ContactProfile";
+import { Lists } from "./pages/Lists";
 import { token } from "./lib/api";
 
 const queryClient = new QueryClient();
@@ -19,14 +22,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route
-            path="/"
-            element={
-              <RequireAuth>
-                <Dashboard />
-              </RequireAuth>
-            }
-          />
+          <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
+          <Route path="/contacts" element={<RequireAuth><Contacts /></RequireAuth>} />
+          <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
+          <Route path="/lists" element={<RequireAuth><Lists /></RequireAuth>} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

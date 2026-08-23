@@ -1,59 +1,60 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
-import { api, token } from "../lib/api";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { Layout } from "../components/Layout";
 
 export function Dashboard() {
-  const nav = useNavigate();
-  const { data, isLoading, error } = useQuery({ queryKey: ["me"], queryFn: api.me });
-
-  function logout() {
-    token.clear();
-    nav("/login");
-  }
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  const lists = useQuery({ queryKey: ["lists"], queryFn: api.lists.all });
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-        <h1 className="text-lg font-semibold text-slate-900">OpenCRM</h1>
-        <button
-          onClick={logout}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-        >
-          Sign out
-        </button>
-      </header>
-
-      <main className="mx-auto max-w-3xl p-6">
-        <h2 className="mb-4 text-xl font-semibold text-slate-900">Dashboard</h2>
-
-        {isLoading && <p className="text-slate-500">Loading…</p>}
-        {error && <p className="text-red-600">{(error as Error).message}</p>}
-
-        {data && (
-          <div className="rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-            <p className="text-sm text-slate-500">Signed in as</p>
-            <p className="text-lg font-medium text-slate-900">{data.email}</p>
-            <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">
-              <Info label="Kind" value={data.kind} />
-              <Info label="Roles" value={data.roles.join(", ") || "—"} />
-              <Info label="Permissions" value={data.permissions.join(", ") || "—"} />
-              <Info
-                label="Chapter scope"
-                value={data.chapter_scopes?.join(", ") || "All chapters"}
-              />
-            </dl>
+    <Layout>
+      <h2 className="mb-4 text-xl font-semibold text-slate-900">Dashboard</h2>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Card title="Signed in as">
+          {me.data ? (
+            <>
+              <p className="text-lg font-medium text-slate-900">{me.data.email}</p>
+              <p className="text-sm text-slate-500">
+                {me.data.roles.join(", ")} · {me.data.chapter_scopes?.length ? me.data.chapter_scopes.join(", ") : "all chapters"}
+              </p>
+            </>
+          ) : (
+            <p className="text-slate-400">…</p>
+          )}
+        </Card>
+        <Card title="Quick links">
+          <div className="flex flex-col gap-1 text-sm">
+            <Link to="/contacts" className="text-blue-700 hover:underline">Browse contacts →</Link>
+            <Link to="/lists" className="text-blue-700 hover:underline">Lists & segments →</Link>
+            <a href="http://localhost:8080/docs" className="text-blue-700 hover:underline">API docs →</a>
           </div>
-        )}
-      </main>
-    </div>
+        </Card>
+        <Card title="Lists & segments">
+          {lists.data ? (
+            <ul className="space-y-1 text-sm">
+              {lists.data.slice(0, 5).map((l) => (
+                <li key={l.id} className="flex justify-between">
+                  <span className="text-slate-700">{l.name}</span>
+                  <span className="text-slate-400">{l.count}</span>
+                </li>
+              ))}
+              {lists.data.length === 0 && <li className="text-slate-400">None yet</li>}
+            </ul>
+          ) : (
+            <p className="text-slate-400">…</p>
+          )}
+        </Card>
+      </div>
+    </Layout>
   );
 }
 
-function Info({ label, value }: { label: string; value: string }) {
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="font-medium text-slate-900">{value}</dd>
+    <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">{title}</p>
+      {children}
     </div>
   );
 }

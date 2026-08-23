@@ -1,7 +1,7 @@
-// Thin API client for the OpenCRM backend. A fully typed client can be
-// generated from the live OpenAPI spec via `pnpm gen:api` (openapi-typescript).
+// API client for the OpenCRM backend. A fully typed client can be generated from
+// the live OpenAPI spec via `pnpm gen:api` (openapi-typescript); this hand-written
+// layer keeps the app dependency-light for now.
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
-
 const TOKEN_KEY = "opencrm.token";
 
 export const token = {
@@ -12,50 +12,70 @@ export const token = {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (init.body) headers.set("Content-Type", "application/json");
   const t = token.get();
   if (t) headers.set("Authorization", `Bearer ${t}`);
-
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (res.status === 401) {
+    token.clear();
+    if (!location.pathname.startsWith("/login")) location.href = "/login";
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      const body = await res.json();
-      detail = body.detail || body.title || detail;
-    } catch {
-      /* ignore */
-    }
+      const b = await res.json();
+      detail = b.detail || b.title || detail;
+    } catch { /* ignore */ }
     throw new Error(detail);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
-export interface TokenResponse {
-  access_token?: string;
-  mfa_required: boolean;
-  mfa_token?: string;
-}
+const get = <T>(p: string) => request<T>(p);
+const post = <T>(p: string, body: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(body) });
 
-export interface Me {
-  subject_id: string;
-  kind: string;
-  email: string;
-  roles: string[];
-  permissions: string[];
-  chapter_scopes: string[] | null;
+// ---- Types ----
+export interface TokenResponse { access_token?: string; mfa_required: boolean; mfa_token?: string }
+export interface Me { subject_id: string; kind: string; email: string; roles: string[]; permissions: string[]; chapter_scopes: string[] | null }
+
+export interface Email { address: string; is_primary?: boolean }
+export interface Phone { number_e164: string; is_primary?: boolean }
+export interface Address { line1?: string; city?: string; region?: string; postal_code?: string }
+export interface Contact {
+  id: string; kind: string; display_name: string;
+  first_name?: string; last_name?: string; org_name?: string;
+  lifecycle_stage?: string; do_not_email: boolean; primary_chapter_id?: string;
+  custom: Record<string, unknown>;
+  emails?: Email[]; phones?: Phone[]; addresses?: Address[]; tag_ids?: string[];
 }
+export interface SearchResult { contacts: Contact[]; total: number; limit: number; offset: number }
+export interface Note { id: string; subject?: string; body: string; created_at: string }
+export interface Activity { id: string; type: string; subject?: string; body?: string; direction?: string; occurred_at: string }
+export interface RelationshipView { id: string; other_contact_id: string; other_name: string; role: string; is_active: boolean }
+export interface Tag { id: string; name: string; label: string; color?: string }
+export interface List { id: string; name: string; kind: string; count: number; filter: Record<string, unknown> }
+export interface Member { id: string; display_name: string }
 
 export const api = {
-  login: (email: string, password: string) =>
-    request<TokenResponse>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    }),
-  verifyMfa: (mfa_token: string, code: string) =>
-    request<TokenResponse>("/auth/mfa/verify", {
-      method: "POST",
-      body: JSON.stringify({ mfa_token, code }),
-    }),
-  me: () => request<Me>("/me"),
+  login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
+  verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
+  me: () => get<Me>("/me"),
   googleStartUrl: () => `${BASE}/auth/google/start`,
+
+  contacts: {
+    search: (q: string, limit = 50, offset = 0) =>
+      get<SearchResult>(`/contacts?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`),
+    get: (id: string) => get<Contact>(`/contacts/${id}`),
+    create: (body: Partial<Contact>) => post<Contact>("/contacts", body),
+    notes: (id: string) => get<Note[]>(`/contacts/${id}/notes`),
+    addNote: (id: string, subject: string, body: string) => post<Note>(`/contacts/${id}/notes`, { subject, body }),
+    activities: (id: string) => get<Activity[]>(`/contacts/${id}/activities`),
+    logActivity: (id: string, type: string, subject: string) => post<Activity>(`/contacts/${id}/activities`, { type, subject }),
+    relationships: (id: string) => get<RelationshipView[]>(`/contacts/${id}/relationships`),
+  },
+  tags: { list: () => get<Tag[]>("/tags") },
+  lists: {
+    all: () => get<List[]>("/lists"),
+    members: (id: string) => get<Member[]>(`/lists/${id}/members`),
+  },
 };

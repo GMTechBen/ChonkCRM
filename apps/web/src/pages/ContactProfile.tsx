@@ -1,0 +1,166 @@
+import { useState } from "react";
+import { useParams, Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../lib/api";
+import { Layout } from "../components/Layout";
+
+export function ContactProfile() {
+  const { id = "" } = useParams();
+  const qc = useQueryClient();
+  const contact = useQuery({ queryKey: ["contact", id], queryFn: () => api.contacts.get(id) });
+  const notes = useQuery({ queryKey: ["notes", id], queryFn: () => api.contacts.notes(id) });
+  const acts = useQuery({ queryKey: ["acts", id], queryFn: () => api.contacts.activities(id) });
+  const rels = useQuery({ queryKey: ["rels", id], queryFn: () => api.contacts.relationships(id) });
+  const tags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
+
+  const [note, setNote] = useState("");
+  const addNote = useMutation({
+    mutationFn: () => api.contacts.addNote(id, "", note),
+    onSuccess: () => { setNote(""); qc.invalidateQueries({ queryKey: ["notes", id] }); },
+  });
+
+  const c = contact.data;
+  const tagLabels = (c?.tag_ids ?? []).map(
+    (tid) => tags.data?.find((t) => t.id === tid)?.label ?? tid,
+  );
+
+  return (
+    <Layout>
+      <Link to="/contacts" className="text-sm text-blue-700 hover:underline">← Contacts</Link>
+      {!c ? (
+        <p className="mt-4 text-slate-400">Loading…</p>
+      ) : (
+        <>
+          <div className="mt-2 mb-6 flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-semibold text-slate-900">{c.display_name}</h2>
+              <p className="text-sm text-slate-500">{c.kind}{c.lifecycle_stage ? ` · ${c.lifecycle_stage}` : ""}</p>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {tagLabels.map((t) => (
+                <span key={t} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{t}</span>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            <section className="space-y-6 lg:col-span-1">
+              <Panel title="Contact details">
+                <Detail label="Emails" values={(c.emails ?? []).map((e) => e.address)} />
+                <Detail label="Phones" values={(c.phones ?? []).map((p) => p.number_e164)} />
+                <Detail
+                  label="Addresses"
+                  values={(c.addresses ?? []).map((a) => [a.line1, a.city, a.postal_code].filter(Boolean).join(", "))}
+                />
+                <Detail label="Do not email" values={[c.do_not_email ? "Yes" : "No"]} />
+              </Panel>
+
+              <Panel title="Custom fields">
+                {Object.keys(c.custom ?? {}).length === 0 ? (
+                  <p className="text-sm text-slate-400">None</p>
+                ) : (
+                  <dl className="space-y-1 text-sm">
+                    {Object.entries(c.custom).map(([k, v]) => (
+                      <div key={k} className="flex justify-between gap-4">
+                        <dt className="text-slate-500">{k}</dt>
+                        <dd className="text-right font-medium text-slate-800">{Array.isArray(v) ? v.join(", ") : String(v)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </Panel>
+
+              <Panel title="Relationships">
+                {rels.data?.length ? (
+                  <ul className="space-y-1 text-sm">
+                    {rels.data.map((r) => (
+                      <li key={r.id}>
+                        <span className="text-slate-500">{r.role}</span>{" "}
+                        <Link to={`/contacts/${r.other_contact_id}`} className="text-blue-700 hover:underline">{r.other_name}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-slate-400">None</p>
+                )}
+              </Panel>
+            </section>
+
+            <section className="space-y-6 lg:col-span-2">
+              <Panel title="Notes">
+                <div className="mb-3 flex gap-2">
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Add a note…"
+                    className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                  />
+                  <button
+                    disabled={!note || addNote.isPending}
+                    onClick={() => addNote.mutate()}
+                    className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Add
+                  </button>
+                </div>
+                {notes.data?.length ? (
+                  <ul className="space-y-2">
+                    {notes.data.map((n) => (
+                      <li key={n.id} className="rounded-md bg-slate-50 px-3 py-2 text-sm">
+                        <p className="text-slate-800">{n.body}</p>
+                        <p className="mt-1 text-xs text-slate-400">{new Date(n.created_at).toLocaleString()}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-slate-400">No notes yet</p>
+                )}
+              </Panel>
+
+              <Panel title="Activity timeline">
+                {acts.data?.length ? (
+                  <ol className="relative space-y-4 border-l border-slate-200 pl-4">
+                    {acts.data.map((a) => (
+                      <li key={a.id}>
+                        <div className="absolute -left-1.5 mt-1 h-3 w-3 rounded-full bg-slate-300" />
+                        <p className="text-sm font-medium text-slate-800">
+                          {a.type}{a.subject ? ` · ${a.subject}` : ""}
+                        </p>
+                        <p className="text-xs text-slate-400">{new Date(a.occurred_at).toLocaleString()}</p>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm text-slate-400">No activity yet</p>
+                )}
+              </Panel>
+            </section>
+          </div>
+        </>
+      )}
+    </Layout>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+      <h3 className="mb-3 text-sm font-semibold text-slate-900">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function Detail({ label, values }: { label: string; values: string[] }) {
+  const filtered = values.filter(Boolean);
+  return (
+    <div className="mb-2">
+      <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
+      {filtered.length ? (
+        filtered.map((v, i) => <p key={i} className="text-sm text-slate-800">{v}</p>)
+      ) : (
+        <p className="text-sm text-slate-400">—</p>
+      )}
+    </div>
+  );
+}
