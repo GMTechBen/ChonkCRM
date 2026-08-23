@@ -77,6 +77,9 @@ export interface VolNamed { id: string; name: string }
 export interface VolCert { id: string; name: string; status: string; expires_at?: string }
 export interface VolSummary { skills: VolNamed[]; certs: VolCert[]; hours_total: number }
 export interface Opportunity { id: string; title: string; type: string; needed_count: number; is_active: boolean }
+export interface MsgTemplate { id: string; name: string; channel: string; subject?: string; body: string }
+export interface JourneyStep { position: number; kind: string; config: Record<string, unknown> }
+export interface Journey { id: string; name: string; trigger_event?: string; is_active: boolean; steps?: JourneyStep[] }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -129,6 +132,16 @@ export const api = {
       post<Registration>(`/events/${id}/register`, { contact_id, price_id, method: "card", token: "tok_web" }),
     checkin: (regId: string) => post<Registration>(`/registrations/${regId}/checkin`, {}),
     forContact: (contactId: string) => get<Registration[]>(`/contacts/${contactId}/registrations`),
+  },
+  comms: {
+    templates: () => get<MsgTemplate[]>("/message-templates"),
+    createTemplate: (body: { name: string; channel?: string; subject?: string; body: string }) =>
+      post<MsgTemplate>("/message-templates", body),
+    sendEmail: (cid: string, template_id: string) => post<void>(`/contacts/${cid}/send-email`, { template_id }),
+    journeys: () => get<Journey[]>("/journeys"),
+    createJourney: (body: { name: string; trigger_event?: string }) => post<Journey>("/journeys", body),
+    addStep: (jid: string, kind: string, config: Record<string, unknown>) =>
+      post<JourneyStep>(`/journeys/${jid}/steps`, { kind, config }),
   },
   volunteer: {
     summary: (cid: string) => get<VolSummary>(`/contacts/${cid}/volunteer`),

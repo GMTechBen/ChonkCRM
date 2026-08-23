@@ -38,6 +38,15 @@ export function ContactProfile() {
   const issueCert = useMutation({ mutationFn: () => api.volunteer.issueCert(id, certId), onSuccess: () => { setCertId(""); invVol(); } });
   const logHours = useMutation({ mutationFn: () => api.volunteer.logHours(id, parseFloat(hoursVal || "0"), ""), onSuccess: () => { setHoursVal(""); invVol(); } });
 
+  const templates = useQuery({ queryKey: ["templates"], queryFn: api.comms.templates });
+  const [emailTpl, setEmailTpl] = useState("");
+  const [emailMsg, setEmailMsg] = useState("");
+  const sendEmail = useMutation({
+    mutationFn: () => api.comms.sendEmail(id, emailTpl),
+    onSuccess: () => setEmailMsg("Sent ✓"),
+    onError: (e) => setEmailMsg(e instanceof Error ? e.message : "Failed"),
+  });
+
   const [note, setNote] = useState("");
   const addNote = useMutation({
     mutationFn: () => api.contacts.addNote(id, "", note),
@@ -182,6 +191,17 @@ export function ContactProfile() {
                   <input value={hoursVal} onChange={(e) => setHoursVal(e.target.value)} placeholder="Log hours" className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-xs" />
                   <button disabled={!hoursVal} onClick={() => logHours.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Log</button>
                 </div>
+              </Panel>
+
+              <Panel title="Send email">
+                <div className="flex gap-1">
+                  <select value={emailTpl} onChange={(e) => { setEmailTpl(e.target.value); setEmailMsg(""); }} className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="">Choose template…</option>
+                    {templates.data?.filter((t) => t.channel === "email").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <button disabled={!emailTpl || sendEmail.isPending} onClick={() => sendEmail.mutate()} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">Send</button>
+                </div>
+                {emailMsg && <p className="mt-1 text-xs text-slate-500">{emailMsg}</p>}
               </Panel>
 
               <Panel title="Relationships">
