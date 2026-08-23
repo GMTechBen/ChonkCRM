@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"gitlab.com/gmtech1/opencrm/internal/auth"
 )
 
 func randomSecret() string {
@@ -135,6 +137,247 @@ func registerPlatform(api huma.API, d Deps) {
 				}
 				out.Body = append(out.Body, e)
 			}
+			return out, nil
+		})
+
+	// ---- RBAC management (roles, permissions, teams) ----
+	huma.Register(api, huma.Operation{OperationID: "list-permissions", Method: http.MethodGet, Path: "/permissions",
+		Summary: "List permission keys", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []string }, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			rows, err := d.DB.Query(ctx, `SELECT key FROM permissions ORDER BY key`)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			out := []string{}
+			for rows.Next() {
+				var k string
+				if err := rows.Scan(&k); err != nil {
+					return nil, err
+				}
+				out = append(out, k)
+			}
+			return &struct{ Body []string }{Body: out}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "create-role", Method: http.MethodPost, Path: "/roles",
+		Summary: "Create a role (permission template)", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name        string `json:"name"`
+				Description string `json:"description,omitempty"`
+			}
+		}) (*struct {
+			Body struct {
+				ID string `json:"id"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			var id string
+			if err := d.DB.QueryRow(ctx, `INSERT INTO roles (name, description) VALUES ($1,NULLIF($2,''))
+				ON CONFLICT (name) DO UPDATE SET description=EXCLUDED.description RETURNING id::text`,
+				in.Body.Name, in.Body.Description).Scan(&id); err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					ID string `json:"id"`
+				}
+			}{}
+			out.Body.ID = id
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "grant-permission", Method: http.MethodPost, Path: "/roles/{id}/permissions",
+		Summary: "Grant a permission to a role", Tags: []string{"platform"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				PermissionKey string `json:"permission_key"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			_, err := d.DB.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id)
+				SELECT $1, id FROM permissions WHERE key=$2 ON CONFLICT DO NOTHING`, in.ID, in.Body.PermissionKey)
+			return nil, err
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "create-team", Method: http.MethodPost, Path: "/teams",
+		Summary: "Create a team", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name      string `json:"name"`
+				ChapterID string `json:"chapter_id,omitempty"`
+			}
+		}) (*struct {
+			Body struct {
+				ID string `json:"id"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			var id string
+			if err := d.DB.QueryRow(ctx, `INSERT INTO teams (name, chapter_id) VALUES ($1, NULLIF($2,'')::uuid) RETURNING id::text`,
+				in.Body.Name, in.Body.ChapterID).Scan(&id); err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					ID string `json:"id"`
+				}
+			}{}
+			out.Body.ID = id
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "team-add-role", Method: http.MethodPost, Path: "/teams/{id}/roles",
+		Summary: "Grant a role to a team", Tags: []string{"platform"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				RoleID string `json:"role_id" format:"uuid"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			_, err := d.DB.Exec(ctx, `INSERT INTO team_roles (team_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, in.ID, in.Body.RoleID)
+			return nil, err
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "team-add-member", Method: http.MethodPost, Path: "/teams/{id}/members",
+		Summary: "Add a user to a team", Tags: []string{"platform"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				UserID string `json:"user_id" format:"uuid"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			_, err := d.DB.Exec(ctx, `INSERT INTO team_members (team_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, in.ID, in.Body.UserID)
+			return nil, err
+		})
+
+	// ---- API keys ----
+	huma.Register(api, huma.Operation{OperationID: "create-api-key", Method: http.MethodPost, Path: "/api-keys",
+		Summary: "Create an API key (secret shown once)", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name        string   `json:"name"`
+				Permissions []string `json:"permissions,omitempty"`
+				ChapterID   string   `json:"chapter_id,omitempty"`
+			}
+		}) (*struct {
+			Body struct {
+				ID  string `json:"id"`
+				Key string `json:"key"`
+			}
+		}, error) {
+			p, err := requirePermission(ctx, "admin")
+			if err != nil {
+				return nil, err
+			}
+			id, full, err := d.APIKeys.Generate(ctx, in.Body.Name, in.Body.Permissions, in.Body.ChapterID, p.SubjectID)
+			if err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					ID  string `json:"id"`
+					Key string `json:"key"`
+				}
+			}{}
+			out.Body.ID = id
+			out.Body.Key = full
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "list-api-keys", Method: http.MethodGet, Path: "/api-keys",
+		Summary: "List API keys", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []auth.APIKeyInfo }, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			k, err := d.APIKeys.List(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []auth.APIKeyInfo }{Body: k}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "revoke-api-key", Method: http.MethodDelete, Path: "/api-keys/{id}",
+		Summary: "Revoke an API key", Tags: []string{"platform"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			return nil, d.APIKeys.Revoke(ctx, in.ID)
+		})
+
+	// ---- Connectors ----
+	huma.Register(api, huma.Operation{OperationID: "create-connector", Method: http.MethodPost, Path: "/connectors",
+		Summary: "Create a connector", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name   string         `json:"name"`
+				Kind   string         `json:"kind"`
+				Config map[string]any `json:"config,omitempty"`
+			}
+		}) (*struct {
+			Body struct {
+				ID string `json:"id"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			c, err := d.Connectors.Create(ctx, in.Body.Name, in.Body.Kind, in.Body.Config)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			out := &struct {
+				Body struct {
+					ID string `json:"id"`
+				}
+			}{}
+			out.Body.ID = c.ID
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "run-connector", Method: http.MethodPost, Path: "/connectors/{id}/run",
+		Summary: "Run a connector", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct {
+			Body struct {
+				Detail string `json:"detail"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			detail, err := d.Connectors.Run(ctx, in.ID)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			out := &struct {
+				Body struct {
+					Detail string `json:"detail"`
+				}
+			}{}
+			out.Body.Detail = detail
 			return out, nil
 		})
 

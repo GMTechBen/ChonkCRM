@@ -46,6 +46,7 @@ func run() error {
 		Log:         log,
 		Auth:        providers.Auth,
 		Provider:    providers.AuthProvider,
+		APIKeys:     providers.APIKeys,
 		Google:      providers.Google,
 		Contacts:    providers.Contacts,
 		Core:        providers.Core,
@@ -58,6 +59,7 @@ func run() error {
 		Commerce:    providers.Commerce,
 		Volunteer:   providers.Volunteer,
 		Bus:         providers.Bus,
+		Connectors:  providers.Connectors,
 		RecaptchaSecret: cfg.RecaptchaSecret,
 		CORSOrigins: cfg.CORSOrigins,
 	})

@@ -140,6 +140,38 @@ func registerContacts(api huma.API, d Deps) {
 	})
 }
 
+func registerPrivacy(api huma.API, d Deps) {
+	huma.Register(api, huma.Operation{
+		OperationID: "export-contact", Method: http.MethodGet, Path: "/contacts/{id}/export",
+		Summary: "Export all data held about a contact (GDPR/CCPA)", Tags: []string{"contacts"},
+		Security: []map[string][]string{{"bearer": {}}},
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body map[string]any }, error) {
+		if _, err := requirePermission(ctx, "contacts.read"); err != nil {
+			return nil, err
+		}
+		data, err := d.Contacts.Export(ctx, in.ID)
+		if err != nil {
+			return nil, contactErr(err)
+		}
+		return &struct{ Body map[string]any }{Body: data}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "erase-contact", Method: http.MethodPost, Path: "/contacts/{id}/erase",
+		Summary: "Erase a contact's PII (right to be forgotten)", Tags: []string{"contacts"},
+		DefaultStatus: http.StatusNoContent, Security: []map[string][]string{{"bearer": {}}},
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "admin"); err != nil {
+			return nil, err
+		}
+		if err := d.Contacts.Erase(ctx, in.ID); err != nil {
+			return nil, contactErr(err)
+		}
+		_ = Audit(ctx, d.DB, "erase", "contacts", in.ID, nil)
+		return nil, nil
+	})
+}
+
 func contactErr(err error) error {
 	var ve *contact.ValidationError
 	switch {

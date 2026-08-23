@@ -62,9 +62,14 @@ func (r *Repo) scanUser(ctx context.Context, q string, arg any) (*User, error) {
 func (r *Repo) LoadAuthz(ctx context.Context, userID string) (*Authz, error) {
 	a := &Authz{}
 
-	rows, err := r.db.Query(ctx, `SELECT DISTINCT ro.name
-		FROM role_assignments ra JOIN roles ro ON ro.id = ra.role_id
-		WHERE ra.user_id = $1`, userID)
+	// Effective role ids come from direct assignments AND team memberships.
+	const roleIDs = `(
+		SELECT role_id FROM role_assignments WHERE user_id = $1
+		UNION
+		SELECT tr.role_id FROM team_members tm JOIN team_roles tr ON tr.team_id = tm.team_id
+		WHERE tm.user_id = $1)`
+
+	rows, err := r.db.Query(ctx, `SELECT DISTINCT ro.name FROM roles ro WHERE ro.id IN `+roleIDs, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -74,10 +79,8 @@ func (r *Repo) LoadAuthz(ctx context.Context, userID string) (*Authz, error) {
 	}
 
 	rows, err = r.db.Query(ctx, `SELECT DISTINCT p.key
-		FROM role_assignments ra
-		JOIN role_permissions rp ON rp.role_id = ra.role_id
-		JOIN permissions p ON p.id = rp.permission_id
-		WHERE ra.user_id = $1`, userID)
+		FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+		WHERE rp.role_id IN `+roleIDs, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,19 +89,22 @@ func (r *Repo) LoadAuthz(ctx context.Context, userID string) (*Authz, error) {
 		return nil, err
 	}
 
-	// If any assignment is unscoped (chapter_id IS NULL), the user is global.
-	// COALESCE guards bool_or over an empty set (returns NULL) — e.g. constituents
-	// and staff with no role assignments.
+	// Global access if any direct assignment OR team is unscoped (chapter_id NULL).
 	var hasGlobal bool
-	if err := r.db.QueryRow(ctx,
-		`SELECT COALESCE(bool_or(chapter_id IS NULL), false) FROM role_assignments WHERE user_id = $1`,
-		userID).Scan(&hasGlobal); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := r.db.QueryRow(ctx, `SELECT COALESCE(bool_or(unscoped), false) FROM (
+		SELECT chapter_id IS NULL AS unscoped FROM role_assignments WHERE user_id = $1
+		UNION ALL
+		SELECT t.chapter_id IS NULL FROM team_members tm JOIN teams t ON t.id = tm.team_id
+		WHERE tm.user_id = $1) x`, userID).Scan(&hasGlobal); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 	if !hasGlobal {
-		rows, err = r.db.Query(ctx,
-			`SELECT DISTINCT chapter_id::text FROM role_assignments
-			 WHERE user_id = $1 AND chapter_id IS NOT NULL`, userID)
+		rows, err = r.db.Query(ctx, `
+			SELECT DISTINCT chapter_id::text FROM (
+				SELECT chapter_id FROM role_assignments WHERE user_id = $1 AND chapter_id IS NOT NULL
+				UNION
+				SELECT t.chapter_id FROM team_members tm JOIN teams t ON t.id = tm.team_id
+				WHERE tm.user_id = $1 AND t.chapter_id IS NOT NULL) x`, userID)
 		if err != nil {
 			return nil, err
 		}

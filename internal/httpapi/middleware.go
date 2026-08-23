@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
 
@@ -22,14 +23,19 @@ func PrincipalFrom(ctx context.Context) *ports.Principal {
 	return p
 }
 
-// authMiddleware resolves a bearer token into a Principal and stores it on the
-// request context. Invalid/missing tokens are allowed through as anonymous;
-// individual operations enforce their own requirements via requirePermission.
-func authMiddleware(provider ports.AuthProvider, next http.Handler) http.Handler {
+// authMiddleware resolves a bearer JWT or an X-API-Key into a Principal and
+// stores it on the request context. Invalid/missing credentials pass through as
+// anonymous; operations enforce their own requirements via requirePermission.
+func authMiddleware(provider ports.AuthProvider, apiKeys *auth.APIKeyAuth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h := r.Header.Get("Authorization"); h != "" {
-			if p, err := provider.Verify(r.Context(), h); err == nil {
-				r = r.WithContext(WithPrincipal(r.Context(), p))
+		ctx := r.Context()
+		if k := r.Header.Get("X-API-Key"); k != "" && apiKeys != nil {
+			if p, err := apiKeys.Verify(ctx, k); err == nil {
+				r = r.WithContext(WithPrincipal(ctx, p))
+			}
+		} else if h := r.Header.Get("Authorization"); h != "" {
+			if p, err := provider.Verify(ctx, h); err == nil {
+				r = r.WithContext(WithPrincipal(ctx, p))
 			}
 		}
 		next.ServeHTTP(w, r)

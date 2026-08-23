@@ -24,6 +24,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
+	"gitlab.com/gmtech1/opencrm/internal/connectors"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
@@ -42,6 +43,7 @@ type Providers struct {
 	Log          *slog.Logger
 	Auth         *auth.Service
 	AuthProvider ports.AuthProvider
+	APIKeys      *auth.APIKeyAuth
 	Google       *auth.GoogleOAuth
 	Contacts     *contact.Service
 	Core         *crmcore.Service
@@ -55,6 +57,7 @@ type Providers struct {
 	Volunteer    *volunteer.Service
 	Bus          *eventbus.Bus
 	River        *river.Client[pgx.Tx]
+	Connectors   *connectors.Service
 }
 
 // Build resolves adapters from config and opens the database pool. Only local
@@ -118,6 +121,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	issuer := auth.NewTokenIssuer(cfg.JWTSecret, cfg.JWTTTL)
 	p.Auth = auth.NewService(issuer, repo)
 	p.AuthProvider = auth.NewProvider(issuer, repo)
+	p.APIKeys = auth.NewAPIKeyAuth(pool)
 	p.Google = auth.NewGoogleOAuth(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.AppBaseURL+"/auth/google/callback")
 
 	// Domain services
@@ -141,6 +145,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	}
 	p.River = riverClient
 	p.Bus = eventbus.New(pool, riverClient, log)
+	p.Connectors = connectors.New(pool, p.Blob)
 
 	return p, nil
 }

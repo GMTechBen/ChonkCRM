@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
+	"gitlab.com/gmtech1/opencrm/internal/connectors"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -32,6 +33,7 @@ type Deps struct {
 	Log         *slog.Logger
 	Auth        *auth.Service
 	Provider    ports.AuthProvider
+	APIKeys     *auth.APIKeyAuth
 	Google      *auth.GoogleOAuth
 	Contacts    *contact.Service
 	Core        *crmcore.Service
@@ -44,6 +46,7 @@ type Deps struct {
 	Commerce    *commerce.Service
 	Volunteer   *volunteer.Service
 	Bus         *eventbus.Bus
+	Connectors  *connectors.Service
 	RecaptchaSecret string
 	CORSOrigins []string
 }
@@ -68,6 +71,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerHealth(api, d)
 	registerAuth(api, d)
 	registerContacts(api, d)
+	registerPrivacy(api, d)
 	registerEngagement(api, d)
 	registerLists(api, d)
 	registerDedupe(api, d)
@@ -83,7 +87,7 @@ func New(d Deps) (http.Handler, huma.API) {
 
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)
-	handler = authMiddleware(d.Provider, handler)
+	handler = authMiddleware(d.Provider, d.APIKeys, handler)
 	handler = publicRateLimit(newRateLimiter(30, time.Minute), handler)
 	handler = corsMiddleware(d.CORSOrigins, handler)
 	handler = withRequestLogging(d.Log, handler)
