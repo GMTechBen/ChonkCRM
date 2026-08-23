@@ -1,0 +1,76 @@
+// Package platform assembles the concrete adapters selected by configuration and
+// exposes them to the rest of the app as the neutral ports interfaces. This is
+// the ONE place that knows which provider is in use; swapping providers is a
+// config change here, never a change in domain code.
+package platform
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/config"
+	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
+	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+)
+
+// Providers holds every resolved dependency for the app.
+type Providers struct {
+	DB     *pgxpool.Pool
+	Blob   ports.BlobStore
+	Secret ports.SecretStore
+	Mail   ports.Mailer
+	SMS    ports.SmsSender
+	Log    *slog.Logger
+}
+
+// Build resolves adapters from config and opens the database pool. Only local
+// adapters are wired today; cloud adapters slot in behind the same switch.
+func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers, error) {
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("open db pool: %w", err)
+	}
+
+	p := &Providers{DB: pool, Secret: local.NewSecretStore(), Log: log}
+
+	switch cfg.BlobAdapter {
+	case "local":
+		bs, err := local.NewBlobStore(cfg.BlobLocalDir)
+		if err != nil {
+			pool.Close()
+			return nil, err
+		}
+		p.Blob = bs
+	default:
+		pool.Close()
+		return nil, fmt.Errorf("unsupported BLOB_ADAPTER %q (cloud adapters land in later phases)", cfg.BlobAdapter)
+	}
+
+	switch cfg.MailAdapter {
+	case "smtp":
+		p.Mail = local.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom)
+	default:
+		pool.Close()
+		return nil, fmt.Errorf("unsupported MAIL_ADAPTER %q", cfg.MailAdapter)
+	}
+
+	switch cfg.SMSAdapter {
+	case "log":
+		p.SMS = local.NewLogSMS(log)
+	default:
+		pool.Close()
+		return nil, fmt.Errorf("unsupported SMS_ADAPTER %q", cfg.SMSAdapter)
+	}
+
+	return p, nil
+}
+
+// Close releases resources.
+func (p *Providers) Close() {
+	if p.DB != nil {
+		p.DB.Close()
+	}
+}
