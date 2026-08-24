@@ -292,6 +292,15 @@ type EmailSend struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Embedding struct {
+	ID         pgtype.UUID        `json:"id"`
+	EntityType string             `json:"entity_type"`
+	EntityID   pgtype.UUID        `json:"entity_id"`
+	Content    string             `json:"content"`
+	Embedding  string             `json:"embedding"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type EngagementScore struct {
 	ContactID pgtype.UUID        `json:"contact_id"`
 	Score     int32              `json:"score"`

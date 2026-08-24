@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money } from "../lib/api";
 import { Layout } from "../components/Layout";
+import { AIPanel } from "../components/AIPanel";
 
 export function ContactProfile() {
   const { id = "" } = useParams();
@@ -203,6 +204,8 @@ export function ContactProfile() {
                 </div>
                 {emailMsg && <p className="mt-1 text-xs text-slate-500">{emailMsg}</p>}
               </Panel>
+
+              <AIPanel contactId={id} />
 
               <Panel title="Relationships">
                 {rels.data?.length ? (

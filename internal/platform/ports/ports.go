@@ -111,3 +111,23 @@ type Principal struct {
 type AuthProvider interface {
 	Verify(ctx context.Context, bearerToken string) (*Principal, error)
 }
+
+// ChatMessage is one turn in a chat completion.
+type ChatMessage struct {
+	Role    string // "system" | "user" | "assistant"
+	Content string
+}
+
+// LLM abstracts a large-language-model backend. The only wire contract we depend
+// on is the OpenAI-compatible REST shape (/v1/chat/completions, /v1/embeddings),
+// so the same adapter works against OpenAI, Azure OpenAI, Together, Groq, or a
+// self-hosted model (Ollama/llama.cpp/vLLM) — chosen by base URL + model name.
+type LLM interface {
+	// Enabled reports whether an endpoint is configured. AI features return a
+	// clear 503 when this is false rather than failing deep in a handler.
+	Enabled() bool
+	// Chat runs a chat completion and returns the assistant's text.
+	Chat(ctx context.Context, msgs []ChatMessage) (string, error)
+	// Embed returns one embedding vector per input string.
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}

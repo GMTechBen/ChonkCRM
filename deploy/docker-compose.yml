@@ -59,6 +59,12 @@ services:
       DATABASE_URL: postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable
       SMTP_ADDR: mailhog:1025
       BLOB_LOCAL_DIR: /data/blobs
+      # AI layer — any OpenAI-compatible endpoint. Empty by default (AI disabled);
+      # set these in the shell before `docker compose up` to enable.
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-gpt-4o-mini}
+      AI_EMBED_MODEL: ${AI_EMBED_MODEL:-text-embedding-3-small}
     ports:
       - "8080:8080"
     depends_on:

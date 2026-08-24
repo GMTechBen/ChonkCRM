@@ -14,6 +14,7 @@ import { EventDetail } from "./pages/EventDetail";
 import { Store } from "./pages/Store";
 import { Volunteers } from "./pages/Volunteers";
 import { Comms } from "./pages/Comms";
+import { AskAI } from "./pages/AskAI";
 import { token } from "./lib/api";
 
 const queryClient = new QueryClient();
@@ -38,6 +39,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/store" element={<RequireAuth><Store /></RequireAuth>} />
           <Route path="/volunteers" element={<RequireAuth><Volunteers /></RequireAuth>} />
           <Route path="/comms" element={<RequireAuth><Comms /></RequireAuth>} />
+          <Route path="/ask-ai" element={<RequireAuth><AskAI /></RequireAuth>} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

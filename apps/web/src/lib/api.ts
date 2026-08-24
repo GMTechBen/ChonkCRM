@@ -80,6 +80,14 @@ export interface Opportunity { id: string; title: string; type: string; needed_c
 export interface MsgTemplate { id: string; name: string; channel: string; subject?: string; body: string }
 export interface JourneyStep { position: number; kind: string; config: Record<string, unknown> }
 export interface Journey { id: string; name: string; trigger_event?: string; is_active: boolean; steps?: JourneyStep[] }
+export interface DonorScore {
+  contact_id: string; score: number; tier: string; gift_count: number;
+  lifetime_cents: number; largest_cents: number;
+  first_gift?: string; last_gift?: string; recency_days?: number;
+}
+export interface SearchHit { contact_id: string; display_name: string; snippet: string; distance: number }
+export interface EmailDraft { subject: string; body: string }
+export interface AskResult { answer: string; sources: SearchHit[] }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -154,6 +162,16 @@ export const api = {
     logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
     opportunities: () => get<Opportunity[]>("/opportunities"),
     createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
+  },
+  ai: {
+    donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),
+    insights: (cid: string) => get<{ insights: string }>(`/contacts/${cid}/insights`),
+    draftEmail: (cid: string, instruction: string) =>
+      post<EmailDraft>(`/contacts/${cid}/draft-email`, { instruction }),
+    search: (q: string, limit = 10) =>
+      get<SearchHit[]>(`/ai/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+    ask: (question: string) => post<AskResult>("/ai/ask", { question }),
+    reindexContacts: () => post<{ indexed: number }>("/ai/reindex-contacts", {}),
   },
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),

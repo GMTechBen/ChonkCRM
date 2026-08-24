@@ -79,6 +79,43 @@ func main() {
 		},
 	)
 
+	// ---- AI tools ----
+	// The natural-language entrypoint: an agent asks a question and the CRM runs
+	// retrieval-augmented generation server-side, returning a grounded answer +
+	// the source contacts it used.
+	s.AddTool(
+		mcp.NewTool("ask_crm",
+			mcp.WithDescription("Ask a natural-language question about the CRM. Returns an answer grounded in the most relevant contacts (retrieval-augmented)."),
+			mcp.WithString("question", mcp.Required(), mcp.Description("The natural-language question")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			body, err := c.post(ctx, "/ai/ask", map[string]any{"question": req.GetString("question", "")})
+			return result(body, err)
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("semantic_search",
+			mcp.WithDescription("Find contacts by meaning (semantic/vector search), not just keywords. Good for fuzzy intents like 'lapsed monthly donors who volunteer'."),
+			mcp.WithString("q", mcp.Required(), mcp.Description("Natural-language search intent")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			body, err := c.get(ctx, "/ai/search?limit=10&q="+url.QueryEscape(req.GetString("q", "")))
+			return result(body, err)
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("donor_score",
+			mcp.WithDescription("Get a contact's donor RFM score (recency/frequency/monetary), 0-100 with a tier. Works without an AI endpoint."),
+			mcp.WithString("id", mcp.Required(), mcp.Description("Contact UUID")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			body, err := c.get(ctx, "/contacts/"+url.PathEscape(req.GetString("id", ""))+"/donor-score")
+			return result(body, err)
+		},
+	)
+
 	if err := server.ServeStdio(s); err != nil {
 		fmt.Fprintln(os.Stderr, "mcp server error:", err)
 		os.Exit(1)

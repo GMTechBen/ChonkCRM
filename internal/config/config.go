@@ -43,6 +43,14 @@ type Config struct {
 	StripeSecretKey string
 	RecaptchaSecret string
 
+	// AI layer. Any OpenAI-compatible endpoint (OpenAI, Azure, Together, Groq,
+	// Ollama/vLLM self-host). When AIBaseURL is empty the LLM adapter reports
+	// Enabled()=false and AI features return 503 — the CRM runs fully without it.
+	AIBaseURL    string
+	AIAPIKey     string
+	AIChatModel  string
+	AIEmbedModel string
+
 	CORSOrigins []string // allowed browser origins for the SPA
 
 	ShutdownGrace time.Duration
@@ -71,6 +79,10 @@ func Load() (Config, error) {
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
 		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),
 		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
+		AIBaseURL:          getenv("AI_BASE_URL", ""),
+		AIAPIKey:           getenv("AI_API_KEY", ""),
+		AIChatModel:        getenv("AI_CHAT_MODEL", "gpt-4o-mini"),
+		AIEmbedModel:       getenv("AI_EMBED_MODEL", "text-embedding-3-small"),
 		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
 	}

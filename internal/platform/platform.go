@@ -25,9 +25,11 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
+	"gitlab.com/gmtech1/opencrm/internal/domain/ai"
 	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
+	aiadapter "gitlab.com/gmtech1/opencrm/internal/platform/adapters/ai"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
@@ -57,6 +59,8 @@ type Providers struct {
 	Commerce     *commerce.Service
 	Volunteer    *volunteer.Service
 	Comms        *comms.Service
+	LLM          ports.LLM
+	AI           *ai.Service
 	Bus          *eventbus.Bus
 	River        *river.Client[pgx.Tx]
 	Connectors   *connectors.Service
@@ -138,6 +142,11 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Commerce = commerce.New(pool, p.Fundraising, p.Contacts)
 	p.Volunteer = volunteer.New(pool, p.Core)
 	p.Comms = comms.New(pool, p.Mail, p.SMS, p.Core, issuer)
+
+	// AI layer. The LLM adapter is OpenAI-compatible and disabled when AI_BASE_URL
+	// is unset (Enabled()=false), so the CRM runs identically with or without AI.
+	p.LLM = aiadapter.New(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIChatModel, cfg.AIEmbedModel)
+	p.AI = ai.New(pool, p.LLM)
 
 	// Insert-only River client for enqueuing jobs from the API; the event bus
 	// fans events out to webhooks + automation.
