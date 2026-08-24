@@ -46,6 +46,55 @@ func registerComms(api huma.API, d Deps) {
 			return &struct{ Body []comms.Template }{Body: t}, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "get-template", Method: http.MethodGet, Path: "/message-templates/{id}",
+		Summary: "Get a template", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body comms.Template }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			t, err := d.Comms.GetTemplate(ctx, in.ID)
+			if err != nil {
+				return nil, commsErr(err)
+			}
+			return &struct{ Body comms.Template }{Body: *t}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "update-template", Method: http.MethodPatch, Path: "/message-templates/{id}",
+		Summary: "Update a template", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				Name    string `json:"name"`
+				Subject string `json:"subject,omitempty"`
+				Body    string `json:"body"`
+			}
+		}) (*struct{ Body comms.Template }, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			t, err := d.Comms.UpdateTemplate(ctx, in.ID, in.Body.Name, in.Body.Subject, in.Body.Body)
+			if err != nil {
+				return nil, commsErr(err)
+			}
+			return &struct{ Body comms.Template }{Body: *t}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-template", Method: http.MethodDelete, Path: "/message-templates/{id}",
+		Summary: "Delete a template", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.DeleteTemplate(ctx, in.ID); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
 	// ---- Sends ----
 	huma.Register(api, huma.Operation{OperationID: "send-email", Method: http.MethodPost, Path: "/contacts/{id}/send-email",
 		Summary: "Send a template email to a contact", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},

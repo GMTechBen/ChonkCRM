@@ -14,6 +14,10 @@ import { EventDetail } from "./pages/EventDetail";
 import { Store } from "./pages/Store";
 import { Volunteers } from "./pages/Volunteers";
 import { Comms } from "./pages/Comms";
+import { GiftDetail } from "./pages/GiftDetail";
+import { CampaignDetail } from "./pages/CampaignDetail";
+import { TemplateDetail } from "./pages/TemplateDetail";
+import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
 import { Toaster } from "@/components/ui/sonner";
@@ -38,6 +42,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
           <Route path="/lists" element={<RequireAuth><Lists /></RequireAuth>} />
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
+          <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
+          <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />
+          <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />
+          <Route path="/memberships/:id" element={<RequireAuth><MembershipDetail /></RequireAuth>} />
           <Route path="/events" element={<RequireAuth><Events /></RequireAuth>} />
           <Route path="/events/:id" element={<RequireAuth><EventDetail /></RequireAuth>} />
           <Route path="/store" element={<RequireAuth><Store /></RequireAuth>} />

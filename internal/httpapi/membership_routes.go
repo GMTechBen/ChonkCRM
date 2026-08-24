@@ -110,6 +110,22 @@ func registerMemberships(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-membership", Method: http.MethodGet, Path: "/memberships/{id}",
+		Summary: "Get a membership", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body membership.Membership }, error) {
+		if _, err := requirePermission(ctx, "memberships.read"); err != nil {
+			return nil, err
+		}
+		m, err := d.Membership.Get(ctx, in.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound("not found")
+		}
+		return &struct{ Body membership.Membership }{Body: *m}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "membership-counts", Method: http.MethodGet, Path: "/reports/membership-counts",
 		Summary: "Current member counts by type", Tags: []string{"reports"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body map[string]int64 }, error) {

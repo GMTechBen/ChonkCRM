@@ -125,6 +125,38 @@ func registerFundraising(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "list-orders", Method: http.MethodGet, Path: "/orders",
+		Summary: "Recent gifts/orders across all contacts", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Limit int `query:"limit" default:"100"`
+	}) (*struct{ Body []fundraising.OrderRow }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		rows, err := d.Fundraising.RecentOrders(ctx, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.OrderRow }{Body: rows}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-campaign", Method: http.MethodGet, Path: "/campaigns/{id}",
+		Summary: "Get a campaign with progress + top donors", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body fundraising.CampaignDetail }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		c, err := d.Fundraising.GetCampaign(ctx, in.ID)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		return &struct{ Body fundraising.CampaignDetail }{Body: *c}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "contact-giving", Method: http.MethodGet, Path: "/contacts/{id}/giving",
 		Summary: "Contact giving history", Tags: []string{"fundraising"}, Security: sec(),
 	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []fundraising.Order }, error) {

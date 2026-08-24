@@ -98,6 +98,95 @@ func (s *Service) ListCampaigns(ctx context.Context) ([]Campaign, error) {
 	return out, rows.Err()
 }
 
+// OrderRow is a compact gift row for the fundraising list (order + donor name).
+type OrderRow struct {
+	ID          string    `json:"id"`
+	ContactID   string    `json:"contact_id"`
+	ContactName string    `json:"contact_name"`
+	Status      string    `json:"status"`
+	TotalCents  int64     `json:"total_cents"`
+	Currency    string    `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// RecentOrders lists the most recent orders across all contacts.
+func (s *Service) RecentOrders(ctx context.Context, limit int) ([]OrderRow, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT o.id::text, o.contact_id::text, c.display_name, o.status, o.total_cents, o.currency, o.created_at
+		FROM orders o JOIN contacts c ON c.id = o.contact_id
+		ORDER BY o.created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OrderRow{}
+	for rows.Next() {
+		var r OrderRow
+		if err := rows.Scan(&r.ID, &r.ContactID, &r.ContactName, &r.Status, &r.TotalCents, &r.Currency, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// CampaignDonor is a single donor's total to a campaign.
+type CampaignDonor struct {
+	ContactID   string `json:"contact_id"`
+	DisplayName string `json:"display_name"`
+	Cents       int64  `json:"cents"`
+	Gifts       int64  `json:"gifts"`
+}
+
+// CampaignDetail is a campaign plus its progress rollup + top donors.
+type CampaignDetail struct {
+	Campaign   Campaign        `json:"campaign"`
+	DonorCount int64           `json:"donor_count"`
+	GiftCount  int64           `json:"gift_count"`
+	TopDonors  []CampaignDonor `json:"top_donors"`
+}
+
+// GetCampaign returns one campaign with raised total + top donors.
+func (s *Service) GetCampaign(ctx context.Context, id string) (*CampaignDetail, error) {
+	var c Campaign
+	err := s.db.QueryRow(ctx, `
+		SELECT c.id::text, c.name, c.goal_cents, c.currency, c.status, c.chapter_id::text,
+		       COALESCE((SELECT sum(o.total_cents) FROM orders o
+		                 WHERE o.campaign_id=c.id AND o.status='completed'),0)
+		FROM campaigns c WHERE c.id=$1`, id).
+		Scan(&c.ID, &c.Name, &c.GoalCents, &c.Currency, &c.Status, &c.ChapterID, &c.RaisedCents)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	d := &CampaignDetail{Campaign: c, TopDonors: []CampaignDonor{}}
+	_ = s.db.QueryRow(ctx,
+		`SELECT count(distinct o.contact_id), count(*) FROM orders o WHERE o.campaign_id=$1 AND o.status='completed'`, id).
+		Scan(&d.DonorCount, &d.GiftCount)
+	rows, err := s.db.Query(ctx, `
+		SELECT o.contact_id::text, ct.display_name, sum(o.total_cents), count(*)
+		FROM orders o JOIN contacts ct ON ct.id=o.contact_id
+		WHERE o.campaign_id=$1 AND o.status='completed'
+		GROUP BY 1,2 ORDER BY 3 DESC LIMIT 10`, id)
+	if err != nil {
+		return d, nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cd CampaignDonor
+		if err := rows.Scan(&cd.ContactID, &cd.DisplayName, &cd.Cents, &cd.Gifts); err != nil {
+			return d, nil
+		}
+		d.TopDonors = append(d.TopDonors, cd)
+	}
+	return d, nil
+}
+
 // ---------- Donations / Orders ----------
 
 // RecordDonation creates an order + donation line item + payment. Offline methods

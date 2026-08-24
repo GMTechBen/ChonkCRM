@@ -95,6 +95,37 @@ func (s *Service) template(ctx context.Context, id string) (*Template, error) {
 	return &t, err
 }
 
+// GetTemplate fetches a single template (public accessor for the detail view).
+func (s *Service) GetTemplate(ctx context.Context, id string) (*Template, error) {
+	return s.template(ctx, id)
+}
+
+// UpdateTemplate edits a template's name/subject/body (channel is immutable).
+func (s *Service) UpdateTemplate(ctx context.Context, id, name, subject, body string) (*Template, error) {
+	ct, err := s.db.Exec(ctx,
+		`UPDATE message_templates SET name=$2, subject=NULLIF($3,''), body=$4, updated_at=now() WHERE id=$1`,
+		id, name, subject, body)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.template(ctx, id)
+}
+
+// DeleteTemplate removes a template.
+func (s *Service) DeleteTemplate(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM message_templates WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ---------- Contact lookup + rendering ----------
 
 type contactInfo struct {

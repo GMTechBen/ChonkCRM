@@ -1,148 +1,127 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, money } from "../lib/api";
-import { Layout } from "../components/Layout";
+import { useNavigate } from "react-router-dom";
+import type { ColumnDef } from "@tanstack/react-table";
+import { api, money, type OrderRow, type Campaign, type Fund } from "@/lib/api";
+import { Layout } from "@/components/Layout";
+import { PageHeader } from "@/components/PageHeader";
+import { DataTable } from "@/components/DataTable";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/sonner";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
+const statusVariant: Record<string, "success" | "warning" | "muted" | "destructive"> = {
+  completed: "success", pending: "warning", failed: "destructive", refunded: "muted", cancelled: "muted",
+};
 
 export function Fundraising() {
+  const navigate = useNavigate();
   const qc = useQueryClient();
+  const orders = useQuery({ queryKey: ["orders"], queryFn: () => api.fundraising.recentOrders(200) });
   const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
   const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: api.fundraising.campaigns });
   const summary = useQuery({ queryKey: ["giving-summary"], queryFn: api.fundraising.summary });
   const pages = useQuery({ queryKey: ["donation-pages"], queryFn: api.fundraising.donationPages });
-  const p2p = useQuery({ queryKey: ["p2p"], queryFn: api.fundraising.p2pPages });
 
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
   const createPage = useMutation({
     mutationFn: () => api.fundraising.createDonationPage({ slug, title }),
-    onSuccess: () => { setSlug(""); setTitle(""); qc.invalidateQueries({ queryKey: ["donation-pages"] }); },
+    onSuccess: () => { setSlug(""); setTitle(""); qc.invalidateQueries({ queryKey: ["donation-pages"] }); toast.success("Donation page created"); },
   });
+
+  const giftCols = useMemo<ColumnDef<OrderRow, unknown>[]>(() => [
+    { accessorKey: "contact_name", header: "Donor", cell: ({ row }) => <span className="font-medium">{row.original.contact_name}</span> },
+    { accessorKey: "total_cents", header: "Amount", cell: ({ row }) => <span className="font-medium">{money(row.original.total_cents, row.original.currency)}</span> },
+    { accessorKey: "status", header: "Status", cell: ({ row }) => <Badge variant={statusVariant[row.original.status] ?? "secondary"}>{row.original.status.replace("_", " ")}</Badge> },
+    { accessorKey: "created_at", header: "Date", cell: ({ row }) => <span className="text-muted-foreground">{new Date(row.original.created_at).toLocaleDateString()}</span> },
+  ], []);
+
+  const campaignCols = useMemo<ColumnDef<Campaign, unknown>[]>(() => [
+    { accessorKey: "name", header: "Campaign", cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
+    { accessorKey: "raised_cents", header: "Raised", cell: ({ row }) => money(row.original.raised_cents) },
+    { accessorKey: "goal_cents", header: "Goal", cell: ({ row }) => (row.original.goal_cents > 0 ? money(row.original.goal_cents) : "—") },
+    {
+      id: "pct", header: "Progress",
+      cell: ({ row }) => {
+        const c = row.original;
+        const pct = c.goal_cents > 0 ? Math.min(100, Math.round((c.raised_cents / c.goal_cents) * 100)) : 0;
+        return (
+          <div className="flex items-center gap-2">
+            <div className="h-2 w-24 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
+            <span className="text-xs text-muted-foreground">{pct}%</span>
+          </div>
+        );
+      },
+    },
+  ], []);
+
+  const fundCols = useMemo<ColumnDef<Fund, unknown>[]>(() => [
+    { accessorKey: "name", header: "Fund", cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
+    { accessorKey: "code", header: "Code", cell: ({ row }) => <span className="text-muted-foreground">{row.original.code ?? "—"}</span> },
+    { accessorKey: "is_deductible", header: "Deductible", cell: ({ row }) => <Badge variant={row.original.is_deductible ? "success" : "muted"}>{row.original.is_deductible ? "Yes" : "No"}</Badge> },
+  ], []);
 
   return (
     <Layout>
-      <h2 className="mb-4 text-xl font-semibold text-slate-900">Fundraising</h2>
+      <PageHeader
+        title="Fundraising"
+        description={summary.data ? `${money(summary.data.total_cents)} raised · ${summary.data.count} gifts (12mo)` : "Gifts, campaigns & funds"}
+      />
+      <Tabs defaultValue="gifts">
+        <TabsList>
+          <TabsTrigger value="gifts">Gifts</TabsTrigger>
+          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
+          <TabsTrigger value="funds">Funds</TabsTrigger>
+          <TabsTrigger value="pages">Donation Pages</TabsTrigger>
+        </TabsList>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel title="Giving (last 12 months)">
-          {summary.data ? (
-            <>
-              <p className="text-3xl font-semibold text-slate-900">{money(summary.data.total_cents)}</p>
-              <p className="text-sm text-slate-500">{summary.data.count} gifts</p>
-              <div className="mt-3 space-y-1">
-                {summary.data.by_fund.map((b) => (
-                  <div key={b.key} className="flex justify-between text-sm">
-                    <span className="text-slate-600">{b.label}</span>
-                    <span className="font-medium text-slate-800">{money(b.cents)}</span>
-                  </div>
-                ))}
+        <TabsContent value="gifts">
+          <DataTable columns={giftCols} data={orders.data ?? []} loading={orders.isLoading}
+            onRowClick={(o) => navigate(`/orders/${o.id}`)} searchPlaceholder="Search gifts…" emptyMessage="No gifts yet." />
+        </TabsContent>
+
+        <TabsContent value="campaigns">
+          <DataTable columns={campaignCols} data={campaigns.data ?? []} loading={campaigns.isLoading}
+            onRowClick={(c) => navigate(`/campaigns/${c.id}`)} searchPlaceholder="Search campaigns…" emptyMessage="No campaigns yet." />
+        </TabsContent>
+
+        <TabsContent value="funds">
+          <DataTable columns={fundCols} data={funds.data ?? []} loading={funds.isLoading}
+            searchPlaceholder="Search funds…" emptyMessage="No funds yet." />
+        </TabsContent>
+
+        <TabsContent value="pages">
+          <Card>
+            <CardHeader><CardTitle>Embeddable donation pages</CardTitle></CardHeader>
+            <CardContent>
+              <div className="mb-4 flex flex-wrap items-end gap-2">
+                <div><label className="mb-1 block text-xs text-muted-foreground">Slug</label>
+                  <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="spring" className="w-32" /></div>
+                <div className="flex-1"><label className="mb-1 block text-xs text-muted-foreground">Title</label>
+                  <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Appeal" /></div>
+                <Button disabled={!slug || !title || createPage.isPending} onClick={() => createPage.mutate()}>Create</Button>
               </div>
-            </>
-          ) : <p className="text-slate-400">…</p>}
-        </Panel>
-
-        <Panel title="Campaigns">
-          {campaigns.data?.length ? (
-            <div className="space-y-3">
-              {campaigns.data.map((c) => {
-                const pct = c.goal_cents > 0 ? Math.min(100, Math.round((c.raised_cents / c.goal_cents) * 100)) : 0;
-                return (
-                  <div key={c.id}>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-slate-700">{c.name}</span>
-                      <span className="text-slate-500">{money(c.raised_cents)}{c.goal_cents > 0 ? ` / ${money(c.goal_cents)}` : ""}</span>
-                    </div>
-                    <div className="mt-1 h-2 w-full rounded-full bg-slate-100">
-                      <div className="h-2 rounded-full bg-slate-900" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : <p className="text-sm text-slate-400">No campaigns</p>}
-        </Panel>
-
-        <Panel title="Funds">
-          {funds.data?.length ? (
-            <ul className="space-y-1 text-sm">
-              {funds.data.map((f) => (
-                <li key={f.id} className="flex justify-between">
-                  <span className="text-slate-700">{f.name}</span>
-                  <span className="text-xs text-slate-400">{f.is_deductible ? "deductible" : "non-deductible"}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-slate-400">No funds</p>}
-        </Panel>
-      </div>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Panel title="Donation pages (embeddable)">
-          <div className="mb-3 flex flex-wrap items-end gap-2">
-            <div>
-              <label className="block text-xs text-slate-500">Slug</label>
-              <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="spring"
-                className="w-32 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-            </div>
-            <div className="flex-1">
-              <label className="block text-xs text-slate-500">Title</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Appeal"
-                className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-            </div>
-            <button disabled={!slug || !title || createPage.isPending} onClick={() => createPage.mutate()}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
-              Create
-            </button>
-          </div>
-          {pages.data?.length ? (
-            <ul className="space-y-3">
-              {pages.data.map((p) => (
-                <li key={p.id} className="rounded-md bg-slate-50 p-3">
-                  <div className="flex justify-between">
-                    <span className="font-medium text-slate-800">{p.title}</span>
-                    <span className="text-xs text-slate-400">/{p.slug}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">Embed snippet:</p>
-                  <code className="mt-1 block overflow-x-auto rounded bg-slate-900 p-2 text-xs text-slate-100">
-                    {`<div id="give"></div>\n<script src="${API_URL}/embed/opencrm-embed.js"></script>\n<script>OpenCRM.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
-                  </code>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-slate-400">No donation pages yet</p>}
-        </Panel>
-
-        <Panel title="Peer-to-peer pages">
-          {p2p.data?.length ? (
-            <div className="space-y-3">
-              {p2p.data.map((p) => {
-                const pct = p.goal_cents > 0 ? Math.min(100, Math.round((p.raised_cents / p.goal_cents) * 100)) : 0;
-                return (
-                  <div key={p.id}>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-slate-700">{p.title} <span className="text-slate-400">by {p.owner_name}</span></span>
-                      <span className="text-slate-500">{money(p.raised_cents)}{p.goal_cents > 0 ? ` / ${money(p.goal_cents)}` : ""}</span>
-                    </div>
-                    <div className="mt-1 h-2 w-full rounded-full bg-slate-100">
-                      <div className="h-2 rounded-full bg-indigo-600" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : <p className="text-sm text-slate-400">No peer-to-peer pages yet</p>}
-        </Panel>
-      </div>
+              {pages.data?.length ? (
+                <ul className="space-y-3">
+                  {pages.data.map((p) => (
+                    <li key={p.id} className="rounded-md border p-3">
+                      <div className="flex justify-between"><span className="font-medium">{p.title}</span><span className="text-xs text-muted-foreground">/{p.slug}</span></div>
+                      <code className="mt-2 block overflow-x-auto rounded bg-foreground/90 p-2 text-xs text-background">
+                        {`<div id="give"></div>\n<script src="${API_URL}/embed/opencrm-embed.js"></script>\n<script>OpenCRM.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
+                      </code>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-muted-foreground">No donation pages yet.</p>}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </Layout>
-  );
-}
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">{title}</p>
-      {children}
-    </div>
   );
 }

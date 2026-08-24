@@ -33,6 +33,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const get = <T>(p: string) => request<T>(p);
 const post = <T>(p: string, body: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(body) });
+const patch = <T>(p: string, body: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(body) });
+const del = <T>(p: string) => request<T>(p, { method: "DELETE" });
 
 // ---- Types ----
 export interface TokenResponse { access_token?: string; mfa_required: boolean; mfa_token?: string }
@@ -60,14 +62,14 @@ export interface Fund { id: string; name: string; code?: string; is_deductible: 
 export interface Campaign { id: string; name: string; goal_cents: number; raised_cents: number; status: string }
 export interface OrderItem { kind: string; amount_cents: number; fund_id?: string }
 export interface Payment { id: string; amount_cents: number; method: string; status: string; net_cents: number }
-export interface Order { id: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[] }
+export interface Order { id: string; contact_id?: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[] }
 export interface DonationInput { contact_id: string; amount_cents: number; fund_id?: string; campaign_id?: string; method?: string }
 export interface SummaryBucket { key: string; label: string; cents: number; count: number }
 export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
 export interface DonationPage { id: string; slug: string; title: string; allow_recurring: boolean; config: { preset_amounts?: number[] } }
 export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
 export interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
-export interface Membership { id: string; type_name: string; tier?: string; status: string; end_date?: string; auto_renew: boolean }
+export interface Membership { id: string; contact_id: string; type_name: string; tier?: string; status: string; join_date?: string; start_date?: string; end_date?: string; auto_renew: boolean }
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
 export interface EventItem { id: string; slug: string; title: string; event_type?: string; status: string; capacity: number; registered: number; start_at?: string; location?: string; prices?: EventPrice[] }
 export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string }
@@ -95,6 +97,11 @@ export interface DashboardStats {
 }
 export interface TrendPoint { month: string; cents: number; count: number }
 export interface RecentActivity { id: string; contact_id: string; contact_name: string; type: string; subject?: string; occurred_at: string }
+export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
+export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
+export interface CampaignDetail {
+  campaign: Campaign; donor_count: number; gift_count: number; top_donors: CampaignDonor[];
+}
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -123,6 +130,11 @@ export const api = {
     campaigns: () => get<Campaign[]>("/campaigns"),
     recordDonation: (body: DonationInput) => post<Order>("/donations", body),
     giving: (contactId: string) => get<Order[]>(`/contacts/${contactId}/giving`),
+    getOrder: (id: string) => get<Order>(`/orders/${id}`),
+    recentOrders: (limit = 100) => get<OrderRow[]>(`/orders?limit=${limit}`),
+    getCampaign: (id: string) => get<CampaignDetail>(`/campaigns/${id}`),
+    refundPayment: (paymentId: string, amount_cents: number, reason: string) =>
+      post<void>(`/payments/${paymentId}/refund`, { amount_cents, reason }),
     summary: () => get<Summary>("/reports/giving-summary"),
     donationPages: () => get<DonationPage[]>("/donation-pages"),
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
@@ -150,8 +162,12 @@ export const api = {
   },
   comms: {
     templates: () => get<MsgTemplate[]>("/message-templates"),
+    getTemplate: (id: string) => get<MsgTemplate>(`/message-templates/${id}`),
     createTemplate: (body: { name: string; channel?: string; subject?: string; body: string }) =>
       post<MsgTemplate>("/message-templates", body),
+    updateTemplate: (id: string, body: { name: string; subject?: string; body: string }) =>
+      patch<MsgTemplate>(`/message-templates/${id}`, body),
+    deleteTemplate: (id: string) => del<void>(`/message-templates/${id}`),
     sendEmail: (cid: string, template_id: string) => post<void>(`/contacts/${cid}/send-email`, { template_id }),
     journeys: () => get<Journey[]>("/journeys"),
     createJourney: (body: { name: string; trigger_event?: string }) => post<Journey>("/journeys", body),
@@ -189,6 +205,7 @@ export const api = {
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),
     forContact: (contactId: string) => get<Membership[]>(`/contacts/${contactId}/memberships`),
+    get: (id: string) => get<Membership>(`/memberships/${id}`),
     join: (contactId: string, typeId: string, method = "card") =>
       post<Membership>("/memberships", { contact_id: contactId, type_id: typeId, method, token: "tok_web" }),
     renew: (id: string) => post<Membership>(`/memberships/${id}/renew`, {}),
