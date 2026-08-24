@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { useMemo } from "react";
+import { Plus, Package, Layers, Boxes, AlertTriangle } from "lucide-react";
 import { api, money, type Product } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
+import { KpiTile } from "@/components/KpiTile";
+import { BarMini } from "@/components/charts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +26,21 @@ export function Store() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
 
+  const viz = useMemo(() => {
+    const rows = products.data ?? [];
+    let variants = 0, stock = 0, low = 0;
+    const stockByProduct: { name: string; stock: number }[] = [];
+    for (const p of rows) {
+      const vs = p.variants ?? [];
+      variants += vs.length;
+      const s = vs.reduce((a, v) => a + v.on_hand, 0);
+      stock += s;
+      if (vs.some((v) => v.on_hand < 5)) low += 1;
+      if (vs.length) stockByProduct.push({ name: p.name, stock: s });
+    }
+    return { products: rows.length, variants, stock, low, stockByProduct: stockByProduct.slice(0, 8) };
+  }, [products.data]);
+
   return (
     <Layout>
       <PageHeader title="Store" description="Products & merchandise"
@@ -39,6 +57,19 @@ export function Store() {
             </DialogContent>
           </Dialog>
         } />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-4">
+        <KpiTile label="Products" value={String(viz.products)} icon={Package} />
+        <KpiTile label="Variants" value={String(viz.variants)} icon={Layers} accent="text-blue-600" />
+        <KpiTile label="Units in stock" value={viz.stock.toLocaleString()} icon={Boxes} accent="text-emerald-600" />
+        <KpiTile label="Low stock" value={String(viz.low)} sub="products < 5 units" icon={AlertTriangle} accent="text-amber-600" />
+      </div>
+      {viz.stockByProduct.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Inventory by product</CardTitle></CardHeader>
+          <CardContent><BarMini height={180} horizontal xKey="name" yKey="stock" data={viz.stockByProduct} /></CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {products.data?.map((p) => <ProductCard key={p.id} product={p} onChanged={() => qc.invalidateQueries({ queryKey: ["products"] })} />)}

@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, Users } from "lucide-react";
+import { Clock, Users, Trophy } from "lucide-react";
 import { api } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
@@ -47,13 +48,35 @@ export function Volunteers() {
             data={(stats.data?.hours_by_month ?? []).map((m) => ({ month: m.month.slice(5), hours: m.hours }))} /></CardContent>
         </Card>
       </div>
-      {stats.data && stats.data.top_skills.length > 0 && (
-        <Card className="mb-6">
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Top skills</CardTitle><CardDescription>Volunteers per skill</CardDescription></CardHeader>
-          <CardContent><BarMini height={180} horizontal xKey="name" yKey="count" colorOffset={1}
-            data={stats.data.top_skills.map((s) => ({ name: s.name, count: s.count }))} /></CardContent>
+      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+        {stats.data && stats.data.top_skills.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Top skills</CardTitle><CardDescription>Volunteers per skill</CardDescription></CardHeader>
+            <CardContent><BarMini height={180} horizontal xKey="name" yKey="count" colorOffset={1}
+              data={stats.data.top_skills.map((s) => ({ name: s.name, count: s.count }))} /></CardContent>
+          </Card>
+        )}
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="flex items-center gap-1.5 text-sm"><Trophy className="h-4 w-4 text-amber-500" /> Top volunteers</CardTitle><CardDescription>By logged hours</CardDescription></CardHeader>
+          <CardContent>
+            {(stats.data?.top_volunteers?.length ?? 0) === 0 ? (
+              <p className="text-sm text-muted-foreground">No logged hours yet.</p>
+            ) : (
+              <ol className="space-y-2">
+                {stats.data!.top_volunteers!.map((v, i) => (
+                  <li key={v.contact_id} className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-[11px] font-semibold">{i + 1}</span>
+                      <Link to={`/contacts/${v.contact_id}`} className="font-medium hover:underline">{v.name}</Link>
+                    </span>
+                    <span className="text-muted-foreground">{Math.round(v.hours)} hrs</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
         </Card>
-      )}
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">

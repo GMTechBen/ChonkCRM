@@ -28,6 +28,7 @@ BEGIN
   DELETE FROM membership_types WHERE legacy_table='demo';
   DELETE FROM events WHERE legacy_table='demo';
   DELETE FROM message_templates WHERE name LIKE 'Demo:%';
+  DELETE FROM grants WHERE legacy_table='demo';
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -142,5 +143,14 @@ BEGIN
     END IF;
   END LOOP;
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms.';
+  -- ---- grants pipeline ----
+  INSERT INTO grants (name, grantor, program, status, amount_requested_cents, amount_awarded_cents, fund_id, submitted_date, decision_date, report_due_date, legacy_table) VALUES
+    ('2026 Trail Stewardship', 'REI Cooperative Action Fund', 'Trail Maintenance', 'awarded', 5000000, 4500000, fund_trails, current_date-120, current_date-60, current_date+90, 'demo'),
+    ('Youth MTB Access', 'Washington State Recreation Office', 'Youth Camps', 'reporting', 3000000, 2500000, fund_camp, current_date-200, current_date-150, current_date+20, 'demo'),
+    ('Singletrack Expansion', 'Yakima Valley Community Foundation', 'Trail Maintenance', 'applied', 7500000, 0, fund_trails, current_date-25, NULL, NULL, 'demo'),
+    ('Adaptive MTB Program', 'Chonk Health Foundation', 'Education Programs', 'prospect', 4000000, 0, fund_edu, NULL, NULL, NULL, 'demo'),
+    ('Trail Signage Initiative', 'Local REI Store Grant', 'Trail Maintenance', 'declined', 1500000, 0, fund_trails, current_date-90, current_date-30, NULL, 'demo'),
+    ('2025 Camp Scholarships', 'Bezos Family Foundation', 'Youth Camps', 'closed', 2000000, 2000000, fund_camp, current_date-400, current_date-350, current_date-30, 'demo');
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants.';
 END $$;

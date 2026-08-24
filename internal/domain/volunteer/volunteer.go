@@ -349,17 +349,25 @@ type SkillCount struct {
 	Count int64  `json:"count"`
 }
 
+// TopVolunteer is a contact ranked by logged hours.
+type TopVolunteer struct {
+	ContactID string  `json:"contact_id"`
+	Name      string  `json:"name"`
+	Hours     float64 `json:"hours"`
+}
+
 // Stats is the volunteer-program rollup for the module dashboard.
 type Stats struct {
-	TotalHours      float64      `json:"total_hours"`
-	ActiveVolunteers int64       `json:"active_volunteers"`
-	HoursByMonth    []MonthHours `json:"hours_by_month"`
-	TopSkills       []SkillCount `json:"top_skills"`
+	TotalHours       float64        `json:"total_hours"`
+	ActiveVolunteers int64          `json:"active_volunteers"`
+	HoursByMonth     []MonthHours   `json:"hours_by_month"`
+	TopSkills        []SkillCount   `json:"top_skills"`
+	TopVolunteers    []TopVolunteer `json:"top_volunteers"`
 }
 
 // Stats computes program-wide volunteer metrics.
 func (s *Service) Stats(ctx context.Context) (*Stats, error) {
-	st := &Stats{HoursByMonth: []MonthHours{}, TopSkills: []SkillCount{}}
+	st := &Stats{HoursByMonth: []MonthHours{}, TopSkills: []SkillCount{}, TopVolunteers: []TopVolunteer{}}
 	_ = s.db.QueryRow(ctx,
 		`SELECT COALESCE(sum(hours),0), count(distinct contact_id) FROM hours_log`).Scan(&st.TotalHours, &st.ActiveVolunteers)
 	rows, err := s.db.Query(ctx, `
@@ -387,6 +395,20 @@ func (s *Service) Stats(ctx context.Context) (*Stats, error) {
 			}
 		}
 		srows.Close()
+	}
+
+	vrows, err := s.db.Query(ctx, `
+		SELECT h.contact_id::text, c.display_name, COALESCE(sum(h.hours),0)
+		FROM hours_log h JOIN contacts c ON c.id=h.contact_id
+		GROUP BY h.contact_id, c.display_name ORDER BY 3 DESC LIMIT 8`)
+	if err == nil {
+		for vrows.Next() {
+			var tv TopVolunteer
+			if vrows.Scan(&tv.ContactID, &tv.Name, &tv.Hours) == nil {
+				st.TopVolunteers = append(st.TopVolunteers, tv)
+			}
+		}
+		vrows.Close()
 	}
 	return st, nil
 }

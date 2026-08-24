@@ -33,6 +33,7 @@ var permissions = []string{
 	"volunteers.read", "volunteers.write",
 	"commerce.read", "commerce.write",
 	"comms.read", "comms.write",
+	"grants.read", "grants.write",
 	"ai.read", "ai.write",
 	"admin",
 }

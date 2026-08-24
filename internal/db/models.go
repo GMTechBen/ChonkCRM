@@ -385,6 +385,27 @@ type Fund struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type Grant struct {
+	ID                   pgtype.UUID        `json:"id"`
+	Name                 string             `json:"name"`
+	Grantor              string             `json:"grantor"`
+	Program              string             `json:"program"`
+	Status               string             `json:"status"`
+	AmountRequestedCents int64              `json:"amount_requested_cents"`
+	AmountAwardedCents   int64              `json:"amount_awarded_cents"`
+	Currency             string             `json:"currency"`
+	FundID               pgtype.UUID        `json:"fund_id"`
+	ContactID            pgtype.UUID        `json:"contact_id"`
+	SubmittedDate        pgtype.Date        `json:"submitted_date"`
+	DecisionDate         pgtype.Date        `json:"decision_date"`
+	ReportDueDate        pgtype.Date        `json:"report_due_date"`
+	Notes                string             `json:"notes"`
+	LegacyCiviID         *int64             `json:"legacy_civi_id"`
+	LegacyTable          *string            `json:"legacy_table"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HoursLog struct {
 	ID           pgtype.UUID        `json:"id"`
 	ContactID    pgtype.UUID        `json:"contact_id"`

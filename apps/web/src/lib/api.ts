@@ -106,7 +106,18 @@ export interface DashboardStats {
 }
 export interface TrendPoint { month: string; cents: number; count: number }
 export interface RecentActivity { id: string; contact_id: string; contact_name: string; type: string; subject?: string; occurred_at: string }
-export interface VolunteerStats { total_hours: number; active_volunteers: number; hours_by_month: { month: string; hours: number }[]; top_skills: { name: string; count: number }[] }
+export interface VolunteerStats { total_hours: number; active_volunteers: number; hours_by_month: { month: string; hours: number }[]; top_skills: { name: string; count: number }[]; top_volunteers?: { contact_id: string; name: string; hours: number }[] }
+export interface Grant {
+  id: string; name: string; grantor: string; program: string; status: string;
+  amount_requested_cents: number; amount_awarded_cents: number; currency: string;
+  fund_id?: string; submitted_date?: string; decision_date?: string; report_due_date?: string; notes: string;
+}
+export interface GrantStats {
+  total_awarded_cents: number; pipeline_cents: number; open_count: number;
+  by_status: { status: string; count: number; cents: number }[];
+  upcoming_deadlines: { id: string; name: string; grantor: string; due_date: string; kind: string }[];
+}
+export type GrantInput = Partial<Omit<Grant, "id" | "currency">>;
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -150,6 +161,13 @@ export const api = {
       post<{ count: number }>("/segments/preview-count", { filter }),
   },
   chapters: () => get<{ id: string; name: string; slug: string }[]>("/public/chapters"),
+  grants: {
+    list: () => get<Grant[]>("/grants"),
+    get: (id: string) => get<Grant>(`/grants/${id}`),
+    stats: () => get<GrantStats>("/reports/grant-stats"),
+    create: (body: GrantInput) => post<Grant>("/grants", body),
+    update: (id: string, body: GrantInput) => patch<Grant>(`/grants/${id}`, body),
+  },
   admin: {
     users: () => get<AdminUser[]>("/users"),
     roles: () => get<AdminRole[]>("/roles"),

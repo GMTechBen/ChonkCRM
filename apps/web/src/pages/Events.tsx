@@ -2,11 +2,14 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Plus } from "lucide-react";
+import { Plus, Calendar, Users, Gauge } from "lucide-react";
 import { api, type EventItem } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
+import { KpiTile } from "@/components/KpiTile";
+import { BarMini, Donut } from "@/components/charts";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +35,22 @@ export function Events() {
     onError: (err) => toast.error(err instanceof Error ? err.message : "Failed"),
   });
 
+  const viz = useMemo(() => {
+    const rows = events.data ?? [];
+    const now = Date.now();
+    const upcoming = rows.filter((e) => (e.start_at ? new Date(e.start_at).getTime() >= now : e.status === "active")).length;
+    const totalReg = rows.reduce((s, e) => s + e.registered, 0);
+    const withCap = rows.filter((e) => e.capacity > 0);
+    const avgFill = withCap.length ? Math.round(withCap.reduce((s, e) => s + Math.min(1, e.registered / e.capacity), 0) / withCap.length * 100) : 0;
+    const byType: Record<string, number> = {};
+    for (const e of rows) { const t = e.event_type || "other"; byType[t] = (byType[t] ?? 0) + 1; }
+    return {
+      upcoming, totalReg, avgFill,
+      regByEvent: rows.filter((e) => e.registered > 0).slice(0, 8).map((e) => ({ name: e.title, registered: e.registered })),
+      typeDonut: Object.entries(byType).map(([name, value]) => ({ name, value })),
+    };
+  }, [events.data]);
+
   const cols = useMemo<ColumnDef<EventItem, unknown>[]>(() => [
     { accessorKey: "title", header: "Event", cell: ({ row }) => <span className="font-medium">{row.original.title}</span> },
     { accessorKey: "event_type", header: "Type", cell: ({ row }) => <span className="capitalize text-muted-foreground">{row.original.event_type ?? "—"}</span> },
@@ -42,6 +61,23 @@ export function Events() {
   return (
     <Layout>
       <PageHeader title="Events" description="Trail days, camps, classes & registrations" />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-3">
+        <KpiTile label="Upcoming events" value={String(viz.upcoming)} icon={Calendar} />
+        <KpiTile label="Total registrations" value={String(viz.totalReg)} icon={Users} accent="text-blue-600" />
+        <KpiTile label="Avg fill rate" value={`${viz.avgFill}%`} icon={Gauge} accent="text-emerald-600" />
+      </div>
+      <div className="mb-6 grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Registrations by event</CardTitle></CardHeader>
+          <CardContent><BarMini height={190} horizontal xKey="name" yKey="registered" data={viz.regByEvent} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-1"><CardTitle className="text-xs uppercase tracking-wide text-muted-foreground">By type</CardTitle></CardHeader>
+          <CardContent className="p-2"><Donut height={170} data={viz.typeDonut} /></CardContent>
+        </Card>
+      </div>
+
       <DataTable columns={cols} data={events.data ?? []} loading={events.isLoading}
         onRowClick={(e) => navigate(`/events/${e.id}`)} searchPlaceholder="Search events…" emptyMessage="No events yet."
         toolbar={
