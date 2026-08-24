@@ -321,17 +321,26 @@ func (s *Service) DonorScore(ctx context.Context, contactID string) (*DonorScore
 	if largest != nil {
 		ds.LargestCents = *largest
 	}
-
-	rScore := 0
 	if last != nil {
 		days := int(time.Since(*last).Hours() / 24)
 		ds.RecencyDays = &days
-		switch {
-		case days <= 90:
+	}
+	ds.Score, ds.Tier = rfmScore(freq, lifetime, ds.RecencyDays)
+	return ds, nil
+}
+
+// rfmScore is the pure recency/frequency/monetary scoring: a 0-100 score and a
+// tier. Kept separate from the DB query so it's deterministic and unit-testable.
+// recencyDays is nil when the contact has never given.
+func rfmScore(freq int, lifetimeCents int64, recencyDays *int) (int, string) {
+	rScore := 0
+	if recencyDays != nil {
+		switch d := *recencyDays; {
+		case d <= 90:
 			rScore = 40
-		case days <= 365:
+		case d <= 365:
 			rScore = 25
-		case days <= 730:
+		case d <= 730:
 			rScore = 12
 		default:
 			rScore = 5
@@ -350,32 +359,33 @@ func (s *Service) DonorScore(ctx context.Context, contactID string) (*DonorScore
 	}
 	mScore := 0
 	switch {
-	case lifetime >= 100000:
+	case lifetimeCents >= 100000:
 		mScore = 30
-	case lifetime >= 50000:
+	case lifetimeCents >= 50000:
 		mScore = 20
-	case lifetime >= 10000:
+	case lifetimeCents >= 10000:
 		mScore = 10
-	case lifetime > 0:
+	case lifetimeCents > 0:
 		mScore = 5
 	}
-	ds.Score = rScore + fScore + mScore
-	if ds.Score > 100 {
-		ds.Score = 100
+	score := rScore + fScore + mScore
+	if score > 100 {
+		score = 100
 	}
+	var tier string
 	switch {
 	case freq == 0:
-		ds.Tier = "New"
-	case ds.Score >= 75:
-		ds.Tier = "Champion"
-	case ds.Score >= 50:
-		ds.Tier = "Loyal"
-	case ds.Score >= 25:
-		ds.Tier = "Promising"
+		tier = "New"
+	case score >= 75:
+		tier = "Champion"
+	case score >= 50:
+		tier = "Loyal"
+	case score >= 25:
+		tier = "Promising"
 	default:
-		ds.Tier = "Dormant"
+		tier = "Dormant"
 	}
-	return ds, nil
+	return score, tier
 }
 
 // ---------------------------------------------------------------------------

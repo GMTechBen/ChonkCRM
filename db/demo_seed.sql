@@ -1,0 +1,146 @@
+-- Demo data for clicking around the OpenCRM UI. Idempotent: re-running wipes the
+-- previous demo set (everything tagged source/legacy_table='demo') and rebuilds.
+-- Themed for Chonk Cat Collective. NOT for production.
+
+DO $$
+DECLARE
+  chap uuid[];
+  fund_trails uuid; fund_camp uuid; fund_edu uuid; fund_gen uuid;
+  mt_basic uuid; mt_builder uuid; mt_epic uuid;
+  sk_saw uuid; sk_lead uuid; sk_counsel uuid; sk_aid uuid; sk_design uuid;
+  cert_saw uuid; cert_wfa uuid;
+  ev_trail uuid; ev_camp uuid; ev_lesson uuid; ev_gala uuid;
+  camp1 uuid; camp2 uuid;
+  firsts text[] := array['Dana','Marcus','Priya','Terry','Sofia','Liam','Nadia','Owen','Maya','Ethan',
+                         'Chloe','Diego','Aisha','Noah','Kira','Jonas','Lena','Sam','Ravi','Tess',
+                         'Bruno','Ingrid','Cole','Amara','Felix','Wren','Hugo','Zoe','Theo','Mira',
+                         'Dario','Elsa','Kai','Nora','Gus','Ivy','Rex','Luna','Otto','Bea'];
+  lasts text[]  := array['Rider','Okafor','Nguyen','Alvarez','Bergstrom','Cho','Delgado','Ellis','Frost','Gupta',
+                         'Haas','Ibarra','Jensen','Kwon','Lund','Moreno','Novak','Ortega','Park','Quinn'];
+  lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
+  tag_vol uuid; tag_major uuid; tag_monthly uuid;
+  cid uuid; oid uuid; i int; j int; ndon int; amt int; created timestamptz; nm text;
+BEGIN
+  -- ---- clean prior demo data ----
+  DELETE FROM contacts WHERE source='demo';                 -- cascades orders/payments/memberships/etc.
+  DELETE FROM funds WHERE legacy_table='demo';
+  DELETE FROM campaigns WHERE legacy_table='demo';
+  DELETE FROM membership_types WHERE legacy_table='demo';
+  DELETE FROM events WHERE legacy_table='demo';
+  DELETE FROM message_templates WHERE name LIKE 'Demo:%';
+  DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
+  DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
+  DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
+
+  SELECT array_agg(id) INTO chap FROM chapters;
+
+  -- ---- catalog: funds ----
+  INSERT INTO funds (name, code, is_deductible, legacy_table) VALUES ('Trail Maintenance','TRAIL',true,'demo') RETURNING id INTO fund_trails;
+  INSERT INTO funds (name, code, is_deductible, legacy_table) VALUES ('Youth Camps','CAMP',true,'demo') RETURNING id INTO fund_camp;
+  INSERT INTO funds (name, code, is_deductible, legacy_table) VALUES ('Education Programs','EDU',true,'demo') RETURNING id INTO fund_edu;
+  INSERT INTO funds (name, code, is_deductible, legacy_table) VALUES ('General Fund','GEN',true,'demo') RETURNING id INTO fund_gen;
+
+  -- ---- catalog: campaigns ----
+  INSERT INTO campaigns (name, goal_cents, status, legacy_table) VALUES ('2026 Trail Fund Drive',5000000,'active','demo') RETURNING id INTO camp1;
+  INSERT INTO campaigns (name, goal_cents, status, legacy_table) VALUES ('Youth Camp Scholarships',2000000,'active','demo') RETURNING id INTO camp2;
+
+  -- ---- catalog: membership types ----
+  INSERT INTO membership_types (name, tier, price_cents, duration_unit, duration_interval, legacy_table) VALUES ('Basic','basic',3500,'year',1,'demo') RETURNING id INTO mt_basic;
+  INSERT INTO membership_types (name, tier, price_cents, duration_unit, duration_interval, legacy_table) VALUES ('Trail Builder','builder',7500,'year',1,'demo') RETURNING id INTO mt_builder;
+  INSERT INTO membership_types (name, tier, price_cents, duration_unit, duration_interval, legacy_table) VALUES ('Team Epic','epic',25000,'year',1,'demo') RETURNING id INTO mt_epic;
+
+  -- ---- catalog: skills + certifications ----
+  INSERT INTO skills (name) VALUES ('Sawyer') RETURNING id INTO sk_saw;
+  INSERT INTO skills (name) VALUES ('Ride Leader') RETURNING id INTO sk_lead;
+  INSERT INTO skills (name) VALUES ('Camp Counselor') RETURNING id INTO sk_counsel;
+  INSERT INTO skills (name) VALUES ('First Aid') RETURNING id INTO sk_aid;
+  INSERT INTO skills (name) VALUES ('Trail Design') RETURNING id INTO sk_design;
+  INSERT INTO certifications (name) VALUES ('Certified Sawyer') RETURNING id INTO cert_saw;
+  INSERT INTO certifications (name) VALUES ('Wilderness First Aid') RETURNING id INTO cert_wfa;
+
+  -- ---- catalog: events ----
+  INSERT INTO events (slug, title, event_type, status, is_public, capacity, start_at, location, chapter_id, legacy_table)
+    VALUES ('demo-methow-trail-day','Methow Trail Work Day','trail_day','active',true,40, now()+interval '14 days','Methow Valley', chap[1],'demo') RETURNING id INTO ev_trail;
+  INSERT INTO events (slug, title, event_type, status, is_public, capacity, start_at, location, chapter_id, legacy_table)
+    VALUES ('demo-youth-camp','Summer Youth MTB Camp','camp','active',true,24, now()+interval '45 days','Leavenworth', chap[2],'demo') RETURNING id INTO ev_camp;
+  INSERT INTO events (slug, title, event_type, status, is_public, capacity, start_at, location, chapter_id, legacy_table)
+    VALUES ('demo-mtb-lesson','Intro to MTB Lesson','class','active',true,12, now()+interval '7 days','Bellingham', chap[3],'demo') RETURNING id INTO ev_lesson;
+  INSERT INTO events (slug, title, event_type, status, is_public, capacity, start_at, location, chapter_id, legacy_table)
+    VALUES ('demo-fall-gala','Fall Fundraiser Gala','fundraiser','active',true,150, now()+interval '60 days','Seattle', chap[4],'demo') RETURNING id INTO ev_gala;
+
+  -- ---- catalog: comms templates ----
+  INSERT INTO message_templates (name, channel, subject, body) VALUES
+    ('Demo: Welcome','email','Welcome to Chonk, {{first_name}}!','Hi {{first_name}},'||chr(10)||'Thanks for joining Chonk Cat Collective. See you on the trails!'),
+    ('Demo: Thank You','email','Thank you for your gift, {{first_name}}','Hi {{first_name}},'||chr(10)||'Your support keeps our trails rolling. Thank you!');
+
+  -- ---- tags ----
+  INSERT INTO tags (name, label) VALUES ('demo_volunteer','Volunteer') RETURNING id INTO tag_vol;
+  INSERT INTO tags (name, label) VALUES ('demo_major_donor','Major Donor') RETURNING id INTO tag_major;
+  INSERT INTO tags (name, label) VALUES ('demo_monthly','Monthly Donor') RETURNING id INTO tag_monthly;
+
+  -- ---- contacts + related ----
+  FOR i IN 1..40 LOOP
+    nm := firsts[i] || ' ' || lasts[1+(i%20)];
+    INSERT INTO contacts (kind, first_name, last_name, display_name, lifecycle_stage, source, primary_chapter_id)
+      VALUES ('person', firsts[i], lasts[1+(i%20)], nm, lifecycles[1+(i%5)], 'demo', chap[1+(i%11)])
+      RETURNING id INTO cid;
+    INSERT INTO emails (contact_id, address, is_primary)
+      VALUES (cid, lower(firsts[i]||'.'||lasts[1+(i%20)]||i||'@example.org'), true);
+    INSERT INTO phones (contact_id, number_e164, is_primary)
+      VALUES (cid, '+120655501'||lpad(i::text,2,'0'), true);
+
+    -- donations for ~2/3 of contacts
+    IF i % 3 <> 0 THEN
+      ndon := 1 + (i % 3);
+      FOR j IN 1..ndon LOOP
+        amt := (array[2500,5000,10000,2000,25000,7500,50000])[1+((i+j)%7)];
+        created := now() - ((i*5 + j*40) || ' days')::interval;
+        INSERT INTO orders (contact_id, status, currency, total_cents, source, campaign_id, created_at)
+          VALUES (cid,'completed','USD',amt,'demo',(array[camp1,camp2])[1+(j%2)],created) RETURNING id INTO oid;
+        INSERT INTO order_items (order_id, kind, amount_cents, fund_id, label)
+          VALUES (oid,'donation',amt,(array[fund_trails,fund_camp,fund_edu,fund_gen])[1+((i+j)%4)],'Donation');
+        INSERT INTO payments (order_id, contact_id, amount_cents, currency, method, processor, status, net_cents, received_at)
+          VALUES (oid,cid,amt,'USD','card','mock','completed',amt,created);
+        INSERT INTO activities (contact_id, type, subject, occurred_at)
+          VALUES (cid,'donation','Donation of $'||(amt/100)::text,created);
+      END LOOP;
+      IF amt >= 25000 THEN
+        INSERT INTO taggables (tag_id, entity_type, entity_id) VALUES (tag_major,'contact',cid) ON CONFLICT DO NOTHING;
+      END IF;
+    END IF;
+
+    -- memberships for ~half
+    IF i % 2 = 0 THEN
+      INSERT INTO memberships (contact_id, type_id, join_date, start_date, end_date, auto_renew, source)
+        VALUES (cid,(array[mt_basic,mt_builder,mt_epic])[1+(i%3)],current_date-100,current_date-100,current_date+265,(i%4=0),'demo');
+    END IF;
+
+    -- event registrations for ~3/4
+    IF i % 4 <> 0 THEN
+      INSERT INTO registrations (event_id, contact_id, status, role, source)
+        VALUES ((array[ev_trail,ev_camp,ev_lesson,ev_gala])[1+(i%4)], cid,
+                (array['registered','attended'])[1+(i%2)], (array['participant','volunteer'])[1+(i%2)],'demo');
+    END IF;
+
+    -- volunteers (skills + hours + some certs) for ~1/3
+    IF i % 3 = 0 THEN
+      INSERT INTO taggables (tag_id, entity_type, entity_id) VALUES (tag_vol,'contact',cid) ON CONFLICT DO NOTHING;
+      INSERT INTO contact_skills (contact_id, skill_id) VALUES (cid,(array[sk_saw,sk_lead,sk_counsel,sk_aid,sk_design])[1+(i%5)]) ON CONFLICT DO NOTHING;
+      INSERT INTO hours_log (contact_id, hours, source, activity_date, note)
+        VALUES (cid, 3+(i%6), 'trail_day', current_date-(i%40), 'demo: trail work day');
+      IF i % 6 = 0 THEN
+        INSERT INTO contact_certifications (contact_id, certification_id, issued_at, expires_at, source)
+          VALUES (cid, cert_saw, current_date-200, current_date+500, 'demo');
+      END IF;
+    END IF;
+
+    -- a monthly recurring plan for a handful of donors (Stripe-style, mock)
+    IF i % 7 = 0 THEN
+      INSERT INTO recurring_plans (contact_id, amount_cents, currency, frequency, interval_count, processor, status, next_run_at, processor_subscription_id)
+        VALUES (cid, 2000, 'USD', 'month', 1, 'mock', 'active', now()+interval '20 days', 'sub_demo_'||i);
+      INSERT INTO taggables (tag_id, entity_type, entity_id) VALUES (tag_monthly,'contact',cid) ON CONFLICT DO NOTHING;
+    END IF;
+  END LOOP;
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms.';
+END $$;
