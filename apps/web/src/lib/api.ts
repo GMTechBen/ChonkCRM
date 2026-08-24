@@ -88,6 +88,13 @@ export interface DonorScore {
 export interface SearchHit { contact_id: string; display_name: string; snippet: string; distance: number }
 export interface EmailDraft { subject: string; body: string }
 export interface AskResult { answer: string; sources: SearchHit[] }
+export interface DashboardStats {
+  raised_ytd_cents: number; raised_30d_cents: number; gifts_30d: number; donors_30d: number;
+  active_members: number; active_recurring: number; recurring_monthly_cents: number;
+  upcoming_events: number; total_contacts: number;
+}
+export interface TrendPoint { month: string; cents: number; count: number }
+export interface RecentActivity { id: string; contact_id: string; contact_name: string; type: string; subject?: string; occurred_at: string }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -162,6 +169,12 @@ export const api = {
     logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
     opportunities: () => get<Opportunity[]>("/opportunities"),
     createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
+  },
+  reports: {
+    dashboard: () => get<DashboardStats>("/reports/dashboard"),
+    givingTrend: (months = 12) => get<TrendPoint[]>(`/reports/giving-trend?months=${months}`),
+    activities: (limit = 20) => get<RecentActivity[]>(`/activities?limit=${limit}`),
+    givingSummary: () => get<Summary>("/reports/giving-summary"),
   },
   ai: {
     donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),

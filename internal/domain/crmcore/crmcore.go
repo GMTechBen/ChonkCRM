@@ -186,6 +186,42 @@ func (s *Service) ListActivities(ctx context.Context, contactID string) ([]Activ
 	return out, rows.Err()
 }
 
+// RecentActivity is a timeline entry enriched with the contact's name, for the
+// global dashboard feed.
+type RecentActivity struct {
+	ID          string    `json:"id"`
+	ContactID   string    `json:"contact_id"`
+	ContactName string    `json:"contact_name"`
+	Type        string    `json:"type"`
+	Subject     *string   `json:"subject,omitempty"`
+	OccurredAt  time.Time `json:"occurred_at"`
+}
+
+// RecentActivities returns the most recent activity across all contacts.
+func (s *Service) RecentActivities(ctx context.Context, limit int) ([]RecentActivity, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := s.db.Query(ctx,
+		`SELECT a.id::text, a.contact_id::text, c.display_name, a.type, a.subject, a.occurred_at
+		 FROM activities a JOIN contacts c ON c.id = a.contact_id
+		 WHERE c.deleted_at IS NULL
+		 ORDER BY a.occurred_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RecentActivity{}
+	for rows.Next() {
+		var a RecentActivity
+		if err := rows.Scan(&a.ID, &a.ContactID, &a.ContactName, &a.Type, &a.Subject, &a.OccurredAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // ---------- Relationships ----------
 
 // RelationshipType defines a directed relationship label pair.

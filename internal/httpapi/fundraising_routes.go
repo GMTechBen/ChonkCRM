@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 )
 
@@ -230,6 +231,52 @@ func registerFundraising(api huma.API, d Deps) {
 			return nil, err
 		}
 		return &struct{ Body fundraising.Summary }{Body: *sum}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "reports-dashboard", Method: http.MethodGet, Path: "/reports/dashboard",
+		Summary: "Command-center KPI rollup", Tags: []string{"reports"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body fundraising.DashboardStats }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		st, err := d.Fundraising.Dashboard(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body fundraising.DashboardStats }{Body: *st}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "reports-giving-trend", Method: http.MethodGet, Path: "/reports/giving-trend",
+		Summary: "Monthly giving totals for the trend chart", Tags: []string{"reports"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Months int `query:"months" default:"12"`
+	}) (*struct{ Body []fundraising.TrendPoint }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		pts, err := d.Fundraising.GivingTrend(ctx, in.Months)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.TrendPoint }{Body: pts}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "recent-activities", Method: http.MethodGet, Path: "/activities",
+		Summary: "Recent activity across all contacts (dashboard feed)", Tags: []string{"reports"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Limit int `query:"limit" default:"20"`
+	}) (*struct{ Body []crmcore.RecentActivity }, error) {
+		if _, err := requirePermission(ctx, "contacts.read"); err != nil {
+			return nil, err
+		}
+		acts, err := d.Core.RecentActivities(ctx, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []crmcore.RecentActivity }{Body: acts}, nil
 	})
 }
 

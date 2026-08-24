@@ -642,6 +642,89 @@ func (s *Service) Summary(ctx context.Context, from, to time.Time) (*Summary, er
 	return sum, crows.Err()
 }
 
+// DashboardStats is the KPI rollup for the command-center dashboard.
+type DashboardStats struct {
+	RaisedYTDCents       int64 `json:"raised_ytd_cents"`
+	Raised30dCents       int64 `json:"raised_30d_cents"`
+	Gifts30d             int64 `json:"gifts_30d"`
+	Donors30d            int64 `json:"donors_30d"`
+	ActiveMembers        int64 `json:"active_members"`
+	ActiveRecurring      int64 `json:"active_recurring"`
+	RecurringMonthlyCents int64 `json:"recurring_monthly_cents"`
+	UpcomingEvents       int64 `json:"upcoming_events"`
+	TotalContacts        int64 `json:"total_contacts"`
+}
+
+// Dashboard computes headline KPIs in a handful of cheap aggregate queries.
+func (s *Service) Dashboard(ctx context.Context) (*DashboardStats, error) {
+	d := &DashboardStats{}
+	q := func(dst *int64, sql string) error { return s.db.QueryRow(ctx, sql).Scan(dst) }
+	if err := q(&d.RaisedYTDCents,
+		`SELECT COALESCE(sum(amount_cents),0) FROM payments WHERE status='completed' AND received_at >= date_trunc('year', now())`); err != nil {
+		return nil, err
+	}
+	if err := s.db.QueryRow(ctx,
+		`SELECT COALESCE(sum(amount_cents),0), count(*), count(distinct contact_id)
+		 FROM payments WHERE status='completed' AND received_at >= now() - interval '30 days'`).
+		Scan(&d.Raised30dCents, &d.Gifts30d, &d.Donors30d); err != nil {
+		return nil, err
+	}
+	if err := q(&d.ActiveMembers,
+		`SELECT count(*) FROM memberships WHERE end_date IS NULL OR end_date >= current_date`); err != nil {
+		return nil, err
+	}
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*), COALESCE(sum(CASE frequency
+		    WHEN 'year' THEN amount_cents/12 WHEN 'week' THEN amount_cents*52/12
+		    WHEN 'day' THEN amount_cents*30 ELSE amount_cents END),0)
+		 FROM recurring_plans WHERE status='active'`).
+		Scan(&d.ActiveRecurring, &d.RecurringMonthlyCents); err != nil {
+		return nil, err
+	}
+	if err := q(&d.UpcomingEvents,
+		`SELECT count(*) FROM events WHERE status='active' AND start_at >= now()`); err != nil {
+		return nil, err
+	}
+	if err := q(&d.TotalContacts, `SELECT count(*) FROM contacts WHERE deleted_at IS NULL`); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// TrendPoint is one month of giving for the trend chart.
+type TrendPoint struct {
+	Month string `json:"month"` // YYYY-MM
+	Cents int64  `json:"cents"`
+	Count int64  `json:"count"`
+}
+
+// GivingTrend returns completed-gift totals per month for the last n months
+// (gap-filled so months with no gifts still appear as zero).
+func (s *Service) GivingTrend(ctx context.Context, months int) ([]TrendPoint, error) {
+	if months <= 0 || months > 36 {
+		months = 12
+	}
+	rows, err := s.db.Query(ctx,
+		`SELECT to_char(m, 'YYYY-MM'), COALESCE(sum(p.amount_cents),0), count(p.id)
+		 FROM generate_series(date_trunc('month', now()) - make_interval(months => $1 - 1),
+		                      date_trunc('month', now()), interval '1 month') m
+		 LEFT JOIN payments p ON p.status='completed' AND date_trunc('month', p.received_at) = m
+		 GROUP BY m ORDER BY m`, months)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TrendPoint{}
+	for rows.Next() {
+		var t TrendPoint
+		if err := rows.Scan(&t.Month, &t.Cents, &t.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // --- helpers ---
 
 func advance(base time.Time, freq string, n int) time.Time {
