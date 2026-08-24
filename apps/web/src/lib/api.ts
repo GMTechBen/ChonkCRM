@@ -112,6 +112,15 @@ export interface CampaignDetail {
   campaign: Campaign; donor_count: number; gift_count: number; top_donors: CampaignDonor[];
 }
 
+export interface AdminUser { id: string; email: string; display_name: string; is_active: boolean; roles: string[] }
+export interface AdminRole { id: string; name: string; description: string; is_system: boolean; permissions: string[] }
+export interface AdminTeam { id: string; name: string; description: string; chapter_id?: string; members: number }
+export interface AdminConnector { id: string; name: string; kind: string; is_active: boolean }
+export interface CustomField { id: string; entity_type: string; field_group: string; key: string; label: string; data_type: string; is_required: boolean; is_active: boolean }
+export interface ApiKey { id: string; name: string; prefix: string; permissions: string[]; last_used_at?: string; revoked_at?: string }
+export interface Webhook { id: string; url: string; events: string[]; is_active: boolean }
+export interface AutomationRule { id: string; name: string; trigger: string; is_active: boolean }
+
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
   verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
@@ -139,6 +148,24 @@ export const api = {
       post<{ count: number }>("/segments/preview-count", { filter }),
   },
   chapters: () => get<{ id: string; name: string; slug: string }[]>("/public/chapters"),
+  admin: {
+    users: () => get<AdminUser[]>("/users"),
+    roles: () => get<AdminRole[]>("/roles"),
+    teams: () => get<AdminTeam[]>("/teams"),
+    permissions: () => get<{ key: string }[]>("/permissions"),
+    connectors: () => get<AdminConnector[]>("/connectors"),
+    apiKeys: () => get<ApiKey[]>("/api-keys"),
+    createApiKey: (body: { name: string; permissions?: string[] }) => post<ApiKey & { key?: string }>("/api-keys", body),
+    revokeApiKey: (id: string) => del<void>(`/api-keys/${id}`),
+    webhooks: () => get<Webhook[]>("/webhooks"),
+    createWebhook: (body: { url: string; events: string[] }) => post<Webhook>("/webhooks", body),
+    deleteWebhook: (id: string) => del<void>(`/webhooks/${id}`),
+    rules: () => get<AutomationRule[]>("/automation-rules"),
+    customFields: (entityType = "") => get<CustomField[]>(`/custom-fields${entityType ? `?entity_type=${entityType}` : ""}`),
+    createCustomField: (body: { entity_type: string; key: string; label: string; data_type: string; is_required?: boolean }) =>
+      post<CustomField>("/custom-fields", body),
+    deleteCustomField: (id: string) => del<void>(`/custom-fields/${id}`),
+  },
   fundraising: {
     funds: () => get<Fund[]>("/funds"),
     campaigns: () => get<Campaign[]>("/campaigns"),

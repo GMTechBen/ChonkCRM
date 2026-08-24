@@ -88,6 +88,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerPlatform(api, d)
 	registerComms(api, d)
 	registerAI(api, d)
+	registerAdmin(api, d)
 	registerPortal(api, d)
 	registerPublic(api, d)
 
