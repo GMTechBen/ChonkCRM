@@ -106,6 +106,7 @@ export interface DashboardStats {
 }
 export interface TrendPoint { month: string; cents: number; count: number }
 export interface RecentActivity { id: string; contact_id: string; contact_name: string; type: string; subject?: string; occurred_at: string }
+export interface VolunteerStats { total_hours: number; active_volunteers: number; hours_by_month: { month: string; hours: number }[]; top_skills: { name: string; count: number }[] }
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -245,6 +246,7 @@ export const api = {
     givingTrend: (months = 12) => get<TrendPoint[]>(`/reports/giving-trend?months=${months}`),
     activities: (limit = 20) => get<RecentActivity[]>(`/activities?limit=${limit}`),
     givingSummary: () => get<Summary>("/reports/giving-summary"),
+    volunteerStats: () => get<VolunteerStats>("/reports/volunteer-stats"),
   },
   ai: {
     donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),

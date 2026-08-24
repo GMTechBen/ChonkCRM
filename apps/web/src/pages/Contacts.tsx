@@ -2,11 +2,14 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download, Tag } from "lucide-react";
+import { Download, Tag, Users, Heart, IdCard, HandHeart } from "lucide-react";
 import { api, type Contact } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
+import { KpiTile } from "@/components/KpiTile";
+import { Donut } from "@/components/charts";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +24,18 @@ export function Contacts() {
     queryFn: () => api.contacts.search("", 500),
   });
   const tags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
+
+  const breakdown = useMemo(() => {
+    const rows = data?.contacts ?? [];
+    const by: Record<string, number> = {};
+    for (const c of rows) { const s = c.lifecycle_stage || "unspecified"; by[s] = (by[s] ?? 0) + 1; }
+    const count = (s: string) => by[s] ?? 0;
+    return {
+      total: rows.length,
+      donors: count("donor"), members: count("member"), volunteers: count("volunteer"),
+      donut: Object.entries(by).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
+    };
+  }, [data]);
 
   const columns = useMemo<ColumnDef<Contact, unknown>[]>(() => [
     { accessorKey: "display_name", header: "Name", cell: ({ row }) => <span className="font-medium">{row.original.display_name}</span> },
@@ -51,7 +66,19 @@ export function Contacts() {
 
   return (
     <Layout>
-      <PageHeader title="Contacts" description={data ? `${data.total} contacts` : "People & organizations"} />
+      <PageHeader title="Contacts" description="People & organizations" />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_1fr_1fr_1fr_1.4fr]">
+        <KpiTile label="Total" value={String(data?.total ?? breakdown.total)} icon={Users} />
+        <KpiTile label="Donors" value={String(breakdown.donors)} icon={Heart} accent="text-emerald-600" />
+        <KpiTile label="Members" value={String(breakdown.members)} icon={IdCard} accent="text-blue-600" />
+        <KpiTile label="Volunteers" value={String(breakdown.volunteers)} icon={HandHeart} accent="text-amber-600" />
+        <Card>
+          <CardHeader className="pb-1"><CardTitle className="text-xs uppercase tracking-wide text-muted-foreground">By lifecycle</CardTitle></CardHeader>
+          <CardContent className="p-2"><Donut height={130} data={breakdown.donut} /></CardContent>
+        </Card>
+      </div>
+
       <DataTable
         columns={columns}
         data={data?.contacts ?? []}

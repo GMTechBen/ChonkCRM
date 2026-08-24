@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { api, money, type OrderRow, type Campaign, type Fund } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
+import { KpiTile } from "@/components/KpiTile";
+import { AreaMini } from "@/components/charts";
+import { DollarSign, HandCoins, Repeat, TrendingUp } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +26,12 @@ const statusVariant: Record<string, "success" | "warning" | "muted" | "destructi
 
 export function Fundraising() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "gifts";
+  const setTab = (t: string) => setParams({ tab: t }, { replace: true });
   const qc = useQueryClient();
+  const stats = useQuery({ queryKey: ["dashboard"], queryFn: api.reports.dashboard });
+  const trend = useQuery({ queryKey: ["giving-trend"], queryFn: () => api.reports.givingTrend(12) });
   const orders = useQuery({ queryKey: ["orders"], queryFn: () => api.fundraising.recentOrders(200) });
   const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
   const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: api.fundraising.campaigns });
@@ -80,16 +88,37 @@ export function Fundraising() {
 
   return (
     <Layout>
-      <PageHeader
-        title="Fundraising"
-        description={summary.data ? `${money(summary.data.total_cents)} raised · ${summary.data.count} gifts (12mo)` : "Gifts, campaigns & funds"}
-      />
-      <Tabs defaultValue="gifts">
+      <PageHeader title="Fundraising" description="Gifts, campaigns, funds & donation forms" />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-4">
+        {(() => {
+          const s = stats.data;
+          const avg = summary.data && summary.data.count > 0 ? Math.round(summary.data.total_cents / summary.data.count) : 0;
+          return (
+            <>
+              <KpiTile label="Raised YTD" value={s ? money(s.raised_ytd_cents) : "…"} icon={DollarSign} />
+              <KpiTile label="Last 30 days" value={s ? money(s.raised_30d_cents) : "…"} sub={s ? `${s.gifts_30d} gifts` : ""} icon={HandCoins} accent="text-emerald-600" />
+              <KpiTile label="Recurring / mo" value={s ? money(s.recurring_monthly_cents) : "…"} sub={s ? `${s.active_recurring} plans` : ""} icon={Repeat} accent="text-blue-600" />
+              <KpiTile label="Avg gift (12mo)" value={money(avg)} icon={TrendingUp} accent="text-violet-600" />
+            </>
+          );
+        })()}
+      </div>
+
+      <Card className="mb-6">
+        <CardHeader className="pb-2"><CardTitle className="text-sm">Giving trend</CardTitle><CardDescription>Completed gifts, last 12 months</CardDescription></CardHeader>
+        <CardContent>
+          <AreaMini height={200} xKey="month" yKey="dollars" fmt={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+            data={(trend.data ?? []).map((p) => ({ month: p.month.slice(5), dollars: p.cents / 100 }))} />
+        </CardContent>
+      </Card>
+
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="gifts">Gifts</TabsTrigger>
           <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
           <TabsTrigger value="funds">Funds</TabsTrigger>
-          <TabsTrigger value="pages">Donation Pages</TabsTrigger>
+          <TabsTrigger value="pages">Donation Forms</TabsTrigger>
         </TabsList>
 
         <TabsContent value="gifts">

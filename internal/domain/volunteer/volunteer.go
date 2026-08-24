@@ -337,6 +337,60 @@ func (s *Service) Summary(ctx context.Context, contactID string) (*VolunteerSumm
 	return &VolunteerSummary{Skills: sk, Certs: certs, HoursTotal: total}, nil
 }
 
+// MonthHours is total logged hours in a month (YYYY-MM).
+type MonthHours struct {
+	Month string  `json:"month"`
+	Hours float64 `json:"hours"`
+}
+
+// SkillCount is how many contacts hold a skill.
+type SkillCount struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+// Stats is the volunteer-program rollup for the module dashboard.
+type Stats struct {
+	TotalHours      float64      `json:"total_hours"`
+	ActiveVolunteers int64       `json:"active_volunteers"`
+	HoursByMonth    []MonthHours `json:"hours_by_month"`
+	TopSkills       []SkillCount `json:"top_skills"`
+}
+
+// Stats computes program-wide volunteer metrics.
+func (s *Service) Stats(ctx context.Context) (*Stats, error) {
+	st := &Stats{HoursByMonth: []MonthHours{}, TopSkills: []SkillCount{}}
+	_ = s.db.QueryRow(ctx,
+		`SELECT COALESCE(sum(hours),0), count(distinct contact_id) FROM hours_log`).Scan(&st.TotalHours, &st.ActiveVolunteers)
+	rows, err := s.db.Query(ctx, `
+		SELECT to_char(m, 'YYYY-MM'), COALESCE(sum(h.hours),0)
+		FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m
+		LEFT JOIN hours_log h ON date_trunc('month', h.activity_date) = m
+		GROUP BY m ORDER BY m`)
+	if err == nil {
+		for rows.Next() {
+			var mh MonthHours
+			if rows.Scan(&mh.Month, &mh.Hours) == nil {
+				st.HoursByMonth = append(st.HoursByMonth, mh)
+			}
+		}
+		rows.Close()
+	}
+	srows, err := s.db.Query(ctx, `
+		SELECT sk.name, count(*) FROM contact_skills cs JOIN skills sk ON sk.id=cs.skill_id
+		GROUP BY sk.name ORDER BY count(*) DESC LIMIT 8`)
+	if err == nil {
+		for srows.Next() {
+			var sc SkillCount
+			if srows.Scan(&sc.Name, &sc.Count) == nil {
+				st.TopSkills = append(st.TopSkills, sc)
+			}
+		}
+		srows.Close()
+	}
+	return st, nil
+}
+
 // UpsertProfile sets waiver/emergency info.
 func (s *Service) UpsertProfile(ctx context.Context, contactID string, waiverSigned bool, interests string) error {
 	var waiver any

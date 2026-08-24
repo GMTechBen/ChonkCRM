@@ -6,6 +6,7 @@ import { api, money, type MembershipForm } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
 import { FormBuilder, type FormField } from "@/components/formbuilder/FormBuilder";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -71,10 +72,12 @@ export function MembershipFormBuilder() {
               <DialogHeader><DialogTitle>{title || "Join"}</DialogTitle></DialogHeader>
               <div className="space-y-3 rounded-lg border p-4">
                 {intro && <p className="text-sm text-muted-foreground">{intro}</p>}
-                <div className="space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Choose your membership</p>
+                <div className="grid gap-2 sm:grid-cols-3">
                   {chosenTypes.map((t) => (
-                    <div key={t.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                      <span className="font-medium">{t.name}</span><span>{money(t.price_cents)}/{t.duration_unit}</span>
+                    <div key={t.id} className="rounded-lg border p-3 text-center">
+                      <p className="text-sm font-semibold">{t.name}</p>
+                      <p className="mt-1 text-lg font-bold">{money(t.price_cents)}<span className="text-xs font-normal text-muted-foreground">/{t.duration_unit}</span></p>
                     </div>
                   ))}
                   {chosenTypes.length === 0 && <p className="text-sm text-muted-foreground">Select membership tiers to offer →</p>}
@@ -106,10 +109,39 @@ export function MembershipFormBuilder() {
           </CardContent>
         </Card>
 
-        <div>
-          <FormBuilder fields={fields} onChange={setFields} palette={PALETTE}
-            renderPreview={renderPreview} renderInspector={renderInspector}
-            selectedId={selectedId} onSelect={setSelectedId} />
+        <div className="space-y-6">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm">Membership tiers on this form</CardTitle>
+              <p className="text-xs text-muted-foreground">Recurring subscriptions billed via Stripe. Tick tiers in Form settings to offer them here.</p>
+            </CardHeader>
+            <CardContent>
+              {chosenTypes.length ? (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {chosenTypes.map((t) => (
+                    <div key={t.id} className="rounded-xl border p-4">
+                      <p className="text-sm font-semibold">{t.name}</p>
+                      {t.tier && <p className="text-xs capitalize text-muted-foreground">{t.tier}</p>}
+                      <p className="mt-2 text-2xl font-bold">{money(t.price_cents)}<span className="text-sm font-normal text-muted-foreground">/{t.duration_unit}</span></p>
+                      <Badge variant="muted" className="mt-2">Recurring</Badge>
+                      <div className="mt-3 rounded-md bg-primary py-1.5 text-center text-xs font-semibold text-primary-foreground">Subscribe</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No tiers selected yet — pick tiers under <b>Form settings → Tiers offered</b>. Manage tiers &amp; pricing in Memberships → Tiers.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3"><CardTitle className="text-sm">Extra questions</CardTitle></CardHeader>
+            <CardContent>
+              <FormBuilder fields={fields} onChange={setFields} palette={PALETTE}
+                renderPreview={renderPreview} renderInspector={renderInspector}
+                selectedId={selectedId} onSelect={setSelectedId} />
+            </CardContent>
+          </Card>
         </div>
       </div>
     </DetailShell>

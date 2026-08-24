@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Plus } from "lucide-react";
+import { Plus, IdCard, Repeat, Layers } from "lucide-react";
 import { api, money, type MembershipType, type MembershipForm } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
+import { KpiTile } from "@/components/KpiTile";
+import { Donut } from "@/components/charts";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,10 +20,16 @@ import { toast } from "@/components/ui/sonner";
 
 export function Memberships() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "types";
+  const setTab = (t: string) => setParams({ tab: t }, { replace: true });
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ["mtypes"], queryFn: api.memberships.types });
   const forms = useQuery({ queryKey: ["membership-forms"], queryFn: api.membershipForms.list });
   const counts = useQuery({ queryKey: ["membership-counts"], queryFn: api.memberships.counts });
+  const stats = useQuery({ queryKey: ["dashboard"], queryFn: api.reports.dashboard });
+  const donut = Object.entries(counts.data ?? {}).map(([name, value]) => ({ name, value })).filter((d) => d.value > 0);
+  const activeTotal = donut.reduce((s, d) => s + d.value, 0);
 
   const [open, setOpen] = useState(false);
   const [slug, setSlug] = useState("");
@@ -47,10 +56,21 @@ export function Memberships() {
 
   return (
     <Layout>
-      <PageHeader title="Memberships" description="Membership tiers & embeddable signup forms" />
-      <Tabs defaultValue="types">
+      <PageHeader title="Memberships" description="Recurring membership subscriptions & signup forms" />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_1fr_1fr_1.4fr]">
+        <KpiTile label="Active members" value={String(activeTotal)} icon={IdCard} />
+        <KpiTile label="Recurring / mo" value={stats.data ? money(stats.data.recurring_monthly_cents) : "…"} sub={stats.data ? `${stats.data.active_recurring} subscriptions` : ""} icon={Repeat} accent="text-emerald-600" />
+        <KpiTile label="Tiers" value={String((types.data ?? []).length)} icon={Layers} accent="text-blue-600" />
+        <Card>
+          <CardHeader className="pb-1"><CardTitle className="text-xs uppercase tracking-wide text-muted-foreground">Members by tier</CardTitle></CardHeader>
+          <CardContent className="p-2"><Donut height={130} data={donut} /></CardContent>
+        </Card>
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="types">Types</TabsTrigger>
+          <TabsTrigger value="types">Tiers</TabsTrigger>
           <TabsTrigger value="forms">Signup Forms</TabsTrigger>
         </TabsList>
         <TabsContent value="types">

@@ -12,6 +12,19 @@ import (
 )
 
 func registerVolunteer(api huma.API, d Deps) {
+	huma.Register(api, huma.Operation{OperationID: "volunteer-stats", Method: http.MethodGet, Path: "/reports/volunteer-stats",
+		Summary: "Volunteer program metrics", Tags: []string{"reports"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body volunteer.Stats }, error) {
+			if _, err := requirePermission(ctx, "volunteers.read"); err != nil {
+				return nil, err
+			}
+			st, err := d.Volunteer.Stats(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body volunteer.Stats }{Body: *st}, nil
+		})
+
 	// ---- Skills ----
 	huma.Register(api, huma.Operation{OperationID: "create-skill", Method: http.MethodPost, Path: "/skills",
 		Summary: "Create a skill", Tags: []string{"volunteers"}, Security: sec()},

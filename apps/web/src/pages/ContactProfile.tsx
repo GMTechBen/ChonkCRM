@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AreaMini } from "@/components/charts";
 import { toast } from "@/components/ui/sonner";
 
 const memStatus: Record<string, "success" | "warning" | "muted"> = {
@@ -81,7 +82,13 @@ export function ContactProfile() {
     onSuccess: () => { setAmount(""); qc.invalidateQueries({ queryKey: ["giving", id] }); qc.invalidateQueries({ queryKey: ["acts", id] }); toast.success("Gift recorded"); },
   });
 
-  const givingTotal = (giving.data ?? []).filter((o) => o.status === "completed").reduce((s, o) => s + o.total_cents, 0);
+  const completed = (giving.data ?? []).filter((o) => o.status === "completed");
+  const givingTotal = completed.reduce((s, o) => s + o.total_cents, 0);
+  const givingSeries = (() => {
+    const by: Record<string, number> = {};
+    for (const o of completed) { const m = o.created_at.slice(0, 7); by[m] = (by[m] ?? 0) + o.total_cents; }
+    return Object.entries(by).sort().map(([m, cents]) => ({ month: m.slice(5), dollars: cents / 100 }));
+  })();
   const c = contact.data;
   const tagLabels = (c?.tag_ids ?? []).map((tid) => tags.data?.find((t) => t.id === tid)?.label ?? tid);
   const initials = (c?.display_name ?? "?").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
@@ -208,6 +215,12 @@ export function ContactProfile() {
             </section>
 
             <section className="space-y-6 lg:col-span-2">
+              {givingSeries.length > 1 && (
+                <Panel title="Giving over time">
+                  <AreaMini height={180} xKey="month" yKey="dollars" fmt={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} data={givingSeries} />
+                </Panel>
+              )}
+
               <Panel title="Notes">
                 <div className="mb-3 flex gap-2">
                   <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" />

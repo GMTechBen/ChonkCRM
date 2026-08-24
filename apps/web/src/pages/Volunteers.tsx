@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Clock, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { KpiTile } from "@/components/KpiTile";
+import { AreaMini, BarMini } from "@/components/charts";
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +20,7 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 
 export function Volunteers() {
   const qc = useQueryClient();
+  const stats = useQuery({ queryKey: ["volunteer-stats"], queryFn: api.reports.volunteerStats });
   const opps = useQuery({ queryKey: ["opportunities"], queryFn: api.volunteer.opportunities });
   const skills = useQuery({ queryKey: ["skillCat"], queryFn: api.volunteer.skills });
   const certs = useQuery({ queryKey: ["certCat"], queryFn: api.volunteer.certs });
@@ -33,6 +37,24 @@ export function Volunteers() {
   return (
     <Layout>
       <PageHeader title="Volunteers" description="Skills, certifications & logged hours" />
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-4">
+        <KpiTile label="Total hours" value={stats.data ? Math.round(stats.data.total_hours).toLocaleString() : "…"} icon={Clock} />
+        <KpiTile label="Active volunteers" value={stats.data ? String(stats.data.active_volunteers) : "…"} icon={Users} accent="text-blue-600" />
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-1"><CardTitle className="text-xs uppercase tracking-wide text-muted-foreground">Hours logged (12 mo)</CardTitle></CardHeader>
+          <CardContent className="p-2"><AreaMini height={110} xKey="month" yKey="hours"
+            data={(stats.data?.hours_by_month ?? []).map((m) => ({ month: m.month.slice(5), hours: m.hours }))} /></CardContent>
+        </Card>
+      </div>
+      {stats.data && stats.data.top_skills.length > 0 && (
+        <Card className="mb-6">
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Top skills</CardTitle><CardDescription>Volunteers per skill</CardDescription></CardHeader>
+          <CardContent><BarMini height={180} horizontal xKey="name" yKey="count" colorOffset={1}
+            data={stats.data.top_skills.map((s) => ({ name: s.name, count: s.count }))} /></CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Panel title="Opportunities">

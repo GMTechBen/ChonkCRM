@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { BarMini } from "@/components/charts";
 import { toast } from "@/components/ui/sonner";
 
 export function CampaignDetail() {
@@ -82,6 +83,12 @@ export function CampaignDetail() {
             <CardDescription>Largest supporters of this campaign</CardDescription>
           </CardHeader>
           <CardContent>
+            {(d?.top_donors?.length ?? 0) > 0 && (
+              <div className="mb-4">
+                <BarMini height={160} horizontal xKey="name" yKey="dollars" fmt={(v) => money(v * 100)}
+                  data={(d?.top_donors ?? []).slice(0, 6).map((x) => ({ name: x.display_name, dollars: x.cents / 100 }))} />
+              </div>
+            )}
             <Table>
               <TableHeader>
                 <TableRow>

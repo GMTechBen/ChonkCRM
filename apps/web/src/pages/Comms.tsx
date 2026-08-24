@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus } from "lucide-react";
 import { api, type MsgTemplate } from "@/lib/api";
@@ -20,6 +20,9 @@ import { toast } from "@/components/ui/sonner";
 
 export function Comms() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "templates";
+  const setTab = (t: string) => setParams({ tab: t }, { replace: true });
   const qc = useQueryClient();
   const templates = useQuery({ queryKey: ["templates"], queryFn: api.comms.templates });
   const journeys = useQuery({ queryKey: ["journeys"], queryFn: api.comms.journeys });
@@ -47,7 +50,7 @@ export function Comms() {
   return (
     <Layout>
       <PageHeader title="Communications" description="Templates & automated journeys" />
-      <Tabs defaultValue="templates">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="templates">Templates</TabsTrigger>
           <TabsTrigger value="journeys">Journeys</TabsTrigger>

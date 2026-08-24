@@ -17,7 +17,8 @@ import {
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { CommandPalette } from "@/components/CommandPalette";
 
-type NavItem = { to: string; label: string; icon: React.ComponentType<{ className?: string }> };
+type SubItem = { to: string; label: string };
+type NavItem = { to: string; label: string; icon: React.ComponentType<{ className?: string }>; children?: SubItem[] };
 type NavGroup = { heading: string; items: NavItem[] };
 
 const groups: NavGroup[] = [
@@ -36,12 +37,31 @@ const groups: NavGroup[] = [
       { to: "/segments", label: "Segment builder", icon: Filter },
     ],
   },
-  { heading: "Fundraising", items: [{ to: "/fundraising", label: "Fundraising", icon: Heart }] },
+  {
+    heading: "Fundraising",
+    items: [
+      {
+        to: "/fundraising", label: "Fundraising", icon: Heart,
+        children: [
+          { to: "/fundraising?tab=gifts", label: "Gifts" },
+          { to: "/fundraising?tab=campaigns", label: "Campaigns" },
+          { to: "/fundraising?tab=funds", label: "Funds" },
+          { to: "/fundraising?tab=pages", label: "Donation Forms" },
+        ],
+      },
+    ],
+  },
   {
     heading: "Programs",
     items: [
       { to: "/events", label: "Events", icon: Calendar },
-      { to: "/memberships", label: "Memberships", icon: IdCard },
+      {
+        to: "/memberships", label: "Memberships", icon: IdCard,
+        children: [
+          { to: "/memberships?tab=types", label: "Tiers" },
+          { to: "/memberships?tab=forms", label: "Signup Forms" },
+        ],
+      },
       { to: "/volunteers", label: "Volunteers", icon: HandHeart },
       { to: "/store", label: "Store", icon: Store },
     ],
@@ -49,7 +69,13 @@ const groups: NavGroup[] = [
   {
     heading: "Marketing",
     items: [
-      { to: "/comms", label: "Communications", icon: Mail },
+      {
+        to: "/comms", label: "Communications", icon: Mail,
+        children: [
+          { to: "/comms?tab=templates", label: "Email Templates" },
+          { to: "/comms?tab=journeys", label: "Journeys" },
+        ],
+      },
       { to: "/ask-ai", label: "Ask AI", icon: Sparkles },
     ],
   },
@@ -57,36 +83,49 @@ const groups: NavGroup[] = [
 ];
 
 function isActive(pathname: string, to: string) {
-  return to === "/" ? pathname === "/" : pathname.startsWith(to);
+  const base = to.split("?")[0];
+  return base === "/" ? pathname === "/" : pathname.startsWith(base);
 }
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const loc = useLocation();
+  const current = loc.pathname + loc.search;
   return (
     <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
       {groups.map((g) => (
         <div key={g.heading}>
-          <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-            {g.heading}
-          </p>
+          <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.heading}</p>
           <div className="space-y-0.5">
             {g.items.map((n) => {
               const active = isActive(loc.pathname, n.to);
               return (
-                <Link
-                  key={n.to}
-                  to={n.to}
-                  onClick={onNavigate}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                    active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                <div key={n.to}>
+                  <Link
+                    to={n.to}
+                    onClick={onNavigate}
+                    className={cn(
+                      "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                      active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                    )}
+                  >
+                    <n.icon className={cn("h-4 w-4", active && "text-primary")} />
+                    {n.label}
+                  </Link>
+                  {n.children && active && (
+                    <div className="ml-6 mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
+                      {n.children.map((s) => {
+                        const subActive = current === s.to || (loc.pathname.startsWith(s.to.split("?")[0]) && loc.search === "?" + s.to.split("?")[1]);
+                        return (
+                          <Link key={s.to} to={s.to} onClick={onNavigate}
+                            className={cn("block rounded-md px-3 py-1.5 text-sm transition-colors",
+                              subActive ? "font-medium text-primary" : "text-sidebar-foreground/60 hover:text-sidebar-foreground")}>
+                            {s.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
                   )}
-                >
-                  <n.icon className={cn("h-4 w-4", active && "text-primary")} />
-                  {n.label}
-                </Link>
+                </div>
               );
             })}
           </div>
