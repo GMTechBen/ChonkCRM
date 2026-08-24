@@ -495,6 +495,18 @@ type Membership struct {
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
+type MembershipForm struct {
+	ID        pgtype.UUID        `json:"id"`
+	Slug      string             `json:"slug"`
+	Title     string             `json:"title"`
+	Intro     string             `json:"intro"`
+	IsActive  bool               `json:"is_active"`
+	TypeIds   []pgtype.UUID      `json:"type_ids"`
+	Config    []byte             `json:"config"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type MembershipType struct {
 	ID               pgtype.UUID        `json:"id"`
 	Name             string             `json:"name"`
@@ -524,6 +536,7 @@ type MessageTemplate struct {
 	Body      string             `json:"body"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Design    []byte             `json:"design"`
 }
 
 type Note struct {

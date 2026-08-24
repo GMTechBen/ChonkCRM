@@ -79,6 +79,65 @@ func (s *Service) ListJourneys(ctx context.Context) ([]Journey, error) {
 	return js, nil
 }
 
+// GetJourney returns one journey with its steps.
+func (s *Service) GetJourney(ctx context.Context, id string) (*Journey, error) {
+	var j Journey
+	err := s.db.QueryRow(ctx, `SELECT id::text, name, trigger_event, is_active FROM journeys WHERE id=$1`, id).
+		Scan(&j.ID, &j.Name, &j.TriggerEvent, &j.IsActive)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	steps, err := s.steps(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	j.Steps = steps
+	return &j, nil
+}
+
+// UpdateStep replaces a step's kind + config.
+func (s *Service) UpdateStep(ctx context.Context, stepID, kind string, config map[string]any) error {
+	if config == nil {
+		config = map[string]any{}
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE journey_steps SET kind=$2, config=$3 WHERE id=$1`, stepID, kind, config)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteStep removes a step. Positions may become non-contiguous, which is fine:
+// steps are always read ORDER BY position, and enrollment progress is a slice
+// index, not the stored position value.
+func (s *Service) DeleteStep(ctx context.Context, journeyID, stepID string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM journey_steps WHERE id=$1 AND journey_id=$2`, stepID, journeyID)
+	return err
+}
+
+// ReorderSteps applies a new ordering (array of step ids in desired order).
+// Positions are first bumped out of range to dodge the UNIQUE(journey_id,
+// position) constraint during the in-place reshuffle, then set to 0..n-1.
+func (s *Service) ReorderSteps(ctx context.Context, journeyID string, orderedIDs []string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE journey_steps SET position = position + 100000 WHERE journey_id=$1`, journeyID); err != nil {
+		return err
+	}
+	for i, id := range orderedIDs {
+		if _, err := tx.Exec(ctx, `UPDATE journey_steps SET position=$3 WHERE id=$1 AND journey_id=$2`, id, journeyID, i); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Service) steps(ctx context.Context, journeyID string) ([]Step, error) {
 	rows, err := s.db.Query(ctx, `SELECT id::text, position, kind, config FROM journey_steps
 		WHERE journey_id=$1 ORDER BY position`, journeyID)

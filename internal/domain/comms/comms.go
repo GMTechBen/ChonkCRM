@@ -44,32 +44,37 @@ func New(db *pgxpool.Pool, mail ports.Mailer, sms ports.SmsSender, core *crmcore
 	return &Service{db: db, mail: mail, sms: sms, core: core, issuer: issuer}
 }
 
-// Template is a message template.
+// Template is a message template. Design holds the visual builder's block tree
+// (JSON) so the email builder can round-trip; Body holds the rendered HTML.
 type Template struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Channel string  `json:"channel"`
-	Subject *string `json:"subject,omitempty"`
-	Body    string  `json:"body"`
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	Channel string          `json:"channel"`
+	Subject *string         `json:"subject,omitempty"`
+	Body    string          `json:"body"`
+	Design  json.RawMessage `json:"design,omitempty"`
 }
 
 // ---------- Templates ----------
 
-func (s *Service) CreateTemplate(ctx context.Context, name, channel, subject, body string) (*Template, error) {
+func (s *Service) CreateTemplate(ctx context.Context, name, channel, subject, body, design string) (*Template, error) {
 	if channel == "" {
 		channel = "email"
 	}
-	t := &Template{Name: name, Channel: channel, Body: body}
+	if design == "" {
+		design = "{}"
+	}
+	t := &Template{Name: name, Channel: channel, Body: body, Design: json.RawMessage(design)}
 	if subject != "" {
 		t.Subject = &subject
 	}
-	err := s.db.QueryRow(ctx, `INSERT INTO message_templates (name, channel, subject, body)
-		VALUES ($1,$2,NULLIF($3,''),$4) RETURNING id::text`, name, channel, subject, body).Scan(&t.ID)
+	err := s.db.QueryRow(ctx, `INSERT INTO message_templates (name, channel, subject, body, design)
+		VALUES ($1,$2,NULLIF($3,''),$4,$5::jsonb) RETURNING id::text`, name, channel, subject, body, design).Scan(&t.ID)
 	return t, err
 }
 
 func (s *Service) ListTemplates(ctx context.Context) ([]Template, error) {
-	rows, err := s.db.Query(ctx, `SELECT id::text, name, channel, subject, body FROM message_templates ORDER BY created_at DESC`)
+	rows, err := s.db.Query(ctx, `SELECT id::text, name, channel, subject, body, design FROM message_templates ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +82,7 @@ func (s *Service) ListTemplates(ctx context.Context) ([]Template, error) {
 	out := []Template{}
 	for rows.Next() {
 		var t Template
-		if err := rows.Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body, &t.Design); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -87,8 +92,8 @@ func (s *Service) ListTemplates(ctx context.Context) ([]Template, error) {
 
 func (s *Service) template(ctx context.Context, id string) (*Template, error) {
 	var t Template
-	err := s.db.QueryRow(ctx, `SELECT id::text, name, channel, subject, body FROM message_templates WHERE id=$1`, id).
-		Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body)
+	err := s.db.QueryRow(ctx, `SELECT id::text, name, channel, subject, body, design FROM message_templates WHERE id=$1`, id).
+		Scan(&t.ID, &t.Name, &t.Channel, &t.Subject, &t.Body, &t.Design)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -100,11 +105,14 @@ func (s *Service) GetTemplate(ctx context.Context, id string) (*Template, error)
 	return s.template(ctx, id)
 }
 
-// UpdateTemplate edits a template's name/subject/body (channel is immutable).
-func (s *Service) UpdateTemplate(ctx context.Context, id, name, subject, body string) (*Template, error) {
+// UpdateTemplate edits a template's name/subject/body/design (channel is immutable).
+func (s *Service) UpdateTemplate(ctx context.Context, id, name, subject, body, design string) (*Template, error) {
+	if design == "" {
+		design = "{}"
+	}
 	ct, err := s.db.Exec(ctx,
-		`UPDATE message_templates SET name=$2, subject=NULLIF($3,''), body=$4, updated_at=now() WHERE id=$1`,
-		id, name, subject, body)
+		`UPDATE message_templates SET name=$2, subject=NULLIF($3,''), body=$4, design=$5::jsonb, updated_at=now() WHERE id=$1`,
+		id, name, subject, body, design)
 	if err != nil {
 		return nil, err
 	}

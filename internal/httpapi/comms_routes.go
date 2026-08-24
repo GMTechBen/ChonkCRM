@@ -21,12 +21,13 @@ func registerComms(api huma.API, d Deps) {
 				Channel string `json:"channel,omitempty" enum:"email,sms,slack"`
 				Subject string `json:"subject,omitempty"`
 				Body    string `json:"body"`
+				Design  string `json:"design,omitempty" doc:"JSON block tree from the visual builder"`
 			}
 		}) (*struct{ Body comms.Template }, error) {
 			if _, err := requirePermission(ctx, "comms.write"); err != nil {
 				return nil, err
 			}
-			t, err := d.Comms.CreateTemplate(ctx, in.Body.Name, in.Body.Channel, in.Body.Subject, in.Body.Body)
+			t, err := d.Comms.CreateTemplate(ctx, in.Body.Name, in.Body.Channel, in.Body.Subject, in.Body.Body, in.Body.Design)
 			if err != nil {
 				return nil, err
 			}
@@ -69,12 +70,13 @@ func registerComms(api huma.API, d Deps) {
 				Name    string `json:"name"`
 				Subject string `json:"subject,omitempty"`
 				Body    string `json:"body"`
+				Design  string `json:"design,omitempty" doc:"JSON block tree from the visual builder"`
 			}
 		}) (*struct{ Body comms.Template }, error) {
 			if _, err := requirePermission(ctx, "comms.write"); err != nil {
 				return nil, err
 			}
-			t, err := d.Comms.UpdateTemplate(ctx, in.ID, in.Body.Name, in.Body.Subject, in.Body.Body)
+			t, err := d.Comms.UpdateTemplate(ctx, in.ID, in.Body.Name, in.Body.Subject, in.Body.Body, in.Body.Design)
 			if err != nil {
 				return nil, commsErr(err)
 			}
@@ -160,6 +162,72 @@ func registerComms(api huma.API, d Deps) {
 				return nil, err
 			}
 			return &struct{ Body []comms.Journey }{Body: j}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "get-journey", Method: http.MethodGet, Path: "/journeys/{id}",
+		Summary: "Get a journey with steps", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body comms.Journey }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			j, err := d.Comms.GetJourney(ctx, in.ID)
+			if err != nil {
+				return nil, commsErr(err)
+			}
+			return &struct{ Body comms.Journey }{Body: *j}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "update-journey-step", Method: http.MethodPatch, Path: "/journeys/{id}/steps/{stepId}",
+		Summary: "Update a journey step", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID     string `path:"id" format:"uuid"`
+			StepID string `path:"stepId" format:"uuid"`
+			Body   struct {
+				Kind   string         `json:"kind" enum:"email,sms,slack,wait,tag"`
+				Config map[string]any `json:"config,omitempty"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.UpdateStep(ctx, in.StepID, in.Body.Kind, in.Body.Config); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-journey-step", Method: http.MethodDelete, Path: "/journeys/{id}/steps/{stepId}",
+		Summary: "Delete a journey step", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID     string `path:"id" format:"uuid"`
+			StepID string `path:"stepId" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.DeleteStep(ctx, in.ID, in.StepID); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "reorder-journey-steps", Method: http.MethodPost, Path: "/journeys/{id}/reorder-steps",
+		Summary: "Reorder a journey's steps", Tags: []string{"comms"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				StepIDs []string `json:"step_ids"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.ReorderSteps(ctx, in.ID, in.Body.StepIDs); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
 		})
 
 	huma.Register(api, huma.Operation{OperationID: "add-journey-step", Method: http.MethodPost, Path: "/journeys/{id}/steps",

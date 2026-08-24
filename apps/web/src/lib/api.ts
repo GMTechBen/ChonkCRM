@@ -79,8 +79,8 @@ export interface VolNamed { id: string; name: string }
 export interface VolCert { id: string; name: string; status: string; expires_at?: string }
 export interface VolSummary { skills: VolNamed[]; certs: VolCert[]; hours_total: number }
 export interface Opportunity { id: string; title: string; type: string; needed_count: number; is_active: boolean }
-export interface MsgTemplate { id: string; name: string; channel: string; subject?: string; body: string }
-export interface JourneyStep { position: number; kind: string; config: Record<string, unknown> }
+export interface MsgTemplate { id: string; name: string; channel: string; subject?: string; body: string; design?: unknown }
+export interface JourneyStep { id: string; position: number; kind: string; config: Record<string, unknown> }
 export interface Journey { id: string; name: string; trigger_event?: string; is_active: boolean; steps?: JourneyStep[] }
 export interface DonorScore {
   contact_id: string; score: number; tier: string; gift_count: number;
@@ -163,16 +163,21 @@ export const api = {
   comms: {
     templates: () => get<MsgTemplate[]>("/message-templates"),
     getTemplate: (id: string) => get<MsgTemplate>(`/message-templates/${id}`),
-    createTemplate: (body: { name: string; channel?: string; subject?: string; body: string }) =>
+    createTemplate: (body: { name: string; channel?: string; subject?: string; body: string; design?: string }) =>
       post<MsgTemplate>("/message-templates", body),
-    updateTemplate: (id: string, body: { name: string; subject?: string; body: string }) =>
+    updateTemplate: (id: string, body: { name: string; subject?: string; body: string; design?: string }) =>
       patch<MsgTemplate>(`/message-templates/${id}`, body),
     deleteTemplate: (id: string) => del<void>(`/message-templates/${id}`),
     sendEmail: (cid: string, template_id: string) => post<void>(`/contacts/${cid}/send-email`, { template_id }),
     journeys: () => get<Journey[]>("/journeys"),
+    getJourney: (id: string) => get<Journey>(`/journeys/${id}`),
     createJourney: (body: { name: string; trigger_event?: string }) => post<Journey>("/journeys", body),
     addStep: (jid: string, kind: string, config: Record<string, unknown>) =>
       post<JourneyStep>(`/journeys/${jid}/steps`, { kind, config }),
+    updateStep: (jid: string, sid: string, kind: string, config: Record<string, unknown>) =>
+      patch<void>(`/journeys/${jid}/steps/${sid}`, { kind, config }),
+    deleteStep: (jid: string, sid: string) => del<void>(`/journeys/${jid}/steps/${sid}`),
+    reorderSteps: (jid: string, step_ids: string[]) => post<void>(`/journeys/${jid}/reorder-steps`, { step_ids }),
   },
   volunteer: {
     summary: (cid: string) => get<VolSummary>(`/contacts/${cid}/volunteer`),

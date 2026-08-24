@@ -95,12 +95,14 @@ export function Comms() {
               </div>
               <ul className="divide-y">
                 {journeys.data?.map((j) => (
-                  <li key={j.id} className="py-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{j.name}</span>
-                      <Badge variant="muted">{j.trigger_event ? `on ${j.trigger_event}` : "manual"}</Badge>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{(j.steps ?? []).map((s) => s.kind).join(" → ") || "no steps yet"}</p>
+                  <li key={j.id}>
+                    <button onClick={() => navigate(`/journeys/${j.id}`)} className="w-full py-3 text-left hover:bg-muted/40">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">{j.name}</span>
+                        <Badge variant="muted">{j.trigger_event ? `on ${j.trigger_event}` : "manual"}</Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">{(j.steps ?? []).map((s) => s.kind).join(" → ") || "no steps yet — open to build"}</p>
+                    </button>
                   </li>
                 ))}
                 {journeys.data?.length === 0 && <li className="py-3 text-sm text-muted-foreground">No journeys yet.</li>}

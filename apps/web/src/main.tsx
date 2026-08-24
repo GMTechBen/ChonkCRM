@@ -17,6 +17,7 @@ import { Comms } from "./pages/Comms";
 import { GiftDetail } from "./pages/GiftDetail";
 import { CampaignDetail } from "./pages/CampaignDetail";
 import { TemplateDetail } from "./pages/TemplateDetail";
+import { JourneyBuilder } from "./pages/JourneyBuilder";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
@@ -45,6 +46,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
           <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />
           <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />
+          <Route path="/journeys/:id" element={<RequireAuth><JourneyBuilder /></RequireAuth>} />
           <Route path="/memberships/:id" element={<RequireAuth><MembershipDetail /></RequireAuth>} />
           <Route path="/events" element={<RequireAuth><Events /></RequireAuth>} />
           <Route path="/events/:id" element={<RequireAuth><EventDetail /></RequireAuth>} />
