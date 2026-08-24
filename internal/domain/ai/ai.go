@@ -72,10 +72,14 @@ func vecLiteral(v []float32) string {
 	return b.String()
 }
 
+// CanEmbed reports whether a real vector index is available. When false, search
+// and ask fall back to keyword (full-text) retrieval.
+func (s *Service) CanEmbed() bool { return s.llm != nil && s.llm.CanEmbed() }
+
 // IndexContact (re)computes and stores the embedding for a single contact.
 func (s *Service) IndexContact(ctx context.Context, contactID string) error {
-	if !s.Enabled() {
-		return fmt.Errorf("ai: not configured")
+	if !s.CanEmbed() {
+		return fmt.Errorf("ai: no embeddings endpoint configured (set AI_EMBED_BASE_URL); semantic search is using keyword fallback")
 	}
 	content, err := s.loadContactContent(ctx, contactID)
 	if err != nil {
@@ -131,8 +135,8 @@ func (s *Service) upsertEmbedding(ctx context.Context, entityType, entityID, con
 
 // ReindexContacts embeds every contact (batched). Returns the number indexed.
 func (s *Service) ReindexContacts(ctx context.Context) (int, error) {
-	if !s.Enabled() {
-		return 0, fmt.Errorf("ai: not configured")
+	if !s.CanEmbed() {
+		return 0, fmt.Errorf("ai: no embeddings endpoint configured (set AI_EMBED_BASE_URL); semantic search is using keyword fallback")
 	}
 	rows, err := s.db.Query(ctx, `select id from contacts order by created_at`)
 	if err != nil {
@@ -187,13 +191,16 @@ type SearchHit struct {
 	Distance    float64 `json:"distance"` // cosine-ish distance; lower = closer
 }
 
-// SemanticSearch embeds the query and returns the nearest contacts by meaning.
+// SemanticSearch returns the contacts most relevant to a query. When an
+// embeddings endpoint is configured it ranks by vector similarity (true semantic
+// search); otherwise it falls back to Postgres full-text keyword search so the
+// feature still works on chat-only providers (e.g. GMTech).
 func (s *Service) SemanticSearch(ctx context.Context, query string, limit int) ([]SearchHit, error) {
-	if !s.Enabled() {
-		return nil, fmt.Errorf("ai: not configured")
-	}
 	if limit <= 0 || limit > 50 {
 		limit = 10
+	}
+	if !s.CanEmbed() {
+		return s.keywordSearch(ctx, query, limit)
 	}
 	vecs, err := s.llm.Embed(ctx, []string{query})
 	if err != nil {
@@ -218,6 +225,47 @@ func (s *Service) SemanticSearch(ctx context.Context, query string, limit int) (
 			return nil, err
 		}
 		h.Snippet = snippet(content, 160)
+		hits = append(hits, h)
+	}
+	return hits, rows.Err()
+}
+
+// keywordSearch is the no-embeddings fallback: Postgres full-text over the
+// contact search vector, plus a name/email ILIKE, ranked by ts_rank. Distance is
+// reported as (1 - rank) so lower still means "closer", matching the vector path.
+func (s *Service) keywordSearch(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, nil
+	}
+	rows, err := s.db.Query(ctx,
+		`select c.id, c.display_name,
+		        coalesce((select string_agg(e.address, ', ') from emails e where e.contact_id=c.id), '') as emails,
+		        ts_rank(c.search_tsv, websearch_to_tsquery('simple', $1)) as rank
+		 from contacts c
+		 where c.search_tsv @@ websearch_to_tsquery('simple', $1)
+		    or c.display_name ilike '%'||$1||'%'
+		 order by rank desc, c.display_name
+		 limit $2`,
+		q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var hits []SearchHit
+	for rows.Next() {
+		var h SearchHit
+		var emails string
+		var rank float64
+		if err := rows.Scan(&h.ContactID, &h.DisplayName, &emails, &rank); err != nil {
+			return nil, err
+		}
+		content := h.DisplayName
+		if emails != "" {
+			content += "\nEmail: " + emails
+		}
+		h.Snippet = snippet(content, 160)
+		h.Distance = 1 - rank
 		hits = append(hits, h)
 	}
 	return hits, rows.Err()

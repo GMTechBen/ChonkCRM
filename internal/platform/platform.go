@@ -145,7 +145,18 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 
 	// AI layer. The LLM adapter is OpenAI-compatible and disabled when AI_BASE_URL
 	// is unset (Enabled()=false), so the CRM runs identically with or without AI.
-	p.LLM = aiadapter.New(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIChatModel, cfg.AIEmbedModel)
+	// Embeddings are a separate, optional endpoint; when absent, semantic search
+	// falls back to keyword search.
+	p.LLM = aiadapter.New(aiadapter.Config{
+		BaseURL:         cfg.AIBaseURL,
+		APIKey:          cfg.AIAPIKey,
+		AuthScheme:      cfg.AIAuthScheme,
+		ChatModel:       cfg.AIChatModel,
+		EmbedBaseURL:    cfg.AIEmbedBaseURL,
+		EmbedAPIKey:     cfg.AIEmbedAPIKey,
+		EmbedAuthScheme: cfg.AIEmbedAuthScheme,
+		EmbedModel:      cfg.AIEmbedModel,
+	})
 	p.AI = ai.New(pool, p.LLM)
 
 	// Insert-only River client for enqueuing jobs from the API; the event bus

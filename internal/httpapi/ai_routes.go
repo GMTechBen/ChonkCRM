@@ -18,6 +18,15 @@ func (d Deps) aiEnabled() error {
 	return nil
 }
 
+// aiEmbedEnabled guards the vector-index endpoints: embeddings are a separate,
+// optional endpoint, so return a clear 400 (not a 500) when they're absent.
+func (d Deps) aiEmbedEnabled() error {
+	if d.AI == nil || !d.AI.CanEmbed() {
+		return huma.Error400BadRequest("embeddings endpoint not configured (set AI_EMBED_BASE_URL); semantic search is using keyword fallback")
+	}
+	return nil
+}
+
 func registerAI(api huma.API, d Deps) {
 	// ---- Semantic index ----
 	huma.Register(api, huma.Operation{OperationID: "ai-reindex-contacts", Method: http.MethodPost, Path: "/ai/reindex-contacts",
@@ -30,7 +39,7 @@ func registerAI(api huma.API, d Deps) {
 			if _, err := requirePermission(ctx, "ai.write"); err != nil {
 				return nil, err
 			}
-			if err := d.aiEnabled(); err != nil {
+			if err := d.aiEmbedEnabled(); err != nil {
 				return nil, err
 			}
 			n, err := d.AI.ReindexContacts(ctx)
@@ -52,7 +61,7 @@ func registerAI(api huma.API, d Deps) {
 			if _, err := requirePermission(ctx, "ai.write"); err != nil {
 				return nil, err
 			}
-			if err := d.aiEnabled(); err != nil {
+			if err := d.aiEmbedEnabled(); err != nil {
 				return nil, err
 			}
 			if err := d.AI.IndexContact(ctx, in.ID); err != nil {

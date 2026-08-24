@@ -123,9 +123,13 @@ type ChatMessage struct {
 // so the same adapter works against OpenAI, Azure OpenAI, Together, Groq, or a
 // self-hosted model (Ollama/llama.cpp/vLLM) — chosen by base URL + model name.
 type LLM interface {
-	// Enabled reports whether an endpoint is configured. AI features return a
-	// clear 503 when this is false rather than failing deep in a handler.
+	// Enabled reports whether a chat endpoint is configured. LLM features return
+	// a clear 503 when this is false rather than failing deep in a handler.
 	Enabled() bool
+	// CanEmbed reports whether an embeddings endpoint is configured. Not every
+	// OpenAI-compatible provider serves /embeddings; when false, the AI layer
+	// falls back to keyword search instead of vector similarity.
+	CanEmbed() bool
 	// Chat runs a chat completion and returns the assistant's text.
 	Chat(ctx context.Context, msgs []ChatMessage) (string, error)
 	// Embed returns one embedding vector per input string.

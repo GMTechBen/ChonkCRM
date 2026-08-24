@@ -59,11 +59,17 @@ services:
       DATABASE_URL: postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable
       SMTP_ADDR: mailhog:1025
       BLOB_LOCAL_DIR: /data/blobs
-      # AI layer — any OpenAI-compatible endpoint. Empty by default (AI disabled);
-      # set these in the shell before `docker compose up` to enable.
+      # AI layer — any OpenAI-compatible endpoint. Empty by default (AI disabled).
+      # Set via a gitignored .env file (see deploy/ai.env.example) or the shell.
+      # AuthScheme is "Bearer" for most providers, "Api-Key" for GMTech.
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
+      AI_AUTH_SCHEME: ${AI_AUTH_SCHEME:-Bearer}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-gpt-4o-mini}
+      # Embeddings are a separate, optional endpoint. Empty = keyword-search fallback.
+      AI_EMBED_BASE_URL: ${AI_EMBED_BASE_URL:-}
+      AI_EMBED_API_KEY: ${AI_EMBED_API_KEY:-}
+      AI_EMBED_AUTH_SCHEME: ${AI_EMBED_AUTH_SCHEME:-}
       AI_EMBED_MODEL: ${AI_EMBED_MODEL:-text-embedding-3-small}
     ports:
       - "8080:8080"

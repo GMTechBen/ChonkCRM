@@ -44,12 +44,22 @@ type Config struct {
 	RecaptchaSecret string
 
 	// AI layer. Any OpenAI-compatible endpoint (OpenAI, Azure, Together, Groq,
-	// Ollama/vLLM self-host). When AIBaseURL is empty the LLM adapter reports
-	// Enabled()=false and AI features return 503 — the CRM runs fully without it.
+	// GMTech, Ollama/vLLM self-host). When AIBaseURL is empty the LLM adapter
+	// reports Enabled()=false and LLM features return 503 — the CRM runs fully
+	// without it. AuthScheme is "Bearer" for most, "Api-Key" for GMTech.
 	AIBaseURL    string
 	AIAPIKey     string
+	AIAuthScheme string
 	AIChatModel  string
-	AIEmbedModel string
+
+	// Embeddings are a SEPARATE endpoint (not every chat provider serves them —
+	// e.g. GMTech is chat-only). Leave AIEmbedBaseURL empty to disable embeddings;
+	// semantic search then falls back to keyword search. Key/scheme default to the
+	// chat endpoint's when unset.
+	AIEmbedBaseURL    string
+	AIEmbedAPIKey     string
+	AIEmbedAuthScheme string
+	AIEmbedModel      string
 
 	CORSOrigins []string // allowed browser origins for the SPA
 
@@ -81,7 +91,11 @@ func Load() (Config, error) {
 		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
 		AIBaseURL:          getenv("AI_BASE_URL", ""),
 		AIAPIKey:           getenv("AI_API_KEY", ""),
+		AIAuthScheme:       getenv("AI_AUTH_SCHEME", "Bearer"),
 		AIChatModel:        getenv("AI_CHAT_MODEL", "gpt-4o-mini"),
+		AIEmbedBaseURL:     getenv("AI_EMBED_BASE_URL", ""),
+		AIEmbedAPIKey:      getenv("AI_EMBED_API_KEY", ""),
+		AIEmbedAuthScheme:  getenv("AI_EMBED_AUTH_SCHEME", ""),
 		AIEmbedModel:       getenv("AI_EMBED_MODEL", "text-embedding-3-small"),
 		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
