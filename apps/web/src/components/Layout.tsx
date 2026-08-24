@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -20,12 +20,19 @@ type NavItem = { to: string; label: string; icon: React.ComponentType<{ classNam
 type NavGroup = { heading: string; items: NavItem[] };
 
 const groups: NavGroup[] = [
-  { heading: "Overview", items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    heading: "Overview",
+    items: [
+      { to: "/", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/reports", label: "Reports", icon: BarChart3 },
+    ],
+  },
   {
     heading: "People",
     items: [
       { to: "/contacts", label: "Contacts", icon: Users },
-      { to: "/lists", label: "Lists & Segments", icon: ListFilter },
+      { to: "/lists", label: "Lists", icon: ListFilter },
+      { to: "/segments", label: "Segment builder", icon: Filter },
     ],
   },
   { heading: "Fundraising", items: [{ to: "/fundraising", label: "Fundraising", icon: Heart }] },

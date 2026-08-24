@@ -21,6 +21,8 @@ import { JourneyBuilder } from "./pages/JourneyBuilder";
 import { DonationFormBuilder } from "./pages/DonationFormBuilder";
 import { MembershipFormBuilder } from "./pages/MembershipFormBuilder";
 import { Memberships } from "./pages/Memberships";
+import { Reports } from "./pages/Reports";
+import { SegmentBuilder } from "./pages/SegmentBuilder";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
@@ -45,6 +47,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/contacts" element={<RequireAuth><Contacts /></RequireAuth>} />
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
           <Route path="/lists" element={<RequireAuth><Lists /></RequireAuth>} />
+          <Route path="/segments" element={<RequireAuth><SegmentBuilder /></RequireAuth>} />
+          <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
           <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
           <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />

@@ -133,7 +133,12 @@ export const api = {
   lists: {
     all: () => get<List[]>("/lists"),
     members: (id: string) => get<Member[]>(`/lists/${id}/members`),
+    create: (body: { name: string; kind?: string; filter?: Record<string, unknown>; description?: string }) =>
+      post<List>("/lists", body),
+    previewSegment: (filter: Record<string, unknown>) =>
+      post<{ count: number }>("/segments/preview-count", { filter }),
   },
+  chapters: () => get<{ id: string; name: string; slug: string }[]>("/public/chapters"),
   fundraising: {
     funds: () => get<Fund[]>("/funds"),
     campaigns: () => get<Campaign[]>("/campaigns"),
