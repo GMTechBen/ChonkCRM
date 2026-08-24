@@ -1,54 +1,174 @@
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { token } from "../lib/api";
+import { useQuery } from "@tanstack/react-query";
+import {
+  LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain,
+} from "lucide-react";
+import { api, token } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
+import { CommandPalette } from "@/components/CommandPalette";
 
-const nav = [
-  { to: "/", label: "Dashboard" },
-  { to: "/contacts", label: "Contacts" },
-  { to: "/lists", label: "Lists & Segments" },
-  { to: "/fundraising", label: "Fundraising" },
-  { to: "/events", label: "Events" },
-  { to: "/store", label: "Store" },
-  { to: "/volunteers", label: "Volunteers" },
-  { to: "/comms", label: "Communications" },
-  { to: "/ask-ai", label: "Ask AI" },
+type NavItem = { to: string; label: string; icon: React.ComponentType<{ className?: string }> };
+type NavGroup = { heading: string; items: NavItem[] };
+
+const groups: NavGroup[] = [
+  { heading: "Overview", items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    heading: "People",
+    items: [
+      { to: "/contacts", label: "Contacts", icon: Users },
+      { to: "/lists", label: "Lists & Segments", icon: ListFilter },
+    ],
+  },
+  { heading: "Fundraising", items: [{ to: "/fundraising", label: "Fundraising", icon: Heart }] },
+  {
+    heading: "Programs",
+    items: [
+      { to: "/events", label: "Events", icon: Calendar },
+      { to: "/volunteers", label: "Volunteers", icon: HandHeart },
+      { to: "/store", label: "Store", icon: Store },
+    ],
+  },
+  {
+    heading: "Marketing",
+    items: [
+      { to: "/comms", label: "Communications", icon: Mail },
+      { to: "/ask-ai", label: "Ask AI", icon: Sparkles },
+    ],
+  },
+  { heading: "Admin", items: [{ to: "/settings", label: "Settings", icon: Settings }] },
 ];
 
-export function Layout({ children }: { children: React.ReactNode }) {
+function isActive(pathname: string, to: string) {
+  return to === "/" ? pathname === "/" : pathname.startsWith(to);
+}
+
+function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const loc = useLocation();
-  const navigate = useNavigate();
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="flex">
-        <aside className="hidden w-56 shrink-0 border-r border-slate-200 bg-white md:block">
-          <div className="p-4 text-lg font-semibold text-slate-900">OpenCRM</div>
-          <nav className="space-y-1 px-2">
-            {nav.map((n) => {
-              const active = n.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(n.to);
+    <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+      {groups.map((g) => (
+        <div key={g.heading}>
+          <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            {g.heading}
+          </p>
+          <div className="space-y-0.5">
+            {g.items.map((n) => {
+              const active = isActive(loc.pathname, n.to);
               return (
                 <Link
                   key={n.to}
                   to={n.to}
-                  className={`block rounded-md px-3 py-2 text-sm ${
-                    active ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
-                  }`}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                    active
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                      : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                  )}
                 >
+                  <n.icon className={cn("h-4 w-4", active && "text-primary")} />
                   {n.label}
                 </Link>
               );
             })}
-          </nav>
-        </aside>
-        <div className="flex-1">
-          <header className="flex items-center justify-end border-b border-slate-200 bg-white px-6 py-3">
-            <button
-              onClick={() => { token.clear(); navigate("/login"); }}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              Sign out
-            </button>
-          </header>
-          <main className="p-6">{children}</main>
+          </div>
         </div>
+      ))}
+    </nav>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border px-5">
+      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <Mountain className="h-5 w-5" />
+      </div>
+      <span className="text-base font-semibold tracking-tight">OpenCRM</span>
+    </div>
+  );
+}
+
+export function Layout({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  const initials = (me.data?.email ?? "?").slice(0, 2).toUpperCase();
+
+  return (
+    <div className="min-h-screen bg-background">
+      <CommandPalette />
+
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+        <Brand />
+        <SidebarNav />
+      </aside>
+
+      {/* Mobile sidebar */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-64 bg-sidebar p-0">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          <Brand />
+          <SidebarNav onNavigate={() => setMobileOpen(false)} />
+        </SheetContent>
+      </Sheet>
+
+      <div className="md:pl-60">
+        {/* Top bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
+          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" className="md:hidden">
+                <Menu className="h-5 w-5" />
+              </Button>
+            </SheetTrigger>
+          </Sheet>
+
+          <button
+            onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
+            className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted"
+          >
+            <Search className="h-4 w-4" />
+            <span>Search…</span>
+            <kbd className="ml-auto hidden rounded border bg-background px-1.5 font-mono text-[10px] sm:inline">⌘K</kbd>
+          </button>
+
+          <div className="ml-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="rounded-full">
+                  <Avatar>
+                    <AvatarFallback>{initials}</AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="text-sm font-medium">{me.data?.email ?? "…"}</div>
+                  <div className="text-xs font-normal text-muted-foreground">
+                    {me.data?.roles?.join(", ") || "staff"}
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => { token.clear(); navigate("/login"); }}>
+                  <LogOut className="h-4 w-4" /> Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-7xl p-6">{children}</main>
       </div>
     </div>
   );

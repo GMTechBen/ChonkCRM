@@ -15,6 +15,9 @@ import { Store } from "./pages/Store";
 import { Volunteers } from "./pages/Volunteers";
 import { Comms } from "./pages/Comms";
 import { AskAI } from "./pages/AskAI";
+import { Settings } from "./pages/Settings";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { token } from "./lib/api";
 
 const queryClient = new QueryClient();
@@ -26,6 +29,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
+      <TooltipProvider delayDuration={200}>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -40,8 +44,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/volunteers" element={<RequireAuth><Volunteers /></RequireAuth>} />
           <Route path="/comms" element={<RequireAuth><Comms /></RequireAuth>} />
           <Route path="/ask-ai" element={<RequireAuth><AskAI /></RequireAuth>} />
+          <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
         </Routes>
       </BrowserRouter>
+      <Toaster richColors position="top-right" />
+      </TooltipProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );
