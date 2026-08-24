@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
+import { getTheme, toggleTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -109,6 +110,7 @@ function Brand() {
 export function Layout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState(getTheme());
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const initials = (me.data?.email ?? "?").slice(0, 2).toUpperCase();
 
@@ -168,6 +170,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={(e) => { e.preventDefault(); setTheme(toggleTheme()); }}>
+                  {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                  {theme === "dark" ? "Light mode" : "Dark mode"}
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { token.clear(); navigate("/login"); }}>
                   <LogOut className="h-4 w-4" /> Sign out
                 </DropdownMenuItem>

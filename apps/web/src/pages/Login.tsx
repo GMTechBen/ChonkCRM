@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, token } from "../lib/api";
+import { Mountain } from "lucide-react";
+import { api, token } from "@/lib/api";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export function Login() {
   const nav = useNavigate();
@@ -16,15 +21,9 @@ export function Login() {
     setError(null);
     setBusy(true);
     try {
-      const res = mfaToken
-        ? await api.verifyMfa(mfaToken, code)
-        : await api.login(email, password);
-      if (res.mfa_required && res.mfa_token) {
-        setMfaToken(res.mfa_token);
-      } else if (res.access_token) {
-        token.set(res.access_token);
-        nav("/");
-      }
+      const res = mfaToken ? await api.verifyMfa(mfaToken, code) : await api.login(email, password);
+      if (res.mfa_required && res.mfa_token) setMfaToken(res.mfa_token);
+      else if (res.access_token) { token.set(res.access_token); nav("/"); }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -33,67 +32,39 @@ export function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50">
-      <form
-        onSubmit={submit}
-        className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200"
-      >
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">OpenCRM</h1>
-          <p className="text-sm text-slate-500">Sign in to your account</p>
-        </div>
+    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
+      <Card className="w-full max-w-sm">
+        <CardContent className="pt-6">
+          <form onSubmit={submit} className="space-y-4">
+            <div className="mb-2 flex items-center gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Mountain className="h-5 w-5" /></div>
+              <div>
+                <h1 className="text-lg font-semibold tracking-tight">OpenCRM</h1>
+                <p className="text-xs text-muted-foreground">Sign in to your account</p>
+              </div>
+            </div>
 
-        {error && (
-          <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-        )}
+            {error && <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
-        {!mfaToken ? (
-          <>
-            <Field label="Email" type="email" value={email} onChange={setEmail} />
-            <Field label="Password" type="password" value={password} onChange={setPassword} />
-          </>
-        ) : (
-          <Field label="MFA code" value={code} onChange={setCode} placeholder="123456" />
-        )}
+            {!mfaToken ? (
+              <>
+                <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+                <div className="space-y-1.5"><Label>Password</Label><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+              </>
+            ) : (
+              <div className="space-y-1.5"><Label>MFA code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" /></div>
+            )}
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-        >
-          {busy ? "…" : mfaToken ? "Verify" : "Sign in"}
-        </button>
+            <Button type="submit" disabled={busy} className="w-full">{busy ? "…" : mfaToken ? "Verify" : "Sign in"}</Button>
 
-        {!mfaToken && (
-          <a
-            href={api.googleStartUrl()}
-            className="block w-full rounded-md border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Continue with Google
-          </a>
-        )}
-      </form>
+            {!mfaToken && (
+              <Button asChild variant="outline" className="w-full">
+                <a href={api.googleStartUrl()}>Continue with Google</a>
+              </Button>
+            )}
+          </form>
+        </CardContent>
+      </Card>
     </div>
-  );
-}
-
-function Field(props: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  placeholder?: string;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-sm font-medium text-slate-700">{props.label}</span>
-      <input
-        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-        type={props.type ?? "text"}
-        value={props.value}
-        placeholder={props.placeholder}
-        onChange={(e) => props.onChange(e.target.value)}
-      />
-    </label>
   );
 }

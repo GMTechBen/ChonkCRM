@@ -1,8 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../lib/api";
-import { Layout } from "../components/Layout";
+import { api } from "@/lib/api";
+import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/sonner";
+
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return <Card><CardHeader className="pb-3"><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent>{children}</CardContent></Card>;
+}
 
 export function Volunteers() {
   const qc = useQueryClient();
@@ -12,10 +23,7 @@ export function Volunteers() {
 
   const [title, setTitle] = useState("");
   const [type, setType] = useState("trail_day");
-  const createOpp = useMutation({
-    mutationFn: () => api.volunteer.createOpportunity({ title, type }),
-    onSuccess: () => { setTitle(""); qc.invalidateQueries({ queryKey: ["opportunities"] }); },
-  });
+  const createOpp = useMutation({ mutationFn: () => api.volunteer.createOpportunity({ title, type }), onSuccess: () => { setTitle(""); qc.invalidateQueries({ queryKey: ["opportunities"] }); toast.success("Opportunity created"); } });
   const [skillName, setSkillName] = useState("");
   const createSkill = useMutation({ mutationFn: () => api.volunteer.createSkill(skillName), onSuccess: () => { setSkillName(""); qc.invalidateQueries({ queryKey: ["skillCat"] }); } });
   const [certName, setCertName] = useState("");
@@ -29,23 +37,23 @@ export function Volunteers() {
         <div className="lg:col-span-2">
           <Panel title="Opportunities">
             <div className="mb-3 flex flex-wrap items-end gap-2">
-              <div className="flex-1"><label className="block text-xs text-slate-500">Title</label>
-                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Trail Day" className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" /></div>
-              <div><label className="block text-xs text-slate-500">Type</label>
-                <select value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                  <option value="trail_day">Trail day</option><option value="camp">Camp</option>
-                  <option value="education">Education</option><option value="event">Event</option><option value="other">Other</option>
-                </select></div>
-              <button disabled={!title || createOpp.isPending} onClick={() => createOpp.mutate()} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">Create</button>
+              <div className="flex-1"><Label className="mb-1 block">Title</Label>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Trail Day" /></div>
+              <div><Label className="mb-1 block">Type</Label>
+                <Select value={type} onValueChange={setType}>
+                  <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+                  <SelectContent>{["trail_day", "camp", "education", "event", "other"].map((t) => <SelectItem key={t} value={t} className="capitalize">{t.replace("_", " ")}</SelectItem>)}</SelectContent>
+                </Select></div>
+              <Button disabled={!title || createOpp.isPending} onClick={() => createOpp.mutate()}>Create</Button>
             </div>
-            <ul className="divide-y divide-slate-100 text-sm">
+            <ul className="divide-y text-sm">
               {opps.data?.map((o) => (
-                <li key={o.id} className="flex justify-between py-2">
-                  <span className="text-slate-800">{o.title}</span>
-                  <span className="text-xs text-slate-400">{o.type}{o.needed_count > 0 ? ` · needs ${o.needed_count}` : ""}</span>
+                <li key={o.id} className="flex items-center justify-between py-2">
+                  <span className="font-medium">{o.title}</span>
+                  <Badge variant="muted">{o.type}{o.needed_count > 0 ? ` · needs ${o.needed_count}` : ""}</Badge>
                 </li>
               ))}
-              {opps.data && opps.data.length === 0 && <li className="py-4 text-center text-slate-400">No opportunities yet</li>}
+              {opps.data && opps.data.length === 0 && <li className="py-4 text-center text-muted-foreground">No opportunities yet</li>}
             </ul>
           </Panel>
         </div>
@@ -53,34 +61,21 @@ export function Volunteers() {
         <div className="space-y-6">
           <Panel title="Skills catalog">
             <div className="mb-2 flex gap-1">
-              <input value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Sawyer" className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm" />
-              <button disabled={!skillName} onClick={() => createSkill.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Add</button>
+              <Input className="h-8" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Sawyer" />
+              <Button size="sm" disabled={!skillName} onClick={() => createSkill.mutate()}>Add</Button>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {skills.data?.map((s) => <span key={s.id} className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">{s.name}</span>)}
-            </div>
+            <div className="flex flex-wrap gap-1">{skills.data?.map((s) => <Badge key={s.id} variant="secondary">{s.name}</Badge>)}</div>
           </Panel>
           <Panel title="Certifications catalog">
             <div className="mb-2 flex gap-1">
-              <input value={certName} onChange={(e) => setCertName(e.target.value)} placeholder="Chainsaw Cert" className="flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm" />
-              <input value={certMonths} onChange={(e) => setCertMonths(e.target.value)} placeholder="mo" className="w-14 rounded-md border border-slate-300 px-2 py-1 text-sm" />
-              <button disabled={!certName} onClick={() => createCert.mutate()} className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white disabled:opacity-50">Add</button>
+              <Input className="h-8" value={certName} onChange={(e) => setCertName(e.target.value)} placeholder="Chainsaw Cert" />
+              <Input className="h-8 w-14" value={certMonths} onChange={(e) => setCertMonths(e.target.value)} placeholder="mo" />
+              <Button size="sm" disabled={!certName} onClick={() => createCert.mutate()}>Add</Button>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {certs.data?.map((c) => <span key={c.id} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">{c.name}</span>)}
-            </div>
+            <div className="flex flex-wrap gap-1">{certs.data?.map((c) => <Badge key={c.id} variant="warning">{c.name}</Badge>)}</div>
           </Panel>
         </div>
       </div>
     </Layout>
-  );
-}
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <h3 className="mb-3 text-sm font-semibold text-slate-900">{title}</h3>
-      {children}
-    </div>
   );
 }

@@ -29,7 +29,9 @@ import { Settings } from "./pages/Settings";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { token } from "./lib/api";
+import { applyTheme, getTheme } from "./lib/theme";
 
+applyTheme(getTheme());
 const queryClient = new QueryClient();
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
