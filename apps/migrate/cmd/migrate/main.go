@@ -13,6 +13,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/importer"
 	"gitlab.com/gmtech1/opencrm/internal/observability"
+	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
 )
 
 func main() {
@@ -64,8 +65,42 @@ func runImport(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) error
 	if err != nil {
 		return err
 	}
+
+	// Optional file/attachment migration into object storage. Runs only when
+	// CIVI_FILES_DIR points at a copy of CiviCRM's upload dir.
+	if filesDir := os.Getenv("CIVI_FILES_DIR"); filesDir != "" {
+		bs, err := local.NewBlobStore(cfg.BlobLocalDir)
+		if err != nil {
+			return fmt.Errorf("blobstore: %w", err)
+		}
+		imp.SetBlob(bs)
+		if err := imp.ImportFiles(ctx, filesDir, report); err != nil {
+			return fmt.Errorf("files: %w", err)
+		}
+	}
 	out, _ := json.MarshalIndent(report, "", "  ")
 	fmt.Println("=== CiviCRM import parity report ===")
 	fmt.Println(string(out))
+
+	// Parity gate: print a PASS/FAIL table and fail the command if any line is
+	// off, so a scripted cutover only proceeds when parity is green.
+	check := report.Check()
+	fmt.Println("\n=== Parity gate ===")
+	fmt.Printf("%-22s %12s %12s  %s\n", "entity", "source", "target", "status")
+	for _, l := range check.Lines {
+		status := "OK"
+		if !l.OK {
+			status = "MISMATCH"
+		}
+		note := ""
+		if l.Note != "" {
+			note = "  (" + l.Note + ")"
+		}
+		fmt.Printf("%-22s %12d %12d  %-8s%s\n", l.Name, l.Source, l.Target, status, note)
+	}
+	if !check.OK {
+		return fmt.Errorf("PARITY FAILED — do not cut over until all lines reconcile")
+	}
+	fmt.Println("\nPARITY PASSED ✓ — safe to proceed with cutover")
 	return nil
 }

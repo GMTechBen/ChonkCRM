@@ -68,13 +68,53 @@ INSERT INTO civicrm_contribution VALUES
   (4,1,1,25.00,'USD',2,'ch_4','web','2026-03-20 08:00:00',0),  -- pending (excluded from money total)
   (5,2,1,999.00,'USD',1,'ch_5','test','2026-03-21 08:00:00',1); -- is_test (excluded)
 
+-- Payment processors: one Stripe, one manual. The importer detects Stripe by
+-- class_name/name so recurring plans on it are ADOPTED (subscription preserved).
+CREATE TABLE IF NOT EXISTS civicrm_payment_processor (
+  id INT PRIMARY KEY, name VARCHAR(255), class_name VARCHAR(255),
+  payment_processor_type_id INT, is_test TINYINT DEFAULT 0
+);
+INSERT INTO civicrm_payment_processor VALUES
+  (1,'Stripe','Payment_Stripe',NULL,0),
+  (2,'Manual','Payment_Manual',NULL,0);
+
+-- Stripe extension customer map (contact_id -> Stripe customer id).
+CREATE TABLE IF NOT EXISTS civicrm_stripe_customers (
+  id VARCHAR(255), customer_id VARCHAR(255), contact_id INT
+);
+INSERT INTO civicrm_stripe_customers (id, customer_id, contact_id) VALUES
+  ('cus_Chonk2','cus_Chonk2',2);
+
 CREATE TABLE IF NOT EXISTS civicrm_contribution_recur (
   id INT PRIMARY KEY, contact_id INT, amount DECIMAL(20,2), currency VARCHAR(3),
   frequency_unit VARCHAR(16), frequency_interval INT,
-  next_sched_contribution_date DATETIME, installments INT DEFAULT 0
+  next_sched_contribution_date DATETIME, installments INT DEFAULT 0,
+  payment_processor_id INT, processor_id VARCHAR(255), trxn_id VARCHAR(255),
+  contribution_status_id INT
 );
-INSERT INTO civicrm_contribution_recur VALUES
-  (1,1,20.00,'USD','month',1,'2026-04-01 00:00:00',0);
+-- id 1: no processor -> imported as 'import' (manual review). id 2: on Stripe
+-- (pp 1) with a live subscription id -> adopted, subscription + customer preserved.
+INSERT INTO civicrm_contribution_recur
+  (id, contact_id, amount, currency, frequency_unit, frequency_interval,
+   next_sched_contribution_date, installments, payment_processor_id, processor_id,
+   trxn_id, contribution_status_id) VALUES
+  (1,1,20.00,'USD','month',1,'2026-04-01 00:00:00',0,NULL,NULL,NULL,5),
+  (2,2,15.00,'USD','month',1,'2026-04-05 00:00:00',0,1,'sub_Chonk123','sub_Chonk123',5);
+
+-- Attachments: civicrm_file holds file metadata; civicrm_entity_file links a
+-- file to an entity. Bytes live on disk (CIVI_FILES_DIR); the importer streams
+-- them to the BlobStore. File migration is optional (only runs when configured).
+CREATE TABLE IF NOT EXISTS civicrm_file (
+  id INT PRIMARY KEY, uri VARCHAR(255), mime_type VARCHAR(255)
+);
+INSERT INTO civicrm_file VALUES
+  (1,'waiver_signed.txt','text/plain');
+
+CREATE TABLE IF NOT EXISTS civicrm_entity_file (
+  id INT PRIMARY KEY, entity_table VARCHAR(64), entity_id INT, file_id INT
+);
+INSERT INTO civicrm_entity_file VALUES
+  (1,'civicrm_contact',1,1);
 
 CREATE TABLE IF NOT EXISTS civicrm_contribution_page (
   id INT PRIMARY KEY, title VARCHAR(255), intro_text TEXT,

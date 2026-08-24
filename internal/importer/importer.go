@@ -13,11 +13,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
 
 // Report captures source vs. target counts per entity for parity checks.
@@ -30,6 +34,9 @@ type Report struct {
 	Funds         Pair `json:"funds"`
 	Contributions Pair `json:"contributions"`
 	Recurring     Pair `json:"recurring"`
+	// StripeSubs reconciles adopted Stripe subscriptions: Source = recurs on a
+	// Stripe processor, Target = plans imported with a preserved subscription id.
+	StripeSubs Pair `json:"stripe_subs"`
 	DonationPages   Pair `json:"donation_pages"`
 	P2PPages        Pair `json:"p2p_pages"`
 	MembershipTypes Pair `json:"membership_types"`
@@ -39,6 +46,9 @@ type Report struct {
 	PromoCodes      Pair `json:"promo_codes"`
 	Products        Pair `json:"products"`
 	Opportunities   Pair `json:"opportunities"`
+	// Files is populated only when file migration is enabled (BlobStore + source
+	// dir); it is reported but not part of the parity gate.
+	Files Pair `json:"files"`
 	// TotalContributedCents lets us reconcile money source vs. target.
 	SourceContributedCents int64 `json:"source_contributed_cents"`
 	TargetContributedCents int64 `json:"target_contributed_cents"`
@@ -48,6 +58,63 @@ type Report struct {
 type Pair struct {
 	Source int64 `json:"source"`
 	Target int64 `json:"target"`
+}
+
+// CheckLine is one parity assertion (source vs target for an entity or money).
+type CheckLine struct {
+	Name   string `json:"name"`
+	Source int64  `json:"source"`
+	Target int64  `json:"target"`
+	OK     bool   `json:"ok"`
+	Note   string `json:"note,omitempty"`
+}
+
+// CheckResult is the full parity verdict. OK=false must BLOCK cutover.
+type CheckResult struct {
+	Lines []CheckLine `json:"lines"`
+	OK    bool        `json:"ok"`
+}
+
+// Check reconciles source vs target across every entity plus money and adopted
+// Stripe subscriptions. Cutover proceeds only when OK is true.
+func (r *Report) Check() CheckResult {
+	res := CheckResult{OK: true}
+	add := func(name string, p Pair, note string) {
+		ok := p.Source == p.Target
+		if !ok {
+			res.OK = false
+		}
+		res.Lines = append(res.Lines, CheckLine{Name: name, Source: p.Source, Target: p.Target, OK: ok, Note: note})
+	}
+	add("contacts", r.Contacts, "member/contact count")
+	add("emails", r.Emails, "")
+	add("phones", r.Phones, "")
+	add("addresses", r.Addresses, "")
+	add("tags", r.Tags, "")
+	add("funds", r.Funds, "")
+	add("contributions", r.Contributions, "")
+	add("recurring_plans", r.Recurring, "")
+	add("stripe_subs_adopted", r.StripeSubs, "subscriptions preserved, not recreated")
+	add("donation_pages", r.DonationPages, "")
+	add("p2p_pages", r.P2PPages, "")
+	add("membership_types", r.MembershipTypes, "")
+	add("memberships", r.Memberships, "")
+	add("events", r.Events, "")
+	add("registrations", r.Registrations, "")
+	add("promo_codes", r.PromoCodes, "")
+	add("products", r.Products, "")
+	add("opportunities", r.Opportunities, "")
+
+	// Money reconciliation (completed contributions), exact to the cent.
+	moneyOK := r.SourceContributedCents == r.TargetContributedCents
+	if !moneyOK {
+		res.OK = false
+	}
+	res.Lines = append(res.Lines, CheckLine{
+		Name: "contributed_cents", Source: r.SourceContributedCents, Target: r.TargetContributedCents,
+		OK: moneyOK, Note: "completed contribution $ reconciliation",
+	})
+	return res
 }
 
 // Importer runs the CiviCRM -> Postgres migration.
@@ -67,7 +134,13 @@ type Importer struct {
 	membershipMap map[int64]string
 	// legacyEventID -> new event UUID
 	eventMap map[int64]string
+	// blob is the destination object store for migrated files (optional).
+	blob ports.BlobStore
 }
+
+// SetBlob wires an object store so ImportFiles can migrate attachments. Optional
+// — file migration only runs when both this and a source dir are provided.
+func (i *Importer) SetBlob(bs ports.BlobStore) { i.blob = bs }
 
 // New opens the MySQL source and returns an Importer. parseTime is forced on so
 // DATE/DATETIME columns scan into time.Time.
@@ -744,14 +817,122 @@ func (i *Importer) importContributions(ctx context.Context, r *Report) error {
 	return nil
 }
 
+// ImportFiles migrates CiviCRM attachments into the BlobStore. Bytes are read
+// from filesDir (CiviCRM's upload dir, or a copy of it) and streamed to object
+// storage; a row in `attachments` records the pointer + entity linkage. Runs
+// only when a BlobStore is wired and filesDir is set. Idempotent by legacy id.
+func (i *Importer) ImportFiles(ctx context.Context, filesDir string, r *Report) error {
+	if i.blob == nil || filesDir == "" || !i.tableExists(ctx, "civicrm_file") {
+		return nil
+	}
+	// Map file_id -> (civi entity_table, entity_id) via civicrm_entity_file.
+	type ef struct {
+		table string
+		id    int64
+	}
+	links := map[int64]ef{}
+	if i.tableExists(ctx, "civicrm_entity_file") {
+		lr, err := i.my.QueryContext(ctx, `SELECT file_id, entity_table, entity_id FROM civicrm_entity_file`)
+		if err == nil {
+			for lr.Next() {
+				var fid, eid int64
+				var tbl string
+				if lr.Scan(&fid, &tbl, &eid) == nil {
+					links[fid] = ef{table: tbl, id: eid}
+				}
+			}
+			lr.Close()
+		}
+	}
+
+	rows, err := i.my.QueryContext(ctx, `SELECT id, COALESCE(uri,''), COALESCE(mime_type,'') FROM civicrm_file`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var uri, mime string
+		if err := rows.Scan(&id, &uri, &mime); err != nil {
+			return err
+		}
+		r.Files.Source++
+		if uri == "" {
+			continue
+		}
+		// CiviCRM stores files flat in the upload dir under their uri (basename).
+		path := filepath.Join(filesDir, filepath.Base(uri))
+		f, err := os.Open(path)
+		if err != nil {
+			i.log.Warn("skip missing file", "id", id, "path", path, "err", err)
+			continue
+		}
+		info, _ := f.Stat()
+		key := fmt.Sprintf("civicrm/file/%d/%s", id, filepath.Base(uri))
+		if err := i.blob.Put(ctx, key, mime, f); err != nil {
+			f.Close()
+			return fmt.Errorf("blob put %s: %w", key, err)
+		}
+		f.Close()
+
+		// Best-effort entity linkage: map CiviCRM contact files to our contacts;
+		// other entities keep the legacy table name and a NULL id (bytes are still
+		// preserved and queryable by legacy id).
+		entityType := "file"
+		var entityID any
+		if link, ok := links[id]; ok {
+			entityType = strings.TrimPrefix(link.table, "civicrm_")
+			if entityType == "contact" {
+				if uuid, ok := i.contactMap[link.id]; ok {
+					entityID = uuid
+				}
+			}
+		}
+		var size int64
+		if info != nil {
+			size = info.Size()
+		}
+		if _, err := i.pg.Exec(ctx, `INSERT INTO attachments
+			(entity_type, entity_id, blob_key, filename, mime_type, size_bytes, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,'civicrm_file')
+			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
+			DO UPDATE SET blob_key=EXCLUDED.blob_key, size_bytes=EXCLUDED.size_bytes`,
+			entityType, entityID, key, filepath.Base(uri), mime, size, id); err != nil {
+			return err
+		}
+		r.Files.Target++
+	}
+	return rows.Err()
+}
+
 func (i *Importer) importRecurring(ctx context.Context, r *Report) error {
 	if !i.tableExists(ctx, "civicrm_contribution_recur") {
 		return nil
 	}
-	rows, err := i.my.QueryContext(ctx, `SELECT id, contact_id, COALESCE(amount,0),
+
+	// Probe optional columns/tables — Stripe linkage lives in different places
+	// across CiviCRM versions and the Stripe extension.
+	hasProcID := i.columnExists(ctx, "civicrm_contribution_recur", "processor_id")
+	hasTrxn := i.columnExists(ctx, "civicrm_contribution_recur", "trxn_id")
+	hasPPID := i.columnExists(ctx, "civicrm_contribution_recur", "payment_processor_id")
+	hasStatus := i.columnExists(ctx, "civicrm_contribution_recur", "contribution_status_id")
+
+	stripePP := i.stripeProcessorIDs(ctx)             // payment_processor_id set that is Stripe
+	stripeCust := i.stripeCustomerMap(ctx)            // civi contact_id -> Stripe customer id
+	col := func(name string, present bool) string {   // NULL literal for absent columns
+		if present {
+			return name
+		}
+		return "NULL"
+	}
+	q := fmt.Sprintf(`SELECT id, contact_id, COALESCE(amount,0),
 		COALESCE(currency,'USD'), COALESCE(frequency_unit,'month'), COALESCE(frequency_interval,1),
-		next_sched_contribution_date, COALESCE(installments,0)
-		FROM civicrm_contribution_recur`)
+		next_sched_contribution_date, COALESCE(installments,0),
+		%s, %s, %s, %s
+		FROM civicrm_contribution_recur`,
+		col("processor_id", hasProcID), col("trxn_id", hasTrxn),
+		col("payment_processor_id", hasPPID), col("contribution_status_id", hasStatus))
+	rows, err := i.my.QueryContext(ctx, q)
 	if err != nil {
 		return err
 	}
@@ -761,7 +942,10 @@ func (i *Importer) importRecurring(ctx context.Context, r *Report) error {
 		var amount float64
 		var currency, unit string
 		var nextDate *time.Time
-		if err := rows.Scan(&id, &contactID, &amount, &currency, &unit, &interval, &nextDate, &installments); err != nil {
+		var processorID, trxnID *string
+		var ppID, statusID *int64
+		if err := rows.Scan(&id, &contactID, &amount, &currency, &unit, &interval, &nextDate, &installments,
+			&processorID, &trxnID, &ppID, &statusID); err != nil {
 			return err
 		}
 		newContact, ok := i.contactMap[contactID]
@@ -769,23 +953,136 @@ func (i *Importer) importRecurring(ctx context.Context, r *Report) error {
 			continue
 		}
 		cents := int64(amount*100 + 0.5)
+
+		// Adopt, don't recreate: if this recur is on a Stripe processor, preserve
+		// the live subscription id (+ customer id) so cutover keeps charging the
+		// SAME Stripe subscription. Otherwise mark it 'import' for manual review.
+		processor := "import"
+		var subID, custID *string
+		isStripe := ppID != nil && stripePP[*ppID]
+		if isStripe {
+			processor = "stripe"
+			if s := firstNonEmptyPtr(processorID, trxnID); s != "" {
+				subID = &s
+			}
+			if cid, ok := stripeCust[contactID]; ok && cid != "" {
+				custID = &cid
+			}
+		}
+		status := "active"
+		if statusID != nil {
+			status = civiRecurStatus(*statusID)
+		}
+
 		_, err := i.pg.Exec(ctx, `INSERT INTO recurring_plans
 			(contact_id, amount_cents, currency, frequency, interval_count, processor,
-			 status, next_run_at, installments_total, legacy_civi_id, legacy_table)
-			VALUES ($1,$2,$3,$4,$5,'import','active',$6,$7,$8,'civicrm_contribution_recur')
+			 status, next_run_at, installments_total, processor_subscription_id,
+			 processor_customer_id, legacy_civi_id, legacy_table)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'civicrm_contribution_recur')
 			ON CONFLICT (legacy_table, legacy_civi_id) WHERE legacy_civi_id IS NOT NULL
-			DO UPDATE SET amount_cents=EXCLUDED.amount_cents, next_run_at=EXCLUDED.next_run_at, updated_at=now()`,
-			newContact, cents, currency, civiFrequency(unit), interval, nextDate, installments, id)
+			DO UPDATE SET amount_cents=EXCLUDED.amount_cents, next_run_at=EXCLUDED.next_run_at,
+				processor=EXCLUDED.processor, status=EXCLUDED.status,
+				processor_subscription_id=EXCLUDED.processor_subscription_id,
+				processor_customer_id=EXCLUDED.processor_customer_id, updated_at=now()`,
+			newContact, cents, currency, civiFrequency(unit), interval, processor,
+			status, nextDate, installments, subID, custID, id)
 		if err != nil {
 			return err
 		}
 		r.Recurring.Target++
+		if isStripe && subID != nil {
+			r.StripeSubs.Target++
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	r.Recurring.Source = i.sourceCount(ctx, "SELECT count(*) FROM civicrm_contribution_recur")
+	r.StripeSubs.Source = i.stripeRecurSourceCount(ctx, stripePP)
 	return nil
+}
+
+// stripeProcessorIDs returns the set of civicrm_payment_processor ids that are
+// Stripe (matched by class_name or name), across live + test rows.
+func (i *Importer) stripeProcessorIDs(ctx context.Context) map[int64]bool {
+	out := map[int64]bool{}
+	if !i.tableExists(ctx, "civicrm_payment_processor") {
+		return out
+	}
+	rows, err := i.my.QueryContext(ctx,
+		`SELECT id FROM civicrm_payment_processor
+		 WHERE class_name LIKE '%Stripe%' OR name LIKE '%Stripe%' OR payment_processor_type_id IN
+		   (SELECT id FROM civicrm_payment_processor_type WHERE name LIKE '%Stripe%')`)
+	if err != nil {
+		// payment_processor_type may not exist; fall back to a simpler match.
+		rows, err = i.my.QueryContext(ctx,
+			`SELECT id FROM civicrm_payment_processor WHERE class_name LIKE '%Stripe%' OR name LIKE '%Stripe%'`)
+		if err != nil {
+			return out
+		}
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// stripeCustomerMap maps CiviCRM contact_id -> Stripe customer id from the Stripe
+// extension's table (column names vary; probed).
+func (i *Importer) stripeCustomerMap(ctx context.Context) map[int64]string {
+	out := map[int64]string{}
+	if !i.tableExists(ctx, "civicrm_stripe_customers") {
+		return out
+	}
+	if !i.columnExists(ctx, "civicrm_stripe_customers", "contact_id") {
+		return out
+	}
+	custCol := "id"
+	if i.columnExists(ctx, "civicrm_stripe_customers", "customer_id") {
+		custCol = "customer_id"
+	}
+	rows, err := i.my.QueryContext(ctx, fmt.Sprintf(
+		`SELECT contact_id, %s FROM civicrm_stripe_customers WHERE contact_id IS NOT NULL`, custCol))
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int64
+		var cust string
+		if rows.Scan(&cid, &cust) == nil {
+			out[cid] = cust
+		}
+	}
+	return out
+}
+
+// stripeRecurSourceCount counts source recurs that sit on a Stripe processor —
+// the number we must adopt (preserve a subscription id for).
+func (i *Importer) stripeRecurSourceCount(ctx context.Context, stripePP map[int64]bool) int64 {
+	if len(stripePP) == 0 || !i.columnExists(ctx, "civicrm_contribution_recur", "payment_processor_id") {
+		return 0
+	}
+	ids := make([]string, 0, len(stripePP))
+	for id := range stripePP {
+		ids = append(ids, fmt.Sprintf("%d", id))
+	}
+	return i.sourceCount(ctx, fmt.Sprintf(
+		"SELECT count(*) FROM civicrm_contribution_recur WHERE payment_processor_id IN (%s)",
+		strings.Join(ids, ",")))
+}
+
+func firstNonEmptyPtr(vals ...*string) string {
+	for _, v := range vals {
+		if v != nil && strings.TrimSpace(*v) != "" {
+			return strings.TrimSpace(*v)
+		}
+	}
+	return ""
 }
 
 func kindFromCivi(t string) string {
@@ -1038,6 +1335,35 @@ func (i *Importer) sourceCount(ctx context.Context, q string) int64 {
 	var n int64
 	_ = i.my.QueryRowContext(ctx, q).Scan(&n)
 	return n
+}
+
+// columnExists reports whether a column is present — CiviCRM schemas drift
+// across versions and extensions, so recurring/Stripe columns are probed rather
+// than assumed.
+func (i *Importer) columnExists(ctx context.Context, table, col string) bool {
+	var n int
+	err := i.my.QueryRowContext(ctx,
+		`SELECT count(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?`,
+		table, col).Scan(&n)
+	return err == nil && n > 0
+}
+
+// civiRecurStatus maps CiviCRM contribution_status_id to our recurring_plans
+// status. Defaults to active so an unknown/blank status still gets adopted
+// (safer for cutover — we'd rather adopt and pause than silently drop a sub).
+func civiRecurStatus(id int64) string {
+	switch id {
+	case 1: // Completed
+		return "completed"
+	case 3: // Cancelled
+		return "cancelled"
+	case 4: // Failed
+		return "failed"
+	case 5: // In Progress
+		return "active"
+	default:
+		return "active"
+	}
 }
 
 func firstNonEmpty(vals ...string) string {

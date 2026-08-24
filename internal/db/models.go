@@ -54,6 +54,19 @@ type ApiKey struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type Attachment struct {
+	ID           pgtype.UUID        `json:"id"`
+	EntityType   string             `json:"entity_type"`
+	EntityID     pgtype.UUID        `json:"entity_id"`
+	BlobKey      string             `json:"blob_key"`
+	Filename     string             `json:"filename"`
+	MimeType     string             `json:"mime_type"`
+	SizeBytes    int64              `json:"size_bytes"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	ActorID    pgtype.UUID        `json:"actor_id"`
@@ -698,6 +711,7 @@ type RecurringPlan struct {
 	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
 	LegacyCiviID            *int64             `json:"legacy_civi_id"`
 	LegacyTable             *string            `json:"legacy_table"`
+	ProcessorCustomerID     *string            `json:"processor_customer_id"`
 }
 
 type Refund struct {
