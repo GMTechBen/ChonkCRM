@@ -25,6 +25,19 @@ React 19 + Vite + Tailwind v4 + TanStack Query (admin `apps/web`, portal
 `apps/portal`). MCP server (`apps/mcp`, mark3labs/mcp-go). Embed SDK
 (`packages/embed-sdk`). Cloudflare gate-worker (`apps/gate-worker`).
 
+**Admin UI (`apps/web`) — Virtuous-grade, built on shadcn/ui:** design system in
+`src/components/ui/*` (Radix primitives, `@/` alias → `src/`, forest-green theme
+in `index.css`), Recharts for charts, `@tanstack/react-table` via the shared
+`DataTable` (sort/filter/paginate/row-click + opt-in row selection & bulk
+actions), `cmdk` ⌘K palette, `@dnd-kit` drag-drop. App shell = grouped sidebar +
+top bar (`components/Layout.tsx`). Detail pages use `components/DetailShell.tsx`.
+**Five visual builders** (all `@dnd-kit`): email block builder
+(`pages/EmailBuilder.tsx` + `components/email/blocks.ts`), journey flow
+(`pages/JourneyBuilder.tsx`), and donation-form/membership-form via the shared
+`components/formbuilder/FormBuilder.tsx`; plus a campaign creator/editor. Every
+list row is clickable into a detail/builder — no dead-ends. Reports + segment
+builder + full Settings admin hub. Run: `cd apps/web && npx vite --port <p> --strictPort`.
+
 ## Layout
 ```
 apps/{api,worker,migrate,mcp,web,portal,gate-worker}
@@ -96,8 +109,15 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
   must be uniquely named across packages. Non-pointer/non-omitempty fields are
   required; use dedicated input structs or `omitempty` for optional body fields.
 - **Docker disk fills** from image rebuilds → Postgres "No space left" crash. Run
-  `docker builder prune -af` (reclaims 15-23GB). If pgdata corrupts:
+  `docker builder prune -af` (reclaims 9-23GB); prune BEFORE big rebuilds. Postgres
+  auto-recovers on restart once space is free (data survives). If pgdata corrupts:
   `docker compose -f deploy/docker-compose.yml down -v` + up + reseed.
+- **Dropped host port after a crash**: if the api container is Up + logs "listening"
+  but host `curl :8080` returns 000, Docker's port-forward broke — `docker restart
+  opencrm-api-1` re-binds it.
+- **Frontend deps**: install via editing `apps/web/package.json` + `rm -rf
+  node_modules package-lock.json && npm install` — incremental `npm install <pkg>`
+  hit an arborist "Cannot read properties of null (matches)" bug.
 - **git push**: if SSH :22 to gitlab.com times out, push over 443:
   `GIT_SSH_COMMAND="ssh -i REDACTED -o IdentitiesOnly=yes -o HostName=REDACTED -o Port=443" git push origin main`
 - Remote: `REDACTED` (SSH alias `gitlab.com-gmtech`,
