@@ -141,6 +141,40 @@ func registerFundraising(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "update-campaign", Method: http.MethodPatch, Path: "/campaigns/{id}",
+		Summary: "Update a campaign", Tags: []string{"fundraising"}, DefaultStatus: http.StatusNoContent, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name        string `json:"name"`
+			Description string `json:"description,omitempty"`
+			GoalCents   int64  `json:"goal_cents,omitempty"`
+			Status      string `json:"status,omitempty" enum:"active,completed,cancelled,draft"`
+			StartDate   string `json:"start_date,omitempty"`
+			EndDate     string `json:"end_date,omitempty"`
+		}
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		var desc *string
+		if in.Body.Description != "" {
+			desc = &in.Body.Description
+		}
+		var start, end *time.Time
+		if t, err := time.Parse("2006-01-02", in.Body.StartDate); err == nil {
+			start = &t
+		}
+		if t, err := time.Parse("2006-01-02", in.Body.EndDate); err == nil {
+			end = &t
+		}
+		if err := d.Fundraising.UpdateCampaign(ctx, in.ID, in.Body.Name, desc, in.Body.GoalCents, in.Body.Status, start, end); err != nil {
+			return nil, fundErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "get-campaign", Method: http.MethodGet, Path: "/campaigns/{id}",
 		Summary: "Get a campaign with progress + top donors", Tags: []string{"fundraising"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {

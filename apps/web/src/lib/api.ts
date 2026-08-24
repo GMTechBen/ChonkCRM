@@ -59,14 +59,23 @@ export interface List { id: string; name: string; kind: string; count: number; f
 export interface Member { id: string; display_name: string }
 
 export interface Fund { id: string; name: string; code?: string; is_deductible: boolean }
-export interface Campaign { id: string; name: string; goal_cents: number; raised_cents: number; status: string }
+export interface Campaign { id: string; name: string; description?: string; goal_cents: number; raised_cents: number; status: string; start_date?: string; end_date?: string }
 export interface OrderItem { kind: string; amount_cents: number; fund_id?: string }
 export interface Payment { id: string; amount_cents: number; method: string; status: string; net_cents: number }
 export interface Order { id: string; contact_id?: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[] }
 export interface DonationInput { contact_id: string; amount_cents: number; fund_id?: string; campaign_id?: string; method?: string }
 export interface SummaryBucket { key: string; label: string; cents: number; count: number }
 export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
-export interface DonationPage { id: string; slug: string; title: string; allow_recurring: boolean; config: { preset_amounts?: number[] } }
+export interface DonationPage {
+  id: string; slug: string; title: string; intro?: string; is_active: boolean;
+  campaign_id?: string; default_fund_id?: string;
+  allow_recurring: boolean; allow_chapter_designation: boolean;
+  config: Record<string, unknown>;
+}
+export interface MembershipForm {
+  id: string; slug: string; title: string; intro: string; is_active: boolean;
+  type_ids: string[]; config: Record<string, unknown>;
+}
 export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
 export interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
 export interface Membership { id: string; contact_id: string; type_name: string; tier?: string; status: string; join_date?: string; start_date?: string; end_date?: string; auto_renew: boolean }
@@ -133,8 +142,15 @@ export const api = {
     getOrder: (id: string) => get<Order>(`/orders/${id}`),
     recentOrders: (limit = 100) => get<OrderRow[]>(`/orders?limit=${limit}`),
     getCampaign: (id: string) => get<CampaignDetail>(`/campaigns/${id}`),
+    createCampaign: (body: { name: string; goal_cents?: number; chapter_id?: string }) =>
+      post<Campaign>("/campaigns", body),
+    updateCampaign: (id: string, body: { name: string; description?: string; goal_cents?: number; status?: string; start_date?: string; end_date?: string }) =>
+      patch<void>(`/campaigns/${id}`, body),
     refundPayment: (paymentId: string, amount_cents: number, reason: string) =>
       post<void>(`/payments/${paymentId}/refund`, { amount_cents, reason }),
+    getDonationPage: (id: string) => get<DonationPage>(`/donation-pages/${id}`),
+    updateDonationPage: (id: string, body: Partial<DonationPage>) =>
+      patch<DonationPage>(`/donation-pages/${id}`, body),
     summary: () => get<Summary>("/reports/giving-summary"),
     donationPages: () => get<DonationPage[]>("/donation-pages"),
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
@@ -206,6 +222,12 @@ export const api = {
       get<SearchHit[]>(`/ai/search?q=${encodeURIComponent(q)}&limit=${limit}`),
     ask: (question: string) => post<AskResult>("/ai/ask", { question }),
     reindexContacts: () => post<{ indexed: number }>("/ai/reindex-contacts", {}),
+  },
+  membershipForms: {
+    list: () => get<MembershipForm[]>("/membership-forms"),
+    create: (body: { slug: string; title: string }) => post<MembershipForm>("/membership-forms", body),
+    get: (id: string) => get<MembershipForm>(`/membership-forms/${id}`),
+    update: (id: string, body: Partial<MembershipForm>) => patch<MembershipForm>(`/membership-forms/${id}`, body),
   },
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),

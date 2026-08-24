@@ -18,13 +18,16 @@ type Fund struct {
 
 // Campaign is an appeal with a goal; RaisedCents is computed.
 type Campaign struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	GoalCents  int64   `json:"goal_cents"`
-	Currency   string  `json:"currency"`
-	Status     string  `json:"status"`
-	ChapterID  *string `json:"chapter_id,omitempty"`
-	RaisedCents int64  `json:"raised_cents"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Description *string    `json:"description,omitempty"`
+	GoalCents   int64      `json:"goal_cents"`
+	Currency    string     `json:"currency"`
+	Status      string     `json:"status"`
+	ChapterID   *string    `json:"chapter_id,omitempty"`
+	StartDate   *time.Time `json:"start_date,omitempty"`
+	EndDate     *time.Time `json:"end_date,omitempty"`
+	RaisedCents int64      `json:"raised_cents"`
 }
 
 // OrderItem is one line of an order.

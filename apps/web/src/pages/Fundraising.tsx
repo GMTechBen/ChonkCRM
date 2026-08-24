@@ -10,7 +10,10 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Plus } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
@@ -31,7 +34,16 @@ export function Fundraising() {
   const [title, setTitle] = useState("");
   const createPage = useMutation({
     mutationFn: () => api.fundraising.createDonationPage({ slug, title }),
-    onSuccess: () => { setSlug(""); setTitle(""); qc.invalidateQueries({ queryKey: ["donation-pages"] }); toast.success("Donation page created"); },
+    onSuccess: (p) => { setSlug(""); setTitle(""); qc.invalidateQueries({ queryKey: ["donation-pages"] }); toast.success("Donation page created"); navigate(`/donation-pages/${p.id}`); },
+  });
+
+  const [cname, setCname] = useState("");
+  const [cgoal, setCgoal] = useState("");
+  const [copen, setCopen] = useState(false);
+  const createCampaign = useMutation({
+    mutationFn: () => api.fundraising.createCampaign({ name: cname, goal_cents: Math.round(parseFloat(cgoal || "0") * 100) }),
+    onSuccess: (c) => { setCname(""); setCgoal(""); setCopen(false); qc.invalidateQueries({ queryKey: ["campaigns"] }); navigate(`/campaigns/${c.id}`); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
 
   const giftCols = useMemo<ColumnDef<OrderRow, unknown>[]>(() => [
@@ -87,7 +99,20 @@ export function Fundraising() {
 
         <TabsContent value="campaigns">
           <DataTable columns={campaignCols} data={campaigns.data ?? []} loading={campaigns.isLoading}
-            onRowClick={(c) => navigate(`/campaigns/${c.id}`)} searchPlaceholder="Search campaigns…" emptyMessage="No campaigns yet." />
+            onRowClick={(c) => navigate(`/campaigns/${c.id}`)} searchPlaceholder="Search campaigns…" emptyMessage="No campaigns yet."
+            toolbar={
+              <Dialog open={copen} onOpenChange={setCopen}>
+                <DialogTrigger asChild><Button className="ml-auto"><Plus className="h-4 w-4" /> New campaign</Button></DialogTrigger>
+                <DialogContent>
+                  <DialogHeader><DialogTitle>New campaign</DialogTitle></DialogHeader>
+                  <div className="space-y-3">
+                    <div className="space-y-1.5"><Label>Name</Label><Input value={cname} onChange={(e) => setCname(e.target.value)} placeholder="2026 Trail Fund" /></div>
+                    <div className="space-y-1.5"><Label>Goal ($)</Label><Input type="number" value={cgoal} onChange={(e) => setCgoal(e.target.value)} placeholder="50000" /></div>
+                  </div>
+                  <DialogFooter><Button disabled={!cname || createCampaign.isPending} onClick={() => createCampaign.mutate()}>Create & edit</Button></DialogFooter>
+                </DialogContent>
+              </Dialog>
+            } />
         </TabsContent>
 
         <TabsContent value="funds">
@@ -110,7 +135,10 @@ export function Fundraising() {
                 <ul className="space-y-3">
                   {pages.data.map((p) => (
                     <li key={p.id} className="rounded-md border p-3">
-                      <div className="flex justify-between"><span className="font-medium">{p.title}</span><span className="text-xs text-muted-foreground">/{p.slug}</span></div>
+                      <div className="flex items-center justify-between">
+                        <button onClick={() => navigate(`/donation-pages/${p.id}`)} className="font-medium text-primary hover:underline">{p.title}</button>
+                        <span className="text-xs text-muted-foreground">/{p.slug}</span>
+                      </div>
                       <code className="mt-2 block overflow-x-auto rounded bg-foreground/90 p-2 text-xs text-background">
                         {`<div id="give"></div>\n<script src="${API_URL}/embed/opencrm-embed.js"></script>\n<script>OpenCRM.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
                       </code>

@@ -178,6 +178,53 @@ func registerDonationPages(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-donation-page", Method: http.MethodGet, Path: "/donation-pages/{id}",
+		Summary: "Get a donation page (staff)", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body publicgiving.DonationPage }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		p, err := d.Public.GetPage(ctx, in.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound("not found")
+		}
+		return &struct{ Body publicgiving.DonationPage }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-donation-page", Method: http.MethodPatch, Path: "/donation-pages/{id}",
+		Summary: "Update a donation page (builder save)", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Title                   string         `json:"title"`
+			Intro                   *string        `json:"intro,omitempty"`
+			IsActive                bool           `json:"is_active,omitempty"`
+			CampaignID              *string        `json:"campaign_id,omitempty"`
+			DefaultFundID           *string        `json:"default_fund_id,omitempty"`
+			AllowRecurring          bool           `json:"allow_recurring,omitempty"`
+			AllowChapterDesignation bool           `json:"allow_chapter_designation,omitempty"`
+			Config                  map[string]any `json:"config,omitempty"`
+		}
+	}) (*struct{ Body publicgiving.DonationPage }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Public.UpdatePage(ctx, publicgiving.DonationPage{
+			ID: in.ID, Title: in.Body.Title, Intro: in.Body.Intro, IsActive: in.Body.IsActive,
+			CampaignID: in.Body.CampaignID, DefaultFundID: in.Body.DefaultFundID,
+			AllowRecurring: in.Body.AllowRecurring, AllowChapterDesignation: in.Body.AllowChapterDesignation,
+			Config: in.Body.Config,
+		})
+		if err != nil {
+			return nil, huma.Error404NotFound("not found")
+		}
+		return &struct{ Body publicgiving.DonationPage }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "create-p2p", Method: http.MethodPost, Path: "/p2p",
 		Summary: "Create a peer-to-peer page", Tags: []string{"fundraising"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {

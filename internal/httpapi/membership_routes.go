@@ -109,6 +109,82 @@ func registerMemberships(api huma.API, d Deps) {
 		return &struct{ Body []membership.Membership }{Body: m}, nil
 	})
 
+	// ---- Membership signup forms (drag-drop builder) ----
+	huma.Register(api, huma.Operation{
+		OperationID: "list-membership-forms", Method: http.MethodGet, Path: "/membership-forms",
+		Summary: "List membership signup forms", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []membership.Form }, error) {
+		if _, err := requirePermission(ctx, "memberships.read"); err != nil {
+			return nil, err
+		}
+		f, err := d.Membership.ListForms(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []membership.Form }{Body: f}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "create-membership-form", Method: http.MethodPost, Path: "/membership-forms",
+		Summary: "Create a membership signup form", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Slug  string `json:"slug"`
+			Title string `json:"title"`
+		}
+	}) (*struct{ Body membership.Form }, error) {
+		if _, err := requirePermission(ctx, "memberships.write"); err != nil {
+			return nil, err
+		}
+		f, err := d.Membership.CreateForm(ctx, in.Body.Slug, in.Body.Title)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body membership.Form }{Body: *f}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-membership-form", Method: http.MethodGet, Path: "/membership-forms/{id}",
+		Summary: "Get a membership signup form", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body membership.Form }, error) {
+		if _, err := requirePermission(ctx, "memberships.read"); err != nil {
+			return nil, err
+		}
+		f, err := d.Membership.GetForm(ctx, in.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound("not found")
+		}
+		return &struct{ Body membership.Form }{Body: *f}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-membership-form", Method: http.MethodPatch, Path: "/membership-forms/{id}",
+		Summary: "Update a membership signup form (builder save)", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Title    string         `json:"title"`
+			Intro    string         `json:"intro,omitempty"`
+			IsActive bool           `json:"is_active,omitempty"`
+			TypeIDs  []string       `json:"type_ids,omitempty"`
+			Config   map[string]any `json:"config,omitempty"`
+		}
+	}) (*struct{ Body membership.Form }, error) {
+		if _, err := requirePermission(ctx, "memberships.write"); err != nil {
+			return nil, err
+		}
+		f, err := d.Membership.UpdateForm(ctx, membership.Form{
+			ID: in.ID, Title: in.Body.Title, Intro: in.Body.Intro, IsActive: in.Body.IsActive,
+			TypeIDs: in.Body.TypeIDs, Config: in.Body.Config,
+		})
+		if err != nil {
+			return nil, huma.Error404NotFound("not found")
+		}
+		return &struct{ Body membership.Form }{Body: *f}, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "get-membership", Method: http.MethodGet, Path: "/memberships/{id}",
 		Summary: "Get a membership", Tags: []string{"memberships"}, Security: sec(),

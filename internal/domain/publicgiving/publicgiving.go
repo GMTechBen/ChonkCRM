@@ -134,6 +134,40 @@ func (s *Service) ListPages(ctx context.Context) ([]DonationPage, error) {
 	return out, rows.Err()
 }
 
+// GetPage fetches a donation page by id (staff view, any status).
+func (s *Service) GetPage(ctx context.Context, id string) (*DonationPage, error) {
+	var p DonationPage
+	err := s.db.QueryRow(ctx, `SELECT id::text, slug, title, intro, is_active, campaign_id::text,
+		default_fund_id::text, allow_recurring, allow_chapter_designation, config
+		FROM donation_pages WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Title, &p.Intro, &p.IsActive, &p.CampaignID,
+			&p.DefaultFundID, &p.AllowRecurring, &p.AllowChapterDesignation, &p.Config)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &p, err
+}
+
+// UpdatePage saves the builder's changes to a donation page.
+func (s *Service) UpdatePage(ctx context.Context, p DonationPage) (*DonationPage, error) {
+	if p.Config == nil {
+		p.Config = map[string]any{}
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE donation_pages SET
+		title=$2, intro=$3, is_active=$4, allow_recurring=$5, allow_chapter_designation=$6,
+		campaign_id=NULLIF($7,'')::uuid, default_fund_id=NULLIF($8,'')::uuid, config=$9, updated_at=now()
+		WHERE id=$1`,
+		p.ID, p.Title, p.Intro, p.IsActive, p.AllowRecurring, p.AllowChapterDesignation,
+		ptrToStr(p.CampaignID), ptrToStr(p.DefaultFundID), p.Config)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetPage(ctx, p.ID)
+}
+
 // PageBySlug fetches a single active page (public view).
 func (s *Service) PageBySlug(ctx context.Context, slug string) (*DonationPage, error) {
 	var p DonationPage

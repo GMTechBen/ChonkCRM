@@ -76,6 +76,23 @@ func (s *Service) CreateCampaign(ctx context.Context, name string, goalCents int
 	return c, err
 }
 
+// UpdateCampaign edits a campaign's editable fields (the campaign creator/editor).
+func (s *Service) UpdateCampaign(ctx context.Context, id, name string, description *string, goalCents int64, status string, start, end *time.Time) error {
+	if status == "" {
+		status = "active"
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE campaigns SET
+		name=$2, description=$3, goal_cents=$4, status=$5, start_date=$6, end_date=$7 WHERE id=$1`,
+		id, name, description, goalCents, status, start, end)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListCampaigns returns campaigns with money raised (completed orders).
 func (s *Service) ListCampaigns(ctx context.Context) ([]Campaign, error) {
 	rows, err := s.db.Query(ctx, `
@@ -153,11 +170,13 @@ type CampaignDetail struct {
 func (s *Service) GetCampaign(ctx context.Context, id string) (*CampaignDetail, error) {
 	var c Campaign
 	err := s.db.QueryRow(ctx, `
-		SELECT c.id::text, c.name, c.goal_cents, c.currency, c.status, c.chapter_id::text,
+		SELECT c.id::text, c.name, c.description, c.goal_cents, c.currency, c.status, c.chapter_id::text,
+		       c.start_date, c.end_date,
 		       COALESCE((SELECT sum(o.total_cents) FROM orders o
 		                 WHERE o.campaign_id=c.id AND o.status='completed'),0)
 		FROM campaigns c WHERE c.id=$1`, id).
-		Scan(&c.ID, &c.Name, &c.GoalCents, &c.Currency, &c.Status, &c.ChapterID, &c.RaisedCents)
+		Scan(&c.ID, &c.Name, &c.Description, &c.GoalCents, &c.Currency, &c.Status, &c.ChapterID,
+			&c.StartDate, &c.EndDate, &c.RaisedCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

@@ -1,16 +1,40 @@
+import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { toast } from "@/components/ui/sonner";
 
 export function CampaignDetail() {
   const { id = "" } = useParams();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["campaign", id], queryFn: () => api.fundraising.getCampaign(id) });
   const d = q.data;
   const c = d?.campaign;
   const pct = c && c.goal_cents > 0 ? Math.min(100, Math.round((c.raised_cents / c.goal_cents) * 100)) : 0;
+
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [goal, setGoal] = useState("");
+  useEffect(() => {
+    if (c) { setName(c.name); setDesc(c.description ?? ""); setGoal(String(c.goal_cents / 100)); }
+  }, [c]);
+  const saveEdit = useMutation({
+    mutationFn: () => api.fundraising.updateCampaign(id, {
+      name, description: desc, goal_cents: Math.round(parseFloat(goal || "0") * 100),
+    }),
+    onSuccess: () => { toast.success("Campaign saved"); setOpen(false); qc.invalidateQueries({ queryKey: ["campaign", id] }); qc.invalidateQueries({ queryKey: ["campaigns"] }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Save failed"),
+  });
 
   return (
     <DetailShell
@@ -20,6 +44,20 @@ export function CampaignDetail() {
       title={c?.name ?? "Campaign"}
       badge={c ? { label: c.status, variant: c.status === "active" ? "success" : "muted" } : undefined}
       subtitle={d && <span>{d.donor_count} donors · {d.gift_count} gifts</span>}
+      actions={
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild><Button variant="outline"><Pencil className="h-4 w-4" /> Edit</Button></DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Edit campaign</DialogTitle></DialogHeader>
+            <div className="space-y-3">
+              <div className="space-y-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label>Goal ($)</Label><Input type="number" value={goal} onChange={(e) => setGoal(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label>Description</Label><Textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
+            </div>
+            <DialogFooter><Button onClick={() => saveEdit.mutate()} disabled={saveEdit.isPending}>Save</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+      }
     >
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-1">

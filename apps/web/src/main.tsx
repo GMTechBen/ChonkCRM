@@ -18,6 +18,9 @@ import { GiftDetail } from "./pages/GiftDetail";
 import { CampaignDetail } from "./pages/CampaignDetail";
 import { TemplateDetail } from "./pages/TemplateDetail";
 import { JourneyBuilder } from "./pages/JourneyBuilder";
+import { DonationFormBuilder } from "./pages/DonationFormBuilder";
+import { MembershipFormBuilder } from "./pages/MembershipFormBuilder";
+import { Memberships } from "./pages/Memberships";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
@@ -45,6 +48,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
           <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
           <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />
+          <Route path="/donation-pages/:id" element={<RequireAuth><DonationFormBuilder /></RequireAuth>} />
+          <Route path="/memberships" element={<RequireAuth><Memberships /></RequireAuth>} />
+          <Route path="/membership-forms/:id" element={<RequireAuth><MembershipFormBuilder /></RequireAuth>} />
           <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />
           <Route path="/journeys/:id" element={<RequireAuth><JourneyBuilder /></RequireAuth>} />
           <Route path="/memberships/:id" element={<RequireAuth><MembershipDetail /></RequireAuth>} />
