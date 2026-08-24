@@ -25,7 +25,7 @@ const KIND_META: Record<string, { label: string; icon: React.ComponentType<{ cla
   sms: { label: "Send SMS", icon: MessageSquare, color: "text-emerald-600" },
   slack: { label: "Post to Slack", icon: Hash, color: "text-violet-600" },
   wait: { label: "Wait", icon: Clock, color: "text-amber-600" },
-  tag: { label: "Add tag", icon: Tag, color: "text-slate-600" },
+  tag: { label: "Add tag", icon: Tag, color: "text-muted-foreground" },
 };
 
 function stepSummary(s: JourneyStep, templates: { id: string; name: string }[], tags: { id: string; label: string }[]) {
