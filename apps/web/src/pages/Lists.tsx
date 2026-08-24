@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { Layout } from "../components/Layout";
+import { PageHeader } from "@/components/PageHeader";
 
 export function Lists() {
   const lists = useQuery({ queryKey: ["lists"], queryFn: api.lists.all });
@@ -15,7 +16,8 @@ export function Lists() {
 
   return (
     <Layout>
-      <h2 className="mb-4 text-xl font-semibold text-slate-900">Lists & Segments</h2>
+      <PageHeader title="Lists & Segments" description="Static lists and smart segments"
+        actions={<Link to="/segments" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">New segment</Link>} />
       <div className="grid gap-6 md:grid-cols-2">
         <div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
           <table className="w-full text-sm">

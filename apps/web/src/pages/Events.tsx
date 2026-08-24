@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { Layout } from "../components/Layout";
+import { PageHeader } from "@/components/PageHeader";
 
 export function Events() {
   const qc = useQueryClient();
@@ -17,9 +18,7 @@ export function Events() {
 
   return (
     <Layout>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-slate-900">Events</h2>
-      </div>
+      <PageHeader title="Events" description="Trail days, camps, classes & registrations" />
 
       <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <div><label className="block text-xs text-slate-500">Slug</label>

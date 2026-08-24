@@ -137,6 +137,7 @@ export const api = {
     activities: (id: string) => get<Activity[]>(`/contacts/${id}/activities`),
     logActivity: (id: string, type: string, subject: string) => post<Activity>(`/contacts/${id}/activities`, { type, subject }),
     relationships: (id: string) => get<RelationshipView[]>(`/contacts/${id}/relationships`),
+    addTag: (id: string, tag_id: string) => post<void>(`/contacts/${id}/tags`, { tag_id }),
   },
   tags: { list: () => get<Tag[]>("/tags") },
   lists: {

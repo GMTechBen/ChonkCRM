@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money } from "../lib/api";
 import { Layout } from "../components/Layout";
+import { PageHeader } from "@/components/PageHeader";
 
 export function Store() {
   const qc = useQueryClient();
@@ -15,7 +16,7 @@ export function Store() {
 
   return (
     <Layout>
-      <h2 className="mb-4 text-xl font-semibold text-slate-900">Store</h2>
+      <PageHeader title="Store" description="Products & merchandise" />
 
       <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <div><label className="block text-xs text-slate-500">Slug</label>

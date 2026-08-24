@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { Layout } from "../components/Layout";
+import { PageHeader } from "@/components/PageHeader";
 
 export function Volunteers() {
   const qc = useQueryClient();
@@ -23,7 +24,7 @@ export function Volunteers() {
 
   return (
     <Layout>
-      <h2 className="mb-4 text-xl font-semibold text-slate-900">Volunteers</h2>
+      <PageHeader title="Volunteers" description="Skills, certifications & logged hours" />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Panel title="Opportunities">
