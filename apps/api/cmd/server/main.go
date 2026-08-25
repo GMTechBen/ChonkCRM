@@ -63,6 +63,7 @@ func run() error {
 		Tasks:       providers.Tasks,
 		Pledges:     providers.Pledges,
 		Cases:       providers.Cases,
+		Pipeline:    providers.Pipeline,
 		AI:          providers.AI,
 		Bus:         providers.Bus,
 		Connectors:  providers.Connectors,

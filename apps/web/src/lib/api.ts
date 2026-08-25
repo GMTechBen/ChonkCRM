@@ -144,6 +144,30 @@ export interface Retention {
   this_year_donors: number; last_year_donors: number; retained_count: number; retention_rate: number;
   lybunt_count: number; sybunt_count: number; lybunt: LapsedDonor[]; sybunt: LapsedDonor[];
 }
+export interface PipelineMove { from_stage?: string; to_stage?: string; note: string; actor?: string; at: string }
+export interface PipelineOpportunity {
+  id: string; contact_id: string; contact_name: string; owner_id?: string; owner_name?: string;
+  title: string; stage: string; status: string; amount_cents: number; probability: number;
+  expected_close?: string; fund_id?: string; campaign_id?: string;
+  next_action: string; next_action_date?: string; notes: string; closed_at?: string;
+  created_at: string; updated_at: string; moves?: PipelineMove[];
+}
+export interface StageColumn { stage: string; label: string; count: number; total_cents: number; weighted_cents: number; opportunities: PipelineOpportunity[] }
+export interface PipelineBoard { columns: StageColumn[] }
+export interface StageCount { stage: string; label: string; count: number; total_cents: number; weighted_cents: number }
+export interface PipelineSummary {
+  open_count: number; open_cents: number; weighted_cents: number;
+  won_count: number; won_ytd_cents: number; lost_count: number; by_stage: StageCount[];
+}
+export type OpportunityInput = Partial<{ contact_id: string; owner_id: string; title: string; stage: string; amount_cents: number; probability: number; expected_close: string; fund_id: string; campaign_id: string; next_action: string; next_action_date: string; notes: string }>;
+export interface EmailTemplateStat { template_id: string; name: string; sent: number; opened: number; clicked: number; open_rate: number; click_rate: number }
+export interface EmailDayPoint { day: string; sent: number; opened: number; clicked: number }
+export interface EmailLinkStat { url: string; clicks: number }
+export interface EmailAnalytics {
+  total_sent: number; opened: number; clicked: number; suppressed: number; failed: number;
+  open_rate: number; click_rate: number;
+  by_template: EmailTemplateStat[]; timeline: EmailDayPoint[]; top_links: EmailLinkStat[];
+}
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -213,6 +237,16 @@ export const api = {
     forContact: (cid: string) => get<CaseRecord[]>(`/contacts/${cid}/cases`),
     create: (body: { contact_id: string; subject: string; case_type_id?: string; priority?: string; details?: string }) => post<CaseRecord>("/cases", body),
     update: (id: string, body: Partial<{ subject: string; status: string; priority: string; case_type_id: string; assignee_id: string; details: string }>) => patch<CaseRecord>(`/cases/${id}`, body),
+  },
+  pipeline: {
+    board: () => get<PipelineBoard>("/pipeline/board"),
+    summary: () => get<PipelineSummary>("/reports/pipeline-summary"),
+    list: (q = "") => get<PipelineOpportunity[]>(`/pipeline/opportunities${q ? `?${q}` : ""}`),
+    get: (id: string) => get<PipelineOpportunity>(`/pipeline/opportunities/${id}`),
+    create: (body: OpportunityInput) => post<PipelineOpportunity>("/pipeline/opportunities", body),
+    update: (id: string, body: OpportunityInput) => patch<PipelineOpportunity>(`/pipeline/opportunities/${id}`, body),
+    move: (id: string, stage: string, note = "") => post<PipelineOpportunity>(`/pipeline/opportunities/${id}/move`, { stage, note }),
+    forContact: (cid: string) => get<PipelineOpportunity[]>(`/contacts/${cid}/opportunities`),
   },
   grants: {
     list: () => get<Grant[]>("/grants"),
@@ -299,6 +333,7 @@ export const api = {
       patch<void>(`/journeys/${jid}/steps/${sid}`, { kind, config }),
     deleteStep: (jid: string, sid: string) => del<void>(`/journeys/${jid}/steps/${sid}`),
     reorderSteps: (jid: string, step_ids: string[]) => post<void>(`/journeys/${jid}/reorder-steps`, { step_ids }),
+    analytics: () => get<EmailAnalytics>("/reports/email-analytics"),
   },
   volunteer: {
     summary: (cid: string) => get<VolSummary>(`/contacts/${cid}/volunteer`),

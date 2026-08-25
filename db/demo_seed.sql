@@ -23,7 +23,8 @@ DECLARE
 BEGIN
   SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
   -- ---- clean prior demo data ----
-  DELETE FROM contacts WHERE source='demo';                 -- cascades orders/payments/memberships/etc.
+  DELETE FROM email_sends WHERE to_email LIKE '%@example.org';  -- cascades email_events
+  DELETE FROM contacts WHERE source='demo';                 -- cascades orders/payments/memberships/opportunities/etc.
   DELETE FROM funds WHERE legacy_table='demo';
   DELETE FROM campaigns WHERE legacy_table='demo';
   DELETE FROM membership_types WHERE legacy_table='demo';
@@ -182,5 +183,45 @@ BEGIN
     (array['low','normal','high'])[1+(rn::int % 3)], admin_uid, 'Follow up as needed.', 'demo'
   FROM (SELECT id, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 8) c;
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases.';
+  -- ---- moves-management pipeline (opportunities) ----
+  INSERT INTO opportunities (contact_id, owner_id, title, stage, status, amount_cents, probability,
+                             expected_close, fund_id, next_action, next_action_date, closed_at, notes)
+  SELECT c.id, admin_uid,
+    (array['Major gift ask','Capital campaign lead','Planned gift conversation','Board matching gift','Corporate sponsorship'])[1+(rn::int % 5)],
+    (array['identification','qualification','cultivation','solicitation','stewardship'])[1+(rn::int % 5)],
+    CASE WHEN rn::int % 11 = 0 THEN 'won' ELSE 'open' END,
+    (array[500000,1000000,2500000,250000,5000000])[1+(rn::int % 5)],
+    (array[10,25,50,75,90])[1+(rn::int % 5)],
+    current_date + (rn::int % 90), fund_trails,
+    'Schedule follow-up call', current_date + (rn::int % 14),
+    CASE WHEN rn::int % 11 = 0 THEN now() - (rn::int % 60 || ' days')::interval END,
+    'Cultivating toward a year-end ask.'
+  FROM (SELECT id, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 14) c;
+
+  -- ---- demo email campaign sends + open/click events (for comms analytics) ----
+  INSERT INTO message_templates (name, channel, subject, body) VALUES
+    ('Demo: Spring Newsletter','email','Spring trails are calling 🚵',
+     '<html><body><h1>Hi {{first_name}}</h1><p>Big season ahead. <a href="https://chonkcrm.com/events">See upcoming events</a>.</p></body></html>'),
+    ('Demo: Year-End Appeal','email','Help us build more trails',
+     '<html><body><p>Dear {{first_name}}, please <a href="https://chonkcrm.com/donate">donate today</a> or <a href="https://chonkcrm.com/volunteer">volunteer with us</a>.</p></body></html>');
+
+  INSERT INTO email_sends (contact_id, template_id, to_email, subject, status, opened_at, clicked_at, created_at)
+  SELECT c.id, t.id, e.address, t.subject, 'sent',
+    CASE WHEN c.rn % 3 <> 0 THEN now() - ((c.rn % 48)::text||' hours')::interval END,
+    CASE WHEN c.rn % 4 = 0 THEN now() - ((c.rn % 24)::text||' hours')::interval END,
+    now() - ((c.rn % 20)::text||' days')::interval
+  FROM (SELECT id, row_number() OVER () rn FROM contacts WHERE source='demo') c
+  JOIN LATERAL (SELECT address FROM emails WHERE contact_id=c.id ORDER BY is_primary DESC LIMIT 1) e ON true
+  CROSS JOIN (SELECT id, subject FROM message_templates WHERE name LIKE 'Demo:%') t;
+
+  INSERT INTO email_events (email_send_id, type, url, at)
+  SELECT id, 'open', NULL, opened_at FROM email_sends WHERE opened_at IS NOT NULL AND to_email LIKE '%@example.org';
+
+  INSERT INTO email_events (email_send_id, type, url, at)
+  SELECT es.id, 'click',
+    (array['https://chonkcrm.com/events','https://chonkcrm.com/donate','https://chonkcrm.com/volunteer'])[1+((row_number() OVER ())::int % 3)],
+    es.clicked_at
+  FROM email_sends es WHERE es.clicked_at IS NOT NULL AND es.to_email LIKE '%@example.org';
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics.';
 END $$;

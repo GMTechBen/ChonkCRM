@@ -26,6 +26,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
 	"gitlab.com/gmtech1/opencrm/internal/domain/grants"
+	"gitlab.com/gmtech1/opencrm/internal/domain/pipeline"
 	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
 	"gitlab.com/gmtech1/opencrm/internal/domain/tasks"
 	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
@@ -56,6 +57,7 @@ type Deps struct {
 	Tasks       *tasks.Service
 	Pledges     *pledges.Service
 	Cases       *cases.Service
+	Pipeline    *pipeline.Service
 	AI          *ai.Service
 	Bus         *eventbus.Bus
 	Connectors  *connectors.Service
@@ -99,6 +101,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerTasks(api, d)
 	registerPledges(api, d)
 	registerCases(api, d)
+	registerPipeline(api, d)
 	registerAI(api, d)
 	registerAdmin(api, d)
 	registerPortal(api, d)

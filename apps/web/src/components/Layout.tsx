@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { getTheme, toggleTheme } from "@/lib/theme";
@@ -51,6 +51,7 @@ const groups: NavGroup[] = [
           { to: "/fundraising?tab=pages", label: "Donation Forms" },
         ],
       },
+      { to: "/pipeline", label: "Pipeline", icon: Target },
       { to: "/grants", label: "Grants", icon: Award },
       { to: "/pledges", label: "Pledges", icon: HandCoins },
     ],
@@ -79,6 +80,7 @@ const groups: NavGroup[] = [
         children: [
           { to: "/comms?tab=templates", label: "Email Templates" },
           { to: "/comms?tab=journeys", label: "Journeys" },
+          { to: "/comms/analytics", label: "Email Analytics" },
         ],
       },
       { to: "/ask-ai", label: "Ask AI", icon: Sparkles },

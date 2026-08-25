@@ -32,16 +32,18 @@ func (e *ValidationError) Error() string { return e.Msg }
 
 // Service coordinates communications.
 type Service struct {
-	db     *pgxpool.Pool
-	mail   ports.Mailer
-	sms    ports.SmsSender
-	core   *crmcore.Service
-	issuer *auth.TokenIssuer
+	db        *pgxpool.Pool
+	mail      ports.Mailer
+	sms       ports.SmsSender
+	core      *crmcore.Service
+	issuer    *auth.TokenIssuer
+	trackBase string
 }
 
-// New builds the service.
-func New(db *pgxpool.Pool, mail ports.Mailer, sms ports.SmsSender, core *crmcore.Service, issuer *auth.TokenIssuer) *Service {
-	return &Service{db: db, mail: mail, sms: sms, core: core, issuer: issuer}
+// New builds the service. trackBase is the public base URL used to build
+// open-pixel and click-through tracking links (e.g. the API's public origin).
+func New(db *pgxpool.Pool, mail ports.Mailer, sms ports.SmsSender, core *crmcore.Service, issuer *auth.TokenIssuer, trackBase string) *Service {
+	return &Service{db: db, mail: mail, sms: sms, core: core, issuer: issuer, trackBase: trackBase}
 }
 
 // Template is a message template. Design holds the visual builder's block tree
@@ -188,13 +190,20 @@ func (s *Service) SendEmailToContact(ctx context.Context, contactID, templateID 
 	}
 	subject := render(deref(t.Subject), ci)
 	body := render(t.Body, ci)
-	if err := s.mail.Send(ctx, ports.Email{To: []string{ci.email}, Subject: subject, HTML: body}); err != nil {
-		_, _ = s.db.Exec(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
-			VALUES ($1,$2,$3,$4,'failed')`, contactID, templateID, ci.email, subject)
+	// Create the send row first so we have a token to attribute opens/clicks,
+	// then rewrite the body to embed the tracking pixel + click-through links.
+	var sendID, token string
+	if err := s.db.QueryRow(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
+		VALUES ($1,$2,$3,$4,'sending') RETURNING id::text, track_token::text`,
+		contactID, templateID, ci.email, subject).Scan(&sendID, &token); err != nil {
 		return err
 	}
-	_, _ = s.db.Exec(ctx, `INSERT INTO email_sends (contact_id, template_id, to_email, subject, status)
-		VALUES ($1,$2,$3,$4,'sent')`, contactID, templateID, ci.email, subject)
+	tracked := s.injectTracking(body, token)
+	if err := s.mail.Send(ctx, ports.Email{To: []string{ci.email}, Subject: subject, HTML: tracked}); err != nil {
+		_, _ = s.db.Exec(ctx, `UPDATE email_sends SET status='failed' WHERE id=$1`, sendID)
+		return err
+	}
+	_, _ = s.db.Exec(ctx, `UPDATE email_sends SET status='sent' WHERE id=$1`, sendID)
 	return nil
 }
 

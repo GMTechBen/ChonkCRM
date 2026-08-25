@@ -339,6 +339,50 @@ func registerComms(api huma.API, d Deps) {
 			return out, nil
 		})
 
+	// ---- Analytics ----
+	huma.Register(api, huma.Operation{OperationID: "email-analytics", Method: http.MethodGet, Path: "/reports/email-analytics",
+		Summary: "Email open/click performance rollup", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body comms.EmailAnalytics }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			a, err := d.Comms.Analytics(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body comms.EmailAnalytics }{Body: *a}, nil
+		})
+
+	// ---- Public open/click tracking (no auth) ----
+	huma.Register(api, huma.Operation{OperationID: "track-open", Method: http.MethodGet, Path: "/t/o/{token}",
+		Summary: "Email open-tracking pixel", Tags: []string{"public"}},
+		func(ctx context.Context, in *struct {
+			Token string `path:"token"`
+		}) (*struct {
+			ContentType string `header:"Content-Type"`
+			Body        []byte
+		}, error) {
+			d.Comms.RecordOpen(ctx, in.Token)
+			return &struct {
+				ContentType string `header:"Content-Type"`
+				Body        []byte
+			}{ContentType: "image/gif", Body: comms.PixelGIF()}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "track-click", Method: http.MethodGet, Path: "/t/c/{token}",
+		Summary: "Email click-through redirect", Tags: []string{"public"}, DefaultStatus: http.StatusFound},
+		func(ctx context.Context, in *struct {
+			Token string `path:"token"`
+			U     string `query:"u"`
+		}) (*struct {
+			Location string `header:"Location"`
+		}, error) {
+			dest := d.Comms.RecordClick(ctx, in.Token, in.U)
+			return &struct {
+				Location string `header:"Location"`
+			}{Location: dest}, nil
+		})
+
 	// Public one-click unsubscribe.
 	huma.Register(api, huma.Operation{OperationID: "public-unsubscribe", Method: http.MethodPost, Path: "/public/unsubscribe",
 		Summary: "Unsubscribe via signed token", Tags: []string{"public"}},
