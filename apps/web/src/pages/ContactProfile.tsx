@@ -6,6 +6,7 @@ import { api, money } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { AIPanel } from "@/components/AIPanel";
 import { ContactTasks } from "@/components/ContactTasks";
+import { ContactCases } from "@/components/ContactCases";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -211,6 +212,8 @@ export function ContactProfile() {
               <AIPanel contactId={id} />
 
               <ContactTasks contactId={id} />
+
+              <ContactCases contactId={id} />
 
               <Panel title="Relationships">
                 {rels.data?.length ? (

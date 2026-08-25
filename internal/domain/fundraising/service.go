@@ -750,6 +750,87 @@ func (s *Service) Summary(ctx context.Context, from, to time.Time) (*Summary, er
 	return sum, crows.Err()
 }
 
+// LapsedDonor is a donor who has stopped giving (LYBUNT/SYBUNT lists).
+type LapsedDonor struct {
+	ContactID     string     `json:"contact_id"`
+	DisplayName   string     `json:"display_name"`
+	LastGift      *time.Time `json:"last_gift,omitempty"`
+	LifetimeCents int64      `json:"lifetime_cents"`
+}
+
+// Retention is the donor-retention + LYBUNT/SYBUNT analytics bundle.
+type Retention struct {
+	ThisYearDonors int64         `json:"this_year_donors"`
+	LastYearDonors int64         `json:"last_year_donors"`
+	RetainedCount  int64         `json:"retained_count"`
+	RetentionRate  float64       `json:"retention_rate"` // 0-100
+	LybuntCount    int64         `json:"lybunt_count"`
+	SybuntCount    int64         `json:"sybunt_count"`
+	Lybunt         []LapsedDonor `json:"lybunt"`
+	Sybunt         []LapsedDonor `json:"sybunt"`
+}
+
+// Retention computes retention rate + LYBUNT (gave last year, not this) and
+// SYBUNT (gave some prior year, not this) donor lists.
+func (s *Service) Retention(ctx context.Context) (*Retention, error) {
+	r := &Retention{Lybunt: []LapsedDonor{}, Sybunt: []LapsedDonor{}}
+	_ = s.db.QueryRow(ctx, `
+		WITH gy AS (
+			SELECT contact_id, extract(year FROM received_at)::int AS yr
+			FROM payments WHERE status='completed'
+		),
+		this AS (SELECT DISTINCT contact_id FROM gy WHERE yr = extract(year FROM now())::int),
+		last AS (SELECT DISTINCT contact_id FROM gy WHERE yr = extract(year FROM now())::int - 1)
+		SELECT (SELECT count(*) FROM this), (SELECT count(*) FROM last),
+		       (SELECT count(*) FROM last l WHERE EXISTS (SELECT 1 FROM this t WHERE t.contact_id=l.contact_id))`).
+		Scan(&r.ThisYearDonors, &r.LastYearDonors, &r.RetainedCount)
+	if r.LastYearDonors > 0 {
+		r.RetentionRate = float64(r.RetainedCount) / float64(r.LastYearDonors) * 100
+	}
+
+	load := func(lastYearOnly bool) ([]LapsedDonor, int64, error) {
+		yearCond := "extract(year FROM p.received_at)::int = extract(year FROM now())::int - 1"
+		if !lastYearOnly {
+			yearCond = "extract(year FROM p.received_at)::int < extract(year FROM now())::int"
+		}
+		rows, err := s.db.Query(ctx, `
+			SELECT c.id::text, c.display_name, max(p.received_at), sum(p.amount_cents)
+			FROM payments p JOIN contacts c ON c.id=p.contact_id
+			WHERE p.status='completed' AND `+yearCond+`
+			  AND c.deleted_at IS NULL
+			  AND NOT EXISTS (SELECT 1 FROM payments p2 WHERE p2.contact_id=p.contact_id
+			      AND p2.status='completed' AND extract(year FROM p2.received_at)::int = extract(year FROM now())::int)
+			GROUP BY c.id, c.display_name ORDER BY sum(p.amount_cents) DESC`)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer rows.Close()
+		out := []LapsedDonor{}
+		for rows.Next() {
+			var d LapsedDonor
+			if err := rows.Scan(&d.ContactID, &d.DisplayName, &d.LastGift, &d.LifetimeCents); err != nil {
+				return nil, 0, err
+			}
+			out = append(out, d)
+		}
+		return out, int64(len(out)), rows.Err()
+	}
+	var err error
+	if r.Lybunt, r.LybuntCount, err = load(true); err != nil {
+		return nil, err
+	}
+	if r.Sybunt, r.SybuntCount, err = load(false); err != nil {
+		return nil, err
+	}
+	if len(r.Lybunt) > 50 {
+		r.Lybunt = r.Lybunt[:50]
+	}
+	if len(r.Sybunt) > 50 {
+		r.Sybunt = r.Sybunt[:50]
+	}
+	return r, nil
+}
+
 // DashboardStats is the KPI rollup for the command-center dashboard.
 type DashboardStats struct {
 	RaisedYTDCents       int64 `json:"raised_ytd_cents"`

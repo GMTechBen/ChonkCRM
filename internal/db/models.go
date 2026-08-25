@@ -122,6 +122,30 @@ type CartItem struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type Case struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	CaseTypeID   pgtype.UUID        `json:"case_type_id"`
+	Subject      string             `json:"subject"`
+	Status       string             `json:"status"`
+	Priority     string             `json:"priority"`
+	AssigneeID   pgtype.UUID        `json:"assignee_id"`
+	OpenedDate   pgtype.Date        `json:"opened_date"`
+	ClosedDate   pgtype.Date        `json:"closed_date"`
+	Details      string             `json:"details"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CaseType struct {
+	ID        pgtype.UUID        `json:"id"`
+	Name      string             `json:"name"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Certification struct {
 	ID          pgtype.UUID        `json:"id"`
 	Name        string             `json:"name"`
@@ -662,6 +686,35 @@ type Phone struct {
 	IsPrimary  bool               `json:"is_primary"`
 	SmsOk      bool               `json:"sms_ok"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Pledge struct {
+	ID           pgtype.UUID        `json:"id"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	AmountCents  int64              `json:"amount_cents"`
+	Currency     string             `json:"currency"`
+	Installments int32              `json:"installments"`
+	Frequency    string             `json:"frequency"`
+	StartDate    pgtype.Date        `json:"start_date"`
+	Status       string             `json:"status"`
+	FundID       pgtype.UUID        `json:"fund_id"`
+	CampaignID   pgtype.UUID        `json:"campaign_id"`
+	Notes        string             `json:"notes"`
+	LegacyCiviID *int64             `json:"legacy_civi_id"`
+	LegacyTable  *string            `json:"legacy_table"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PledgeInstallment struct {
+	ID          pgtype.UUID `json:"id"`
+	PledgeID    pgtype.UUID `json:"pledge_id"`
+	Seq         int32       `json:"seq"`
+	DueDate     pgtype.Date `json:"due_date"`
+	AmountCents int64       `json:"amount_cents"`
+	Status      string      `json:"status"`
+	PaidDate    pgtype.Date `json:"paid_date"`
+	OrderID     pgtype.UUID `json:"order_id"`
 }
 
 type Product struct {

@@ -27,6 +27,10 @@ import { Grants } from "./pages/Grants";
 import { GrantDetail } from "./pages/GrantDetail";
 import { Tasks } from "./pages/Tasks";
 import { DataHealth } from "./pages/DataHealth";
+import { Pledges } from "./pages/Pledges";
+import { PledgeDetail } from "./pages/PledgeDetail";
+import { Cases } from "./pages/Cases";
+import { CaseDetail } from "./pages/CaseDetail";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
@@ -63,6 +67,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/donation-pages/:id" element={<RequireAuth><DonationFormBuilder /></RequireAuth>} />
           <Route path="/grants" element={<RequireAuth><Grants /></RequireAuth>} />
           <Route path="/grants/:id" element={<RequireAuth><GrantDetail /></RequireAuth>} />
+          <Route path="/pledges" element={<RequireAuth><Pledges /></RequireAuth>} />
+          <Route path="/pledges/:id" element={<RequireAuth><PledgeDetail /></RequireAuth>} />
+          <Route path="/cases" element={<RequireAuth><Cases /></RequireAuth>} />
+          <Route path="/cases/:id" element={<RequireAuth><CaseDetail /></RequireAuth>} />
           <Route path="/memberships" element={<RequireAuth><Memberships /></RequireAuth>} />
           <Route path="/membership-forms/:id" element={<RequireAuth><MembershipFormBuilder /></RequireAuth>} />
           <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />

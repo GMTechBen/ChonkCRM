@@ -31,6 +31,8 @@ BEGIN
   DELETE FROM message_templates WHERE name LIKE 'Demo:%';
   DELETE FROM grants WHERE legacy_table='demo';
   DELETE FROM tasks WHERE notes='demo';
+  DELETE FROM pledges WHERE legacy_table='demo';
+  DELETE FROM cases WHERE legacy_table='demo';
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -162,5 +164,23 @@ BEGIN
     ('Trail Signage Initiative', 'Local REI Store Grant', 'Trail Maintenance', 'declined', 1500000, 0, fund_trails, current_date-90, current_date-30, NULL, 'demo'),
     ('2025 Camp Scholarships', 'Bezos Family Foundation', 'Youth Camps', 'closed', 2000000, 2000000, fund_camp, current_date-400, current_date-350, current_date-30, 'demo');
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants.';
+  -- ---- pledges (with schedules) ----
+  INSERT INTO pledges (contact_id, amount_cents, installments, frequency, start_date, fund_id, notes, status, legacy_table)
+  SELECT id, 120000, 12, 'month', current_date - interval '2 months', fund_trails, 'Annual trail pledge', 'active', 'demo'
+  FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 3;
+  INSERT INTO pledge_installments (pledge_id, seq, due_date, amount_cents, status, paid_date)
+  SELECT p.id, gs, (p.start_date + (gs-1) * interval '1 month')::date, p.amount_cents/12,
+         CASE WHEN gs<=2 THEN 'paid' ELSE 'pending' END,
+         CASE WHEN gs<=2 THEN (p.start_date + (gs-1) * interval '1 month')::date ELSE NULL END
+  FROM pledges p CROSS JOIN generate_series(1,12) gs WHERE p.legacy_table='demo';
+
+  -- ---- cases ----
+  INSERT INTO cases (contact_id, case_type_id, subject, status, priority, assignee_id, details, legacy_table)
+  SELECT c.id, (SELECT id FROM case_types ORDER BY random() LIMIT 1),
+    (array['Membership renewal question','Trail access concern','Scholarship application','Volunteer waiver follow-up','Refund request'])[1+(rn::int % 5)],
+    (array['open','open','open','resolved','closed'])[1+(rn::int % 5)],
+    (array['low','normal','high'])[1+(rn::int % 3)], admin_uid, 'Follow up as needed.', 'demo'
+  FROM (SELECT id, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 8) c;
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases.';
 END $$;

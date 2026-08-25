@@ -300,6 +300,20 @@ func registerFundraising(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "reports-retention", Method: http.MethodGet, Path: "/reports/retention",
+		Summary: "Donor retention + LYBUNT/SYBUNT", Tags: []string{"reports"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body fundraising.Retention }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		r, err := d.Fundraising.Retention(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body fundraising.Retention }{Body: *r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "reports-dashboard", Method: http.MethodGet, Path: "/reports/dashboard",
 		Summary: "Command-center KPI rollup", Tags: []string{"reports"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body fundraising.DashboardStats }, error) {

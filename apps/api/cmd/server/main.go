@@ -61,6 +61,8 @@ func run() error {
 		Comms:       providers.Comms,
 		Grants:      providers.Grants,
 		Tasks:       providers.Tasks,
+		Pledges:     providers.Pledges,
+		Cases:       providers.Cases,
 		AI:          providers.AI,
 		Bus:         providers.Bus,
 		Connectors:  providers.Connectors,

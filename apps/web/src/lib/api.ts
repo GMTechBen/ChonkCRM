@@ -126,6 +126,24 @@ export interface Task {
 }
 export interface TaskCounts { open: number; overdue: number; due_today: number }
 export type TaskInput = { title?: string; notes?: string; priority?: string; due_date?: string; assignee_id?: string; contact_id?: string; status?: string };
+export interface PledgeInstallment { id: string; seq: number; due_date: string; amount_cents: number; status: string; paid_date?: string; order_id?: string }
+export interface Pledge {
+  id: string; contact_id: string; contact_name: string; amount_cents: number; currency: string;
+  installments: number; frequency: string; start_date: string; status: string;
+  fund_id?: string; campaign_id?: string; notes: string; paid_cents: number; schedule?: PledgeInstallment[];
+}
+export interface PledgeStats { total_pledged_cents: number; paid_cents: number; outstanding_cents: number; due_this_month_cents: number; active_count: number }
+export interface CaseRecord {
+  id: string; contact_id: string; contact_name: string; case_type_id?: string; case_type?: string;
+  subject: string; status: string; priority: string; assignee_id?: string; assignee?: string;
+  opened_date: string; closed_date?: string; details: string;
+}
+export interface CaseStats { open: number; resolved: number; by_status: { status: string; count: number }[] }
+export interface LapsedDonor { contact_id: string; display_name: string; last_gift?: string; lifetime_cents: number }
+export interface Retention {
+  this_year_donors: number; last_year_donors: number; retained_count: number; retention_rate: number;
+  lybunt_count: number; sybunt_count: number; lybunt: LapsedDonor[]; sybunt: LapsedDonor[];
+}
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -179,6 +197,22 @@ export const api = {
     create: (body: TaskInput) => post<Task>("/tasks", body),
     update: (id: string, body: TaskInput) => patch<Task>(`/tasks/${id}`, body),
     complete: (id: string) => patch<Task>(`/tasks/${id}`, { status: "done" }),
+  },
+  pledges: {
+    list: () => get<Pledge[]>("/pledges"),
+    get: (id: string) => get<Pledge>(`/pledges/${id}`),
+    stats: () => get<PledgeStats>("/reports/pledge-stats"),
+    create: (body: { contact_id: string; amount_cents: number; installments: number; frequency?: string; start_date?: string; fund_id?: string; notes?: string }) => post<Pledge>("/pledges", body),
+    pay: (id: string, installmentId: string, method = "check") => post<void>(`/pledges/${id}/installments/${installmentId}/pay`, { method }),
+  },
+  cases: {
+    list: (status = "") => get<CaseRecord[]>(`/cases${status ? `?status=${status}` : ""}`),
+    get: (id: string) => get<CaseRecord>(`/cases/${id}`),
+    stats: () => get<CaseStats>("/reports/case-stats"),
+    types: () => get<{ id: string; name: string }[]>("/case-types"),
+    forContact: (cid: string) => get<CaseRecord[]>(`/contacts/${cid}/cases`),
+    create: (body: { contact_id: string; subject: string; case_type_id?: string; priority?: string; details?: string }) => post<CaseRecord>("/cases", body),
+    update: (id: string, body: Partial<{ subject: string; status: string; priority: string; case_type_id: string; assignee_id: string; details: string }>) => patch<CaseRecord>(`/cases/${id}`, body),
   },
   grants: {
     list: () => get<Grant[]>("/grants"),
@@ -284,6 +318,7 @@ export const api = {
     activities: (limit = 20) => get<RecentActivity[]>(`/activities?limit=${limit}`),
     givingSummary: () => get<Summary>("/reports/giving-summary"),
     volunteerStats: () => get<VolunteerStats>("/reports/volunteer-stats"),
+    retention: () => get<Retention>("/reports/retention"),
   },
   ai: {
     donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),
