@@ -107,6 +107,7 @@ export function Contacts() {
 
       <DataTable
         columns={columns}
+        tableKey="contacts"
         data={data?.contacts ?? []}
         loading={isLoading}
         onRowClick={(c) => navigate(`/contacts/${c.id}`)}

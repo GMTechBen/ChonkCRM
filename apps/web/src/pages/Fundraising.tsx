@@ -122,12 +122,12 @@ export function Fundraising() {
         </TabsList>
 
         <TabsContent value="gifts">
-          <DataTable columns={giftCols} data={orders.data ?? []} loading={orders.isLoading}
+          <DataTable columns={giftCols} tableKey="fund-gifts" data={orders.data ?? []} loading={orders.isLoading}
             onRowClick={(o) => navigate(`/orders/${o.id}`)} searchPlaceholder="Search gifts…" emptyMessage="No gifts yet." />
         </TabsContent>
 
         <TabsContent value="campaigns">
-          <DataTable columns={campaignCols} data={campaigns.data ?? []} loading={campaigns.isLoading}
+          <DataTable columns={campaignCols} tableKey="fund-campaigns" data={campaigns.data ?? []} loading={campaigns.isLoading}
             onRowClick={(c) => navigate(`/campaigns/${c.id}`)} searchPlaceholder="Search campaigns…" emptyMessage="No campaigns yet."
             toolbar={
               <Dialog open={copen} onOpenChange={setCopen}>
@@ -145,7 +145,7 @@ export function Fundraising() {
         </TabsContent>
 
         <TabsContent value="funds">
-          <DataTable columns={fundCols} data={funds.data ?? []} loading={funds.isLoading}
+          <DataTable columns={fundCols} tableKey="fund-funds" data={funds.data ?? []} loading={funds.isLoading}
             searchPlaceholder="Search funds…" emptyMessage="No funds yet." />
         </TabsContent>
 

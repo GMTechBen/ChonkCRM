@@ -74,11 +74,11 @@ export function Memberships() {
           <TabsTrigger value="forms">Signup Forms</TabsTrigger>
         </TabsList>
         <TabsContent value="types">
-          <DataTable columns={typeCols} data={types.data ?? []} loading={types.isLoading}
+          <DataTable columns={typeCols} tableKey="membership-types" data={types.data ?? []} loading={types.isLoading}
             searchPlaceholder="Search types…" emptyMessage="No membership types yet." />
         </TabsContent>
         <TabsContent value="forms">
-          <DataTable columns={formCols} data={forms.data ?? []} loading={forms.isLoading}
+          <DataTable columns={formCols} tableKey="membership-forms" data={forms.data ?? []} loading={forms.isLoading}
             onRowClick={(f) => navigate(`/membership-forms/${f.id}`)}
             searchPlaceholder="Search forms…" emptyMessage="No signup forms yet — create one to start building."
             toolbar={

@@ -179,6 +179,7 @@ export interface SurveyOptionCount { value: string; count: number }
 export interface SurveyQuestionStat { key: string; label: string; type: string; answers: number; options: SurveyOptionCount[] }
 export interface SurveyDayCount { day: string; count: number }
 export interface SurveyStats { response_count: number; by_day: SurveyDayCount[]; questions: SurveyQuestionStat[] }
+export interface ChapterStat { chapter_id: string; name: string; region: string; contacts: number; members: number; donors: number; revenue_cents: number; volunteer_hours: number }
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -380,6 +381,7 @@ export const api = {
     givingSummary: () => get<Summary>("/reports/giving-summary"),
     volunteerStats: () => get<VolunteerStats>("/reports/volunteer-stats"),
     retention: () => get<Retention>("/reports/retention"),
+    chapters: () => get<ChapterStat[]>("/reports/chapters"),
   },
   ai: {
     donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),

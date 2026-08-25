@@ -84,7 +84,7 @@ export function Pledges() {
         <KpiTile label="Due this month" value={stats.data ? money(stats.data.due_this_month_cents) : "…"} icon={CalendarClock} accent="text-blue-600" />
       </div>
 
-      <DataTable columns={cols} data={pledges.data ?? []} loading={pledges.isLoading}
+      <DataTable columns={cols} tableKey="pledges" data={pledges.data ?? []} loading={pledges.isLoading}
         onRowClick={(p) => navigate(`/pledges/${p.id}`)} searchPlaceholder="Search pledges…" emptyMessage="No pledges yet." />
     </Layout>
   );

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { getTheme, toggleTheme } from "@/lib/theme";
@@ -36,6 +36,7 @@ const groups: NavGroup[] = [
       { to: "/contacts", label: "Contacts", icon: Users },
       { to: "/lists", label: "Lists", icon: ListFilter },
       { to: "/segments", label: "Segment builder", icon: Filter },
+      { to: "/chapters", label: "Chapters", icon: MapPin },
       { to: "/data-health", label: "Data Health", icon: ShieldCheck },
     ],
   },

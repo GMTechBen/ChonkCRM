@@ -84,7 +84,7 @@ export function Surveys() {
         <KpiTile label="Published" value={String(published)} icon={FileSignature} accent="text-emerald-600" />
         <KpiTile label="Total responses" value={String(totalResponses)} icon={MessageSquare} accent="text-blue-600" />
       </div>
-      <DataTable columns={cols} data={list} onRowClick={(r) => navigate(`/surveys/${r.id}`)} loading={surveys.isLoading} />
+      <DataTable columns={cols} tableKey="surveys" data={list} onRowClick={(r) => navigate(`/surveys/${r.id}`)} loading={surveys.isLoading} />
     </Layout>
   );
 }

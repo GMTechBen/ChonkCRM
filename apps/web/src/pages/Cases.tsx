@@ -77,7 +77,7 @@ export function Cases() {
         <KpiTile label="Resolved / closed" value={stats.data ? String(stats.data.resolved) : "…"} icon={CheckCircle2} accent="text-emerald-600" />
       </div>
 
-      <DataTable columns={cols} data={casesQ.data ?? []} loading={casesQ.isLoading}
+      <DataTable columns={cols} tableKey="cases" data={casesQ.data ?? []} loading={casesQ.isLoading}
         onRowClick={(k) => navigate(`/cases/${k.id}`)} searchPlaceholder="Search cases…" emptyMessage="No cases yet." />
     </Layout>
   );

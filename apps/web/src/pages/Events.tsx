@@ -78,7 +78,7 @@ export function Events() {
         </Card>
       </div>
 
-      <DataTable columns={cols} data={events.data ?? []} loading={events.isLoading}
+      <DataTable columns={cols} tableKey="events" data={events.data ?? []} loading={events.isLoading}
         onRowClick={(e) => navigate(`/events/${e.id}`)} searchPlaceholder="Search events…" emptyMessage="No events yet."
         toolbar={
           <Dialog open={open} onOpenChange={setOpen}>

@@ -99,7 +99,7 @@ export function Grants() {
         </Card>
       </div>
 
-      <DataTable columns={cols} data={grants.data ?? []} loading={grants.isLoading}
+      <DataTable columns={cols} tableKey="grants" data={grants.data ?? []} loading={grants.isLoading}
         onRowClick={(g) => navigate(`/grants/${g.id}`)} searchPlaceholder="Search grants…" emptyMessage="No grants yet." />
     </Layout>
   );
