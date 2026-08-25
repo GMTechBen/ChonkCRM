@@ -154,6 +154,11 @@ func registerCommerce(api huma.API, d Deps) {
 			return nil, commerceErr(err)
 		}
 		_ = Audit(ctx, d.DB, "create", "orders", o.ID, map[string]string{"source": "store"})
+		if d.Bus != nil && o.Status == "completed" {
+			d.Bus.Publish(ctx, "order.completed", map[string]any{
+				"contact_id": o.ContactID, "order_id": o.ID, "amount_cents": o.TotalCents,
+			})
+		}
 		return &struct{ Body fundraising.Order }{Body: *o}, nil
 	})
 

@@ -79,13 +79,23 @@ type AuditLog struct {
 }
 
 type AutomationRule struct {
-	ID         pgtype.UUID        `json:"id"`
-	Name       string             `json:"name"`
-	Trigger    string             `json:"trigger"`
-	Conditions []byte             `json:"conditions"`
-	Actions    []byte             `json:"actions"`
-	IsActive   bool               `json:"is_active"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Trigger     string             `json:"trigger"`
+	Conditions  []byte             `json:"conditions"`
+	Actions     []byte             `json:"actions"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	SegmentID   pgtype.UUID        `json:"segment_id"`
+	Description string             `json:"description"`
+	Backfill    bool               `json:"backfill"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AutomationSegmentState struct {
+	RuleID    pgtype.UUID        `json:"rule_id"`
+	ContactID pgtype.UUID        `json:"contact_id"`
+	EnteredAt pgtype.Timestamptz `json:"entered_at"`
 }
 
 type Campaign struct {
@@ -315,6 +325,7 @@ type EmailEvent struct {
 	EmailSendID pgtype.UUID        `json:"email_send_id"`
 	Type        string             `json:"type"`
 	At          pgtype.Timestamptz `json:"at"`
+	Url         *string            `json:"url"`
 }
 
 type EmailSend struct {
@@ -327,6 +338,7 @@ type EmailSend struct {
 	OpenedAt   pgtype.Timestamptz `json:"opened_at"`
 	ClickedAt  pgtype.Timestamptz `json:"clicked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	TrackToken pgtype.UUID        `json:"track_token"`
 }
 
 type Embedding struct {
@@ -594,6 +606,36 @@ type Note struct {
 	LegacyCiviID *int64             `json:"legacy_civi_id"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Opportunity struct {
+	ID             pgtype.UUID        `json:"id"`
+	ContactID      pgtype.UUID        `json:"contact_id"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	Title          string             `json:"title"`
+	Stage          string             `json:"stage"`
+	Status         string             `json:"status"`
+	AmountCents    int64              `json:"amount_cents"`
+	Probability    int32              `json:"probability"`
+	ExpectedClose  pgtype.Date        `json:"expected_close"`
+	FundID         pgtype.UUID        `json:"fund_id"`
+	CampaignID     pgtype.UUID        `json:"campaign_id"`
+	NextAction     string             `json:"next_action"`
+	NextActionDate pgtype.Date        `json:"next_action_date"`
+	Notes          string             `json:"notes"`
+	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OpportunityActivity struct {
+	ID            int64              `json:"id"`
+	OpportunityID pgtype.UUID        `json:"opportunity_id"`
+	FromStage     *string            `json:"from_stage"`
+	ToStage       *string            `json:"to_stage"`
+	Note          string             `json:"note"`
+	ActorID       pgtype.UUID        `json:"actor_id"`
+	At            pgtype.Timestamptz `json:"at"`
 }
 
 type Order struct {
@@ -902,6 +944,32 @@ type SoftCredit struct {
 	AmountCents int64              `json:"amount_cents"`
 	Type        string             `json:"type"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type Survey struct {
+	ID          pgtype.UUID        `json:"id"`
+	Slug        string             `json:"slug"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	Kind        string             `json:"kind"`
+	Status      string             `json:"status"`
+	Fields      []byte             `json:"fields"`
+	Settings    []byte             `json:"settings"`
+	CampaignID  pgtype.UUID        `json:"campaign_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+}
+
+type SurveyResponse struct {
+	ID          pgtype.UUID        `json:"id"`
+	SurveyID    pgtype.UUID        `json:"survey_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	Answers     []byte             `json:"answers"`
+	Comment     string             `json:"comment"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
 }
 
 type Tag struct {

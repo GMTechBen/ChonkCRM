@@ -117,12 +117,19 @@ func run() error {
 		return err
 	}
 
+	// Shared action runner for both event- and segment-triggered automations.
+	runner := &jobs.ActionRunner{
+		Core: providers.Core, Lists: providers.Lists,
+		Comms: providers.Comms, Membership: providers.Membership, Log: log,
+	}
+
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &HeartbeatWorker{log: log})
 	river.AddWorker(workers, &RecurringBillingWorker{fr: providers.Fundraising, log: log})
 	river.AddWorker(workers, &MembershipReminderWorker{ms: providers.Membership, log: log})
 	river.AddWorker(workers, &jobs.WebhookDeliverWorker{DB: pool, Log: log})
-	river.AddWorker(workers, &jobs.AutomationWorker{DB: pool, Core: providers.Core, Lists: providers.Lists, Log: log})
+	river.AddWorker(workers, &jobs.AutomationWorker{DB: pool, Runner: runner, Log: log})
+	river.AddWorker(workers, &jobs.SegmentAutomationWorker{DB: pool, Lists: providers.Lists, Runner: runner, Log: log})
 	river.AddWorker(workers, &jobs.JourneyEnrollWorker{Comms: providers.Comms})
 	river.AddWorker(workers, &jobs.JourneyTickWorker{Comms: providers.Comms, Log: log})
 
@@ -144,6 +151,11 @@ func run() error {
 				river.PeriodicInterval(1*time.Minute),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.JourneyTickArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(15*time.Minute),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.SegmentAutomationArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true},
 			),
 		},
 	})

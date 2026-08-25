@@ -93,6 +93,11 @@ func registerEvents(api huma.API, d Deps) {
 			return nil, eventsErr(err)
 		}
 		_ = Audit(ctx, d.DB, "create", "registrations", r.ID, nil)
+		if d.Bus != nil {
+			d.Bus.Publish(ctx, "event.registered", map[string]any{
+				"contact_id": r.ContactID, "event_id": r.EventID, "registration_id": r.ID,
+			})
+		}
 		return &struct{ Body events.Registration }{Body: *r}, nil
 	})
 

@@ -238,6 +238,47 @@ func (s *Service) Renew(ctx context.Context, membershipID, actorID string) (*Mem
 	return s.Get(ctx, membershipID)
 }
 
+// ChangeTier replaces a contact's active membership with a comped membership of a
+// new type (an automation-driven upgrade/downgrade): it ends any current active
+// membership and starts the new tier at no charge. No-op if the contact already
+// holds the target type active.
+func (s *Service) ChangeTier(ctx context.Context, contactID, newTypeID, actorID string) (*Membership, error) {
+	if contactID == "" || newTypeID == "" {
+		return nil, &ValidationError{Msg: "contact_id and type_id are required"}
+	}
+	t, err := s.getType(ctx, newTypeID)
+	if err != nil {
+		return nil, err
+	}
+	// Already on this tier + active → no-op.
+	var existingID string
+	err = s.db.QueryRow(ctx, `SELECT id::text FROM memberships
+		WHERE contact_id=$1 AND type_id=$2 AND (end_date IS NULL OR end_date >= current_date)
+		  AND COALESCE(status_override,'') NOT IN ('cancelled','superseded') LIMIT 1`, contactID, newTypeID).Scan(&existingID)
+	if err == nil && existingID != "" {
+		return s.Get(ctx, existingID)
+	}
+	// End current active memberships.
+	_, _ = s.db.Exec(ctx, `UPDATE memberships SET end_date=current_date-1, status_override='superseded', updated_at=now()
+		WHERE contact_id=$1 AND (end_date IS NULL OR end_date >= current_date)
+		  AND COALESCE(status_override,'') NOT IN ('cancelled','superseded')`, contactID)
+	// Start the new comped tier (no payment).
+	start := time.Now()
+	end := addDuration(start, t.DurationUnit, t.DurationInterval)
+	var id string
+	if err := s.db.QueryRow(ctx, `INSERT INTO memberships
+		(contact_id, type_id, join_date, start_date, end_date, auto_renew, source)
+		VALUES ($1,$2,$3,$4,$5,$6,'automation') RETURNING id::text`,
+		contactID, newTypeID, start, start, endOrNil(end, t.DurationUnit), t.AutoRenewDefault).Scan(&id); err != nil {
+		return nil, err
+	}
+	subj := fmt.Sprintf("Membership changed to: %s", t.Name)
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+		ContactID: contactID, Type: "membership", Subject: &subj, CreatedBy: nonEmpty(actorID),
+	})
+	return s.Get(ctx, id)
+}
+
 // Get returns a membership with type info + computed status.
 func (s *Service) Get(ctx context.Context, id string) (*Membership, error) {
 	m, err := s.scan(ctx, `WHERE m.id=$1`, id)

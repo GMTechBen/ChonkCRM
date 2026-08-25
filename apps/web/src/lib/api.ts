@@ -180,6 +180,20 @@ export interface SurveyQuestionStat { key: string; label: string; type: string; 
 export interface SurveyDayCount { day: string; count: number }
 export interface SurveyStats { response_count: number; by_day: SurveyDayCount[]; questions: SurveyQuestionStat[] }
 export interface ChapterStat { chapter_id: string; name: string; region: string; contacts: number; members: number; donors: number; revenue_cents: number; volunteer_hours: number }
+export interface Automation {
+  id: string; name: string; description: string; trigger: string; segment_id?: string;
+  conditions: Record<string, unknown>[]; actions: Record<string, unknown>[];
+  is_active: boolean; backfill: boolean; created_at: string;
+}
+export interface AutomationRun { event: string; matched: boolean; detail?: string; at: string }
+export interface CatalogField { key: string; label: string; type: string }
+export interface CatalogTrigger { event: string; label: string; fields: CatalogField[] }
+export interface CatalogAction { type: string; label: string; param?: string; source?: string }
+export interface AutomationCatalog { triggers: CatalogTrigger[]; actions: CatalogAction[] }
+export type AutomationInput = {
+  name: string; description?: string; trigger: string; segment_id?: string;
+  conditions?: Record<string, unknown>[]; actions: Record<string, unknown>[]; backfill?: boolean;
+};
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -274,6 +288,16 @@ export const api = {
     get: (slug: string) => get<Survey>(`/public/surveys/${slug}`),
     submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
+  },
+  automations: {
+    list: () => get<Automation[]>("/automations"),
+    get: (id: string) => get<Automation>(`/automations/${id}`),
+    catalog: () => get<AutomationCatalog>("/automation-catalog"),
+    create: (body: AutomationInput) => post<Automation>("/automations", body),
+    update: (id: string, body: Partial<AutomationInput> & { is_active?: boolean }) => patch<Automation>(`/automations/${id}`, body),
+    remove: (id: string) => del<void>(`/automations/${id}`),
+    runs: (id: string) => get<AutomationRun[]>(`/automations/${id}/runs`),
+    runNow: (id: string) => post<{ actioned: number }>(`/automations/${id}/run-now`, {}),
   },
   grants: {
     list: () => get<Grant[]>("/grants"),

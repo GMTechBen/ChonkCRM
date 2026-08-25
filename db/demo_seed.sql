@@ -18,7 +18,7 @@ DECLARE
   lasts text[]  := array['Rider','Okafor','Nguyen','Alvarez','Bergstrom','Cho','Delgado','Ellis','Frost','Gupta',
                          'Haas','Ibarra','Jensen','Kwon','Lund','Moreno','Novak','Ortega','Park','Quinn'];
   lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
-  tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid;
+  tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid; seg_major uuid;
   cid uuid; oid uuid; i int; j int; ndon int; amt int; created timestamptz; nm text;
 BEGIN
   SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
@@ -35,6 +35,8 @@ BEGIN
   DELETE FROM pledges WHERE legacy_table='demo';
   DELETE FROM cases WHERE legacy_table='demo';
   DELETE FROM surveys WHERE slug LIKE 'demo-%';         -- cascades survey_responses
+  DELETE FROM automation_rules WHERE name LIKE 'Demo:%'; -- cascades rule_runs + segment_state
+  DELETE FROM lists WHERE name LIKE 'Demo:%';
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -254,5 +256,24 @@ BEGIN
   FROM (SELECT id, display_name, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 30) c
   CROSS JOIN (SELECT id FROM surveys WHERE slug='demo-protect-trails') sv;
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics, surveys.';
+  -- ---- fundraising-level segment + Zapier-style automations ----
+  INSERT INTO lists (name, description, kind, filter)
+    VALUES ('Demo: $1,000+ Donors','Lifetime giving of $1,000 or more','smart','{"giving_total_gte":100000}'::jsonb)
+    RETURNING id INTO seg_major;
+
+  -- Event trigger: a $500+ gift tags the donor as a major donor.
+  INSERT INTO automation_rules (name, description, trigger, conditions, actions)
+    VALUES ('Demo: Large gift → tag major donor','Tag donors who give $500 or more','donation.completed',
+      '[{"field":"amount_cents","op":"gte","value":50000}]'::jsonb,
+      ('[{"type":"add_tag","tag_id":"'||tag_major||'"}]')::jsonb);
+
+  -- Segment/level trigger: entering the $1,000+ donors segment upgrades the
+  -- contact's membership to the top tier and tags them.
+  INSERT INTO automation_rules (name, description, trigger, segment_id, conditions, actions, backfill)
+    VALUES ('Demo: $1,000+ donors → Major Donor tier','Upgrade lifetime major donors and steward them','segment.entered',
+      seg_major, '[]'::jsonb,
+      ('[{"type":"change_membership","type_id":"'||mt_epic||'"},{"type":"add_tag","tag_id":"'||tag_major||'"}]')::jsonb,
+      false);
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics, surveys, automations.';
 END $$;

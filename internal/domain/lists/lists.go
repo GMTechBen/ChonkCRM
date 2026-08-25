@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -178,7 +179,10 @@ func (s *Service) count(ctx context.Context, l *List) (int64, error) {
 
 // buildFilter converts a smart-segment filter into SQL. Supported keys:
 // q (name/email search), chapter_id, tag_id, lifecycle_stage, do_not_email (bool),
-// custom (object of exact JSONB matches).
+// custom (object of exact JSONB matches), has_skill, has_cert, and giving/fundraising
+// keys: giving_total_gte, giving_total_lte, gift_count_gte, last_gift_within_days,
+// last_gift_before_days, never_gave (bool), gave_to_campaign, gave_to_fund,
+// has_recurring (bool), membership_tier.
 func buildFilter(f map[string]any) (string, []any) {
 	where := []string{"deleted_at IS NULL"}
 	var args []any
@@ -217,7 +221,105 @@ func buildFilter(f map[string]any) (string, []any) {
 			"AND cc.certification_id="+next(v)+"::uuid "+
 			"AND (cc.expires_at IS NULL OR cc.expires_at >= current_date))")
 	}
+
+	// ---- Giving / fundraising (fundraising "levels") ----
+	// All sums/counts consider only completed payments, matching the RFM query.
+	const givSum = "(SELECT COALESCE(sum(p.amount_cents),0) FROM orders o JOIN payments p ON p.order_id=o.id " +
+		"WHERE o.contact_id=contacts.id AND p.status='completed')"
+	const givCount = "(SELECT count(DISTINCT o.id) FROM orders o JOIN payments p ON p.order_id=o.id " +
+		"WHERE o.contact_id=contacts.id AND p.status='completed')"
+	const lastGift = "(SELECT max(o.created_at) FROM orders o JOIN payments p ON p.order_id=o.id " +
+		"WHERE o.contact_id=contacts.id AND p.status='completed')"
+	const gaveExists = "EXISTS (SELECT 1 FROM orders o JOIN payments p ON p.order_id=o.id " +
+		"WHERE o.contact_id=contacts.id AND p.status='completed')"
+
+	if n, ok := asNum(f["giving_total_gte"]); ok {
+		where = append(where, givSum+" >= "+next(int64(n)))
+	}
+	if n, ok := asNum(f["giving_total_lte"]); ok {
+		where = append(where, givSum+" <= "+next(int64(n)))
+	}
+	if n, ok := asNum(f["gift_count_gte"]); ok {
+		where = append(where, givCount+" >= "+next(int64(n)))
+	}
+	if n, ok := asNum(f["last_gift_within_days"]); ok {
+		where = append(where, lastGift+" >= now() - "+next(fmt.Sprintf("%d days", int64(n)))+"::interval")
+	}
+	if n, ok := asNum(f["last_gift_before_days"]); ok {
+		where = append(where, lastGift+" < now() - "+next(fmt.Sprintf("%d days", int64(n)))+"::interval")
+	}
+	if b, ok := f["never_gave"].(bool); ok {
+		if b {
+			where = append(where, "NOT "+gaveExists)
+		} else {
+			where = append(where, gaveExists)
+		}
+	}
+	if v, ok := f["gave_to_campaign"].(string); ok && v != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM orders o WHERE o.contact_id=contacts.id "+
+			"AND o.status='completed' AND o.campaign_id="+next(v)+"::uuid)")
+	}
+	if v, ok := f["gave_to_fund"].(string); ok && v != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id=o.id "+
+			"WHERE o.contact_id=contacts.id AND o.status='completed' AND oi.fund_id="+next(v)+"::uuid)")
+	}
+	if b, ok := f["has_recurring"].(bool); ok && b {
+		where = append(where, "EXISTS (SELECT 1 FROM recurring_plans rp WHERE rp.contact_id=contacts.id AND rp.status='active')")
+	}
+	if v, ok := f["membership_tier"].(string); ok && v != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM memberships m JOIN membership_types mt ON mt.id=m.type_id "+
+			"WHERE m.contact_id=contacts.id AND mt.tier="+next(v)+
+			" AND (m.end_date IS NULL OR m.end_date >= current_date))")
+	}
 	return strings.Join(where, " AND "), args
+}
+
+// asNum coerces a JSON filter value (float64/int/string) to a float64.
+func asNum(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case string:
+		if strings.TrimSpace(n) == "" {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(n, 64)
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// MemberIDs returns the contact ids currently matching a smart-segment filter.
+func (s *Service) MemberIDs(ctx context.Context, filter map[string]any) ([]string, error) {
+	where, args := buildFilter(filter)
+	rows, err := s.db.Query(ctx, `SELECT id::text FROM contacts WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// MemberIDsBySegment loads a saved segment and returns its current member ids.
+func (s *Service) MemberIDsBySegment(ctx context.Context, segmentID string) ([]string, error) {
+	l, err := s.get(ctx, segmentID)
+	if err != nil {
+		return nil, err
+	}
+	return s.MemberIDs(ctx, l.Filter)
 }
 
 func itoa(n int) string  { return fmt.Sprintf("%d", n) }

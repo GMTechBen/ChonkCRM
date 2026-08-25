@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 )
 
 // ---------- Webhook delivery ----------
@@ -106,10 +107,9 @@ func (AutomationArgs) Kind() string { return "automation.run" }
 // AutomationWorker matches rules to the event and runs their actions.
 type AutomationWorker struct {
 	river.WorkerDefaults[AutomationArgs]
-	DB    *pgxpool.Pool
-	Core  *crmcore.Service
-	Lists *lists.Service
-	Log   *slog.Logger
+	DB     *pgxpool.Pool
+	Runner *ActionRunner
+	Log    *slog.Logger
 }
 
 type ruleRow struct {
@@ -126,8 +126,76 @@ type action struct {
 	Type         string `json:"type"`
 	TagID        string `json:"tag_id,omitempty"`
 	ListID       string `json:"list_id,omitempty"`
+	JourneyID    string `json:"journey_id,omitempty"`
+	TemplateID   string `json:"template_id,omitempty"`
+	TypeID       string `json:"type_id,omitempty"` // membership type for change_membership
+	Topic        string `json:"topic,omitempty"`
+	Channel      string `json:"channel,omitempty"`
+	Subscribed   bool   `json:"subscribed,omitempty"`
 	Subject      string `json:"subject,omitempty"`
 	ActivityType string `json:"activity_type,omitempty"`
+}
+
+// ActionRunner executes automation actions for a contact. It is shared by the
+// event-triggered path (AutomationWorker) and the segment-entry path
+// (SegmentAutomationWorker) so action semantics live in one place.
+type ActionRunner struct {
+	Core       *crmcore.Service
+	Lists      *lists.Service
+	Comms      *comms.Service
+	Membership *membership.Service
+	Log        *slog.Logger
+}
+
+// Run executes each action against the payload's contact.
+func (r *ActionRunner) Run(ctx context.Context, actions []action, payload map[string]any) {
+	contactID, _ := payload["contact_id"].(string)
+	if contactID == "" {
+		return
+	}
+	for _, a := range actions {
+		switch a.Type {
+		case "add_tag":
+			if a.TagID != "" {
+				_ = r.Core.AttachTag(ctx, a.TagID, "contact", contactID)
+			}
+		case "remove_tag":
+			if a.TagID != "" {
+				_ = r.Core.DetachTag(ctx, a.TagID, "contact", contactID)
+			}
+		case "add_to_list":
+			if a.ListID != "" {
+				_ = r.Lists.AddMember(ctx, a.ListID, contactID)
+			}
+		case "enroll_journey":
+			if a.JourneyID != "" && r.Comms != nil {
+				_ = r.Comms.Enroll(ctx, a.JourneyID, contactID)
+			}
+		case "send_email":
+			if a.TemplateID != "" && r.Comms != nil {
+				_ = r.Comms.SendEmailToContact(ctx, contactID, a.TemplateID)
+			}
+		case "change_membership":
+			if a.TypeID != "" && r.Membership != nil {
+				_, _ = r.Membership.ChangeTier(ctx, contactID, a.TypeID, "")
+			}
+		case "set_preference":
+			if r.Comms != nil {
+				_ = r.Comms.SetPreference(ctx, contactID, a.Topic, a.Channel, a.Subscribed)
+			}
+		case "log_activity":
+			subj := a.Subject
+			at := a.ActivityType
+			if at == "" {
+				at = "automation"
+			}
+			_, _ = r.Core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: at, Subject: &subj})
+		default:
+			if r.Log != nil {
+				r.Log.Warn("unknown automation action", "type", a.Type)
+			}
+		}
+	}
 }
 
 func (w *AutomationWorker) Work(ctx context.Context, job *river.Job[AutomationArgs]) error {
@@ -154,7 +222,7 @@ func (w *AutomationWorker) Work(ctx context.Context, job *river.Job[AutomationAr
 	for _, r := range rules {
 		matched := evalConditions(r.conditions, job.Args.Payload)
 		if matched {
-			w.runActions(ctx, r.actions, job.Args.Payload)
+			w.Runner.Run(ctx, r.actions, job.Args.Payload)
 		}
 		_, _ = w.DB.Exec(ctx, `INSERT INTO rule_runs (rule_id, event, matched) VALUES ($1,$2,$3)`,
 			r.id, job.Args.Event, matched)
@@ -193,33 +261,6 @@ func evalOne(c condition, actual any) bool {
 		}
 	default:
 		return false
-	}
-}
-
-func (w *AutomationWorker) runActions(ctx context.Context, actions []action, payload map[string]any) {
-	contactID, _ := payload["contact_id"].(string)
-	for _, a := range actions {
-		switch a.Type {
-		case "add_tag":
-			if contactID != "" && a.TagID != "" {
-				_ = w.Core.AttachTag(ctx, a.TagID, "contact", contactID)
-			}
-		case "add_to_list":
-			if contactID != "" && a.ListID != "" {
-				_ = w.Lists.AddMember(ctx, a.ListID, contactID)
-			}
-		case "log_activity":
-			if contactID != "" {
-				subj := a.Subject
-				at := a.ActivityType
-				if at == "" {
-					at = "automation"
-				}
-				_, _ = w.Core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: at, Subject: &subj})
-			}
-		default:
-			w.Log.Warn("unknown automation action", "type", a.Type)
-		}
 	}
 }
 

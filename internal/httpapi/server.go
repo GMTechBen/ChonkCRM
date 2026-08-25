@@ -108,6 +108,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerPipeline(api, d)
 	registerSurveys(api, d)
 	registerGeo(api, d)
+	registerAutomations(api, d)
 	registerAI(api, d)
 	registerAdmin(api, d)
 	registerPortal(api, d)
