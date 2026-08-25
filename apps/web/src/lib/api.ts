@@ -168,6 +168,17 @@ export interface EmailAnalytics {
   open_rate: number; click_rate: number;
   by_template: EmailTemplateStat[]; timeline: EmailDayPoint[]; top_links: EmailLinkStat[];
 }
+export interface SurveyField { id: string; type: string; props: Record<string, unknown> }
+export interface Survey {
+  id: string; slug: string; title: string; description: string; kind: string; status: string;
+  fields: SurveyField[]; settings: Record<string, unknown>; campaign_id?: string;
+  response_count: number; created_at: string; updated_at: string; published_at?: string;
+}
+export interface SurveyResponse { id: string; survey_id: string; contact_id?: string; display_name: string; email: string; answers: Record<string, unknown>; comment: string; submitted_at: string }
+export interface SurveyOptionCount { value: string; count: number }
+export interface SurveyQuestionStat { key: string; label: string; type: string; answers: number; options: SurveyOptionCount[] }
+export interface SurveyDayCount { day: string; count: number }
+export interface SurveyStats { response_count: number; by_day: SurveyDayCount[]; questions: SurveyQuestionStat[] }
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -247,6 +258,21 @@ export const api = {
     update: (id: string, body: OpportunityInput) => patch<PipelineOpportunity>(`/pipeline/opportunities/${id}`, body),
     move: (id: string, stage: string, note = "") => post<PipelineOpportunity>(`/pipeline/opportunities/${id}/move`, { stage, note }),
     forContact: (cid: string) => get<PipelineOpportunity[]>(`/contacts/${cid}/opportunities`),
+  },
+  surveys: {
+    list: () => get<Survey[]>("/surveys"),
+    get: (id: string) => get<Survey>(`/surveys/${id}`),
+    create: (body: { title: string; slug?: string; kind?: string; description?: string; fields?: string; settings?: string }) => post<Survey>("/surveys", body),
+    update: (id: string, body: { title?: string; description?: string; fields?: string; settings?: string }) => patch<Survey>(`/surveys/${id}`, body),
+    setStatus: (id: string, status: string) => post<Survey>(`/surveys/${id}/status`, { status }),
+    remove: (id: string) => del<void>(`/surveys/${id}`),
+    responses: (id: string) => get<SurveyResponse[]>(`/surveys/${id}/responses`),
+    stats: (id: string) => get<SurveyStats>(`/surveys/${id}/stats`),
+  },
+  publicSurveys: {
+    get: (slug: string) => get<Survey>(`/public/surveys/${slug}`),
+    submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string }) =>
+      post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
   grants: {
     list: () => get<Grant[]>("/grants"),

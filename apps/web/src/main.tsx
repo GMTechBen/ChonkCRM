@@ -34,6 +34,9 @@ import { CaseDetail } from "./pages/CaseDetail";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { Pipeline } from "./pages/Pipeline";
 import { CommsAnalytics } from "./pages/CommsAnalytics";
+import { Surveys } from "./pages/Surveys";
+import { SurveyDetail } from "./pages/SurveyDetail";
+import { PublicSurvey } from "./pages/PublicSurvey";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
 import { Toaster } from "@/components/ui/sonner";
@@ -55,6 +58,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/s/:slug" element={<PublicSurvey />} />
           <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/contacts" element={<RequireAuth><Contacts /></RequireAuth>} />
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
@@ -75,6 +79,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/cases/:id" element={<RequireAuth><CaseDetail /></RequireAuth>} />
           <Route path="/pipeline" element={<RequireAuth><Pipeline /></RequireAuth>} />
           <Route path="/comms/analytics" element={<RequireAuth><CommsAnalytics /></RequireAuth>} />
+          <Route path="/surveys" element={<RequireAuth><Surveys /></RequireAuth>} />
+          <Route path="/surveys/:id" element={<RequireAuth><SurveyDetail /></RequireAuth>} />
           <Route path="/memberships" element={<RequireAuth><Memberships /></RequireAuth>} />
           <Route path="/membership-forms/:id" element={<RequireAuth><MembershipFormBuilder /></RequireAuth>} />
           <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />

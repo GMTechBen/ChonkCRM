@@ -34,6 +34,7 @@ BEGIN
   DELETE FROM tasks WHERE notes='demo';
   DELETE FROM pledges WHERE legacy_table='demo';
   DELETE FROM cases WHERE legacy_table='demo';
+  DELETE FROM surveys WHERE slug LIKE 'demo-%';         -- cascades survey_responses
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -223,5 +224,35 @@ BEGIN
     es.clicked_at
   FROM email_sends es WHERE es.clicked_at IS NOT NULL AND es.to_email LIKE '%@example.org';
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics.';
+  -- ---- surveys + petition (web-accessible, feeds responses back to contacts) ----
+  INSERT INTO surveys (slug, title, description, kind, status, fields, settings, published_at) VALUES
+  ('demo-rider-survey','2026 Rider Experience Survey','Tell us how we can improve your trail experience.','survey','published',
+   '[{"id":"q1","type":"radio","props":{"label":"How often do you ride our trails?","options":["Weekly","Monthly","A few times a year","Rarely"]}},
+     {"id":"q2","type":"checkbox","props":{"label":"Which programs interest you?","options":["Trail days","Youth camps","Skills clinics","Advocacy"]}},
+     {"id":"q3","type":"text","props":{"label":"What trail would you like to see built next?"}}]'::jsonb,
+   '{"thank_you":"Thanks for helping us build better trails!"}'::jsonb, now()-interval '10 days'),
+  ('demo-protect-trails','Protect Public Trail Access','Sign to tell county leaders that mountain bikers value trail access.','petition','published',
+   '[]'::jsonb, '{"goal":500,"thank_you":"Thank you for adding your name!"}'::jsonb, now()-interval '20 days');
+
+  INSERT INTO survey_responses (survey_id, contact_id, display_name, email, answers, comment, submitted_at)
+  SELECT sv.id, c.id, c.display_name,
+    COALESCE((SELECT address FROM emails WHERE contact_id=c.id ORDER BY is_primary DESC LIMIT 1),''),
+    jsonb_build_object(
+      'q1',(array['Weekly','Monthly','A few times a year','Rarely'])[1+(c.rn::int%4)],
+      'q2', to_jsonb(array[(array['Trail days','Youth camps','Skills clinics','Advocacy'])[1+(c.rn::int%4)]]),
+      'q3','More flow trails please'),
+    '', now()-((c.rn::int%15)::text||' days')::interval
+  FROM (SELECT id, display_name, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 22) c
+  CROSS JOIN (SELECT id FROM surveys WHERE slug='demo-rider-survey') sv;
+
+  INSERT INTO survey_responses (survey_id, contact_id, display_name, email, answers, comment, submitted_at)
+  SELECT sv.id, c.id, c.display_name,
+    COALESCE((SELECT address FROM emails WHERE contact_id=c.id ORDER BY is_primary DESC LIMIT 1),''),
+    '{}'::jsonb,
+    (array['Trails are vital to our community!','Keep public lands open','Love riding here','']) [1+(c.rn::int%4)],
+    now()-((c.rn::int%19)::text||' days')::interval
+  FROM (SELECT id, display_name, row_number() OVER () rn FROM contacts WHERE source='demo' ORDER BY display_name LIMIT 30) c
+  CROSS JOIN (SELECT id FROM surveys WHERE slug='demo-protect-trails') sv;
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics, surveys.';
 END $$;
