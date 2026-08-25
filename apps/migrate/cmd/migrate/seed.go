@@ -34,6 +34,7 @@ var permissions = []string{
 	"commerce.read", "commerce.write",
 	"comms.read", "comms.write",
 	"grants.read", "grants.write",
+	"tasks.read", "tasks.write",
 	"ai.read", "ai.write",
 	"admin",
 }

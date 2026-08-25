@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { AIPanel } from "@/components/AIPanel";
+import { ContactTasks } from "@/components/ContactTasks";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,6 +74,13 @@ export function ContactProfile() {
 
   const [note, setNote] = useState("");
   const addNote = useMutation({ mutationFn: () => api.contacts.addNote(id, "", note), onSuccess: () => { setNote(""); qc.invalidateQueries({ queryKey: ["notes", id] }); } });
+
+  const [logType, setLogType] = useState("call");
+  const [logSubject, setLogSubject] = useState("");
+  const logActivity = useMutation({
+    mutationFn: () => api.contacts.logActivity(id, logType, logSubject),
+    onSuccess: () => { setLogSubject(""); qc.invalidateQueries({ queryKey: ["acts", id] }); toast.success("Logged"); },
+  });
 
   const [amount, setAmount] = useState("");
   const [fundId, setFundId] = useState("");
@@ -202,6 +210,8 @@ export function ContactProfile() {
 
               <AIPanel contactId={id} />
 
+              <ContactTasks contactId={id} />
+
               <Panel title="Relationships">
                 {rels.data?.length ? (
                   <ul className="space-y-1 text-sm">
@@ -265,6 +275,15 @@ export function ContactProfile() {
               </Panel>
 
               <Panel title="Activity timeline">
+                <div className="mb-3 flex gap-1">
+                  <Select value={logType} onValueChange={setLogType}>
+                    <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
+                    <SelectContent>{["call", "meeting", "email", "note"].map((t) => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Input value={logSubject} onChange={(e) => setLogSubject(e.target.value)} placeholder="Log an interaction…"
+                    onKeyDown={(e) => e.key === "Enter" && logSubject && logActivity.mutate()} />
+                  <Button disabled={!logSubject || logActivity.isPending} onClick={() => logActivity.mutate()}>Log</Button>
+                </div>
                 {acts.data?.length ? (
                   <ol className="relative space-y-4 border-l pl-4">
                     {acts.data.map((a) => (

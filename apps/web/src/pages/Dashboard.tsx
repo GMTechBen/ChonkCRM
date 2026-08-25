@@ -28,6 +28,7 @@ export function Dashboard() {
   const summary = useQuery({ queryKey: ["giving-summary"], queryFn: api.reports.givingSummary });
   const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: api.fundraising.campaigns });
   const activity = useQuery({ queryKey: ["recent-activity"], queryFn: () => api.reports.activities(12) });
+  const myTasks = useQuery({ queryKey: ["tasks", "mine"], queryFn: () => api.tasks.list("mine=true") });
 
   const s = stats.data;
   const trendData = (trend.data ?? []).map((p) => ({ month: p.month.slice(5), dollars: p.cents / 100 }));
@@ -109,6 +110,37 @@ export function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* My tasks */}
+      <Card className="mt-6">
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle>My tasks</CardTitle>
+          <Link to="/tasks" className="text-sm text-primary hover:underline">View all →</Link>
+        </CardHeader>
+        <CardContent>
+          {myTasks.isLoading ? <Skeleton className="h-20 w-full" /> : (() => {
+            const open = (myTasks.data ?? []).filter((t) => t.status === "open").slice(0, 6);
+            if (open.length === 0) return <p className="text-sm text-muted-foreground">No open tasks 🎉</p>;
+            const todayStr = new Date().toISOString().slice(0, 10);
+            return (
+              <ul className="divide-y">
+                {open.map((t) => {
+                  const overdue = t.due_date && t.due_date.slice(0, 10) < todayStr;
+                  return (
+                    <li key={t.id} className="flex items-center justify-between py-2 text-sm">
+                      <div className="min-w-0">
+                        <span className="font-medium">{t.title}</span>
+                        {t.contact_id && <Link to={`/contacts/${t.contact_id}`} className="ml-2 text-xs text-primary hover:underline">{t.contact_name}</Link>}
+                      </div>
+                      {t.due_date && <Badge variant={overdue ? "destructive" : "muted"}>{new Date(t.due_date).toLocaleDateString()}</Badge>}
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
+        </CardContent>
+      </Card>
 
       {/* Campaigns + activity */}
       <div className="mt-6 grid gap-6 lg:grid-cols-3">

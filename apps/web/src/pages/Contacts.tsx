@@ -1,8 +1,8 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Download, Tag, Users, Heart, IdCard, HandHeart } from "lucide-react";
+import { Download, Tag, Users, Heart, IdCard, HandHeart, Plus } from "lucide-react";
 import { api, type Contact } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
@@ -12,6 +12,9 @@ import { Donut } from "@/components/charts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
@@ -24,6 +27,16 @@ export function Contacts() {
     queryFn: () => api.contacts.search("", 500),
   });
   const tags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
+  const qc = useQueryClient();
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState(params.get("new") === "1");
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const createContact = useMutation({
+    mutationFn: () => api.contacts.create({ kind: "person", first_name: first, last_name: last, display_name: `${first} ${last}`.trim() }),
+    onSuccess: (c) => { setFirst(""); setLast(""); setOpen(false); qc.invalidateQueries({ queryKey: ["contacts"] }); navigate(`/contacts/${c.id}`); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
 
   const breakdown = useMemo(() => {
     const rows = data?.contacts ?? [];
@@ -66,7 +79,20 @@ export function Contacts() {
 
   return (
     <Layout>
-      <PageHeader title="Contacts" description="People & organizations" />
+      <PageHeader title="Contacts" description="People & organizations"
+        actions={
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild><Button><Plus className="h-4 w-4" /> New contact</Button></DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>New contact</DialogTitle></DialogHeader>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label>First name</Label><Input value={first} onChange={(e) => setFirst(e.target.value)} autoFocus /></div>
+                <div className="space-y-1.5"><Label>Last name</Label><Input value={last} onChange={(e) => setLast(e.target.value)} /></div>
+              </div>
+              <DialogFooter><Button disabled={(!first && !last) || createContact.isPending} onClick={() => createContact.mutate()}>Create</Button></DialogFooter>
+            </DialogContent>
+          </Dialog>
+        } />
 
       <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_1fr_1fr_1fr_1.4fr]">
         <KpiTile label="Total" value={String(data?.total ?? breakdown.total)} icon={Users} />

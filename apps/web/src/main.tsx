@@ -25,6 +25,8 @@ import { Reports } from "./pages/Reports";
 import { SegmentBuilder } from "./pages/SegmentBuilder";
 import { Grants } from "./pages/Grants";
 import { GrantDetail } from "./pages/GrantDetail";
+import { Tasks } from "./pages/Tasks";
+import { DataHealth } from "./pages/DataHealth";
 import { MembershipDetail } from "./pages/MembershipDetail";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
@@ -52,7 +54,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
           <Route path="/lists" element={<RequireAuth><Lists /></RequireAuth>} />
           <Route path="/segments" element={<RequireAuth><SegmentBuilder /></RequireAuth>} />
+          <Route path="/data-health" element={<RequireAuth><DataHealth /></RequireAuth>} />
           <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
+          <Route path="/tasks" element={<RequireAuth><Tasks /></RequireAuth>} />
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
           <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
           <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />

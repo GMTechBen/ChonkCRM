@@ -870,6 +870,21 @@ type Taggable struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Task struct {
+	ID          pgtype.UUID        `json:"id"`
+	Title       string             `json:"title"`
+	Notes       string             `json:"notes"`
+	Status      string             `json:"status"`
+	Priority    string             `json:"priority"`
+	DueDate     pgtype.Date        `json:"due_date"`
+	AssigneeID  pgtype.UUID        `json:"assignee_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CompletedAt pgtype.Timestamptz `json:"completed_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Team struct {
 	ID          pgtype.UUID        `json:"id"`
 	Name        string             `json:"name"`

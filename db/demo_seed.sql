@@ -18,9 +18,10 @@ DECLARE
   lasts text[]  := array['Rider','Okafor','Nguyen','Alvarez','Bergstrom','Cho','Delgado','Ellis','Frost','Gupta',
                          'Haas','Ibarra','Jensen','Kwon','Lund','Moreno','Novak','Ortega','Park','Quinn'];
   lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
-  tag_vol uuid; tag_major uuid; tag_monthly uuid;
+  tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid;
   cid uuid; oid uuid; i int; j int; ndon int; amt int; created timestamptz; nm text;
 BEGIN
+  SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
   -- ---- clean prior demo data ----
   DELETE FROM contacts WHERE source='demo';                 -- cascades orders/payments/memberships/etc.
   DELETE FROM funds WHERE legacy_table='demo';
@@ -29,6 +30,7 @@ BEGIN
   DELETE FROM events WHERE legacy_table='demo';
   DELETE FROM message_templates WHERE name LIKE 'Demo:%';
   DELETE FROM grants WHERE legacy_table='demo';
+  DELETE FROM tasks WHERE notes='demo';
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -133,6 +135,14 @@ BEGIN
         INSERT INTO contact_certifications (contact_id, certification_id, issued_at, expires_at, source)
           VALUES (cid, cert_saw, current_date-200, current_date+500, 'demo');
       END IF;
+    END IF;
+
+    -- tasks assigned to admin, tied to some contacts (varied due dates + priority)
+    IF i % 4 = 0 THEN
+      INSERT INTO tasks (title, status, priority, due_date, assignee_id, contact_id, created_by, notes) VALUES
+        ((array['Call about renewal','Thank-you for recent gift','Invite to trail day','Follow up on pledge','Send year-end statement'])[1+(i%5)],
+         'open', (array['low','normal','high'])[1+(i%3)],
+         current_date + ((i%7)-3), admin_uid, cid, admin_uid, 'demo');
     END IF;
 
     -- a monthly recurring plan for a handful of donors (Stripe-style, mock)

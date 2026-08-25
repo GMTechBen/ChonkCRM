@@ -51,6 +51,7 @@ export interface Contact {
   emails?: Email[]; phones?: Phone[]; addresses?: Address[]; tag_ids?: string[];
 }
 export interface SearchResult { contacts: Contact[]; total: number; limit: number; offset: number }
+export interface DupGroup { reason: string; key: string; contacts: { id: string; display_name: string }[] }
 export interface Note { id: string; subject?: string; body: string; created_at: string }
 export interface Activity { id: string; type: string; subject?: string; body?: string; direction?: string; occurred_at: string }
 export interface RelationshipView { id: string; other_contact_id: string; other_name: string; role: string; is_active: boolean }
@@ -118,6 +119,13 @@ export interface GrantStats {
   upcoming_deadlines: { id: string; name: string; grantor: string; due_date: string; kind: string }[];
 }
 export type GrantInput = Partial<Omit<Grant, "id" | "currency">>;
+export interface Task {
+  id: string; title: string; notes: string; status: string; priority: string;
+  due_date?: string; assignee_id?: string; assignee_name?: string;
+  contact_id?: string; contact_name?: string; completed_at?: string; created_at: string;
+}
+export interface TaskCounts { open: number; overdue: number; due_today: number }
+export type TaskInput = { title?: string; notes?: string; priority?: string; due_date?: string; assignee_id?: string; contact_id?: string; status?: string };
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -150,6 +158,8 @@ export const api = {
     logActivity: (id: string, type: string, subject: string) => post<Activity>(`/contacts/${id}/activities`, { type, subject }),
     relationships: (id: string) => get<RelationshipView[]>(`/contacts/${id}/relationships`),
     addTag: (id: string, tag_id: string) => post<void>(`/contacts/${id}/tags`, { tag_id }),
+    duplicates: () => get<DupGroup[]>("/contacts/duplicates"),
+    merge: (primaryId: string, duplicate_id: string) => post<Contact>(`/contacts/${primaryId}/merge`, { duplicate_id }),
   },
   tags: { list: () => get<Tag[]>("/tags") },
   lists: {
@@ -161,6 +171,15 @@ export const api = {
       post<{ count: number }>("/segments/preview-count", { filter }),
   },
   chapters: () => get<{ id: string; name: string; slug: string }[]>("/public/chapters"),
+  tasks: {
+    list: (q = "") => get<Task[]>(`/tasks${q ? `?${q}` : ""}`),
+    mine: () => get<Task[]>("/tasks?mine=true"),
+    forContact: (cid: string) => get<Task[]>(`/contacts/${cid}/tasks`),
+    myCounts: () => get<TaskCounts>("/tasks/my-counts"),
+    create: (body: TaskInput) => post<Task>("/tasks", body),
+    update: (id: string, body: TaskInput) => patch<Task>(`/tasks/${id}`, body),
+    complete: (id: string) => patch<Task>(`/tasks/${id}`, { status: "done" }),
+  },
   grants: {
     list: () => get<Grant[]>("/grants"),
     get: (id: string) => get<Grant>(`/grants/${id}`),
