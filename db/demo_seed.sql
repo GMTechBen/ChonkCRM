@@ -19,7 +19,7 @@ DECLARE
                          'Haas','Ibarra','Jensen','Kwon','Lund','Moreno','Novak','Ortega','Park','Quinn'];
   lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
   tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid; seg_major uuid; ladder_donor uuid;
-  cid uuid; oid uuid; i int; j int; ndon int; amt int; created timestamptz; nm text;
+  cid uuid; oid uuid; i int; j int; k int; ndon int; amt int; created timestamptz; mjoin date; nm text;
 BEGIN
   SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
   -- ---- clean prior demo data ----
@@ -102,12 +102,12 @@ BEGIN
     INSERT INTO phones (contact_id, number_e164, is_primary)
       VALUES (cid, '+120655501'||lpad(i::text,2,'0'), true);
 
-    -- donations for ~2/3 of contacts
+    -- donations for ~2/3 of contacts, 2-5 gifts each spread across ~2 years
     IF i % 3 <> 0 THEN
-      ndon := 1 + (i % 3);
+      ndon := 2 + (i % 4);
       FOR j IN 1..ndon LOOP
-        amt := (array[2500,5000,10000,2000,25000,7500,50000])[1+((i+j)%7)];
-        created := now() - ((i*5 + j*40) || ' days')::interval;
+        amt := (array[2500,5000,10000,2000,25000,7500,50000,15000])[1+((i*3+j)%8)];
+        created := now() - ((((i*37 + j*97 + i*j*5) % 700) + 6) || ' days')::interval;
         INSERT INTO orders (contact_id, status, currency, total_cents, source, campaign_id, created_at)
           VALUES (cid,'completed','USD',amt,'demo',(array[camp1,camp2])[1+(j%2)],created) RETURNING id INTO oid;
         INSERT INTO order_items (order_id, kind, amount_cents, fund_id, label)
@@ -122,10 +122,11 @@ BEGIN
       END IF;
     END IF;
 
-    -- memberships for ~half
+    -- memberships for ~half; join dates spread over 2 years so some have lapsed
     IF i % 2 = 0 THEN
+      mjoin := current_date - ((i*40) % 760);
       INSERT INTO memberships (contact_id, type_id, join_date, start_date, end_date, auto_renew, source)
-        VALUES (cid,(array[mt_basic,mt_builder,mt_epic])[1+(i%3)],current_date-100,current_date-100,current_date+265,(i%4=0),'demo');
+        VALUES (cid,(array[mt_basic,mt_builder,mt_epic])[1+(i%3)], mjoin, mjoin, mjoin + interval '1 year', (i%4=0),'demo');
     END IF;
 
     -- event registrations for ~3/4
@@ -139,8 +140,10 @@ BEGIN
     IF i % 3 = 0 THEN
       INSERT INTO taggables (tag_id, entity_type, entity_id) VALUES (tag_vol,'contact',cid) ON CONFLICT DO NOTHING;
       INSERT INTO contact_skills (contact_id, skill_id) VALUES (cid,(array[sk_saw,sk_lead,sk_counsel,sk_aid,sk_design])[1+(i%5)]) ON CONFLICT DO NOTHING;
-      INSERT INTO hours_log (contact_id, hours, source, activity_date, note)
-        VALUES (cid, 3+(i%6), 'trail_day', current_date-(i%40), 'demo: trail work day');
+      FOR k IN 0..3 LOOP
+        INSERT INTO hours_log (contact_id, hours, source, activity_date, note)
+          VALUES (cid, 3+((i+k)%6), 'trail_day', current_date - (k*120 + (i%45)), 'demo: trail work day');
+      END LOOP;
       IF i % 6 = 0 THEN
         INSERT INTO contact_certifications (contact_id, certification_id, issued_at, expires_at, source)
           VALUES (cid, cert_saw, current_date-200, current_date+500, 'demo');
