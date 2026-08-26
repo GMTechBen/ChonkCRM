@@ -44,6 +44,7 @@ export function Dashboard() {
   const onReorder = (ids: string[]) => setWidgets((ws) => ids.map((id) => ws.find((w) => w.id === id)!).filter(Boolean));
   const onRemove = (id: string) => setWidgets((ws) => ws.filter((w) => w.id !== id));
   const onResize = (id: string) => setWidgets((ws) => ws.map((w) => (w.id === id ? { ...w, ...nextSize(w.w, w.h) } : w)));
+  const onConfig = (id: string, config: Record<string, unknown>) => setWidgets((ws) => ws.map((w) => (w.id === id ? { ...w, config } : w)));
   const onAdd = (type: string) => { const def = WIDGET_MAP[type]; setWidgets((ws) => (ws.some((w) => w.type === type) ? ws : [...ws, { id: type, type, w: def.w, h: def.h }])); setAddOpen(false); };
 
   return (
@@ -62,7 +63,7 @@ export function Dashboard() {
           <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Customize</Button>
         )}
       />
-      <DashboardGrid widgets={widgets} editing={editing} onReorder={onReorder} onRemove={onRemove} onResize={onResize} />
+      <DashboardGrid widgets={widgets} editing={editing} onReorder={onReorder} onRemove={onRemove} onResize={onResize} onConfig={onConfig} />
       {widgets.length === 0 && (
         <div className="rounded-lg border border-dashed py-16 text-center text-muted-foreground">
           Your dashboard is empty. {editing ? "Add widgets to get started." : "Click Customize to add widgets."}
