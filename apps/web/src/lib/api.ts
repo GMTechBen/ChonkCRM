@@ -34,6 +34,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const get = <T>(p: string) => request<T>(p);
 const post = <T>(p: string, body: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(body) });
 const patch = <T>(p: string, body: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(body) });
+const put = <T>(p: string, body: unknown) => request<T>(p, { method: "PUT", body: JSON.stringify(body) });
 const del = <T>(p: string) => request<T>(p, { method: "DELETE" });
 
 // ---- Types ----
@@ -202,6 +203,8 @@ export interface TierLadder { id: string; name: string; description: string; is_
 export interface TierLevelCount { level_id: string; name: string; count: number }
 export interface TierResult { changed: number; counts: TierLevelCount[] }
 export type TierLevelInput = { position?: number; name: string; filter?: Record<string, unknown>; membership_type_id?: string; is_default?: boolean };
+export interface DashWidget { id: string; type: string; w: number; h: number; config?: Record<string, unknown> }
+export interface DashboardLayout { customized: boolean; widgets: DashWidget[] }
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -418,6 +421,11 @@ export const api = {
     logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
     opportunities: () => get<Opportunity[]>("/opportunities"),
     createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
+  },
+  dashboard: {
+    get: () => get<DashboardLayout>("/me/dashboard"),
+    save: (widgets: DashWidget[]) => put<void>("/me/dashboard", { widgets }),
+    reset: () => del<void>("/me/dashboard"),
   },
   reports: {
     dashboard: () => get<DashboardStats>("/reports/dashboard"),

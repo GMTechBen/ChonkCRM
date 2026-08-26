@@ -16,6 +16,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/opencrm/internal/domain/dashboards"
 	"gitlab.com/gmtech1/opencrm/internal/domain/events"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/geo"
@@ -64,6 +65,7 @@ type Deps struct {
 	Surveys     *surveys.Service
 	Geo         *geo.Service
 	Tiers       *tiers.Service
+	Dashboards  *dashboards.Service
 	AI          *ai.Service
 	Bus         *eventbus.Bus
 	Connectors  *connectors.Service
@@ -112,6 +114,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerGeo(api, d)
 	registerAutomations(api, d)
 	registerTiers(api, d)
+	registerDashboard(api, d)
 	registerAI(api, d)
 	registerAdmin(api, d)
 	registerPortal(api, d)

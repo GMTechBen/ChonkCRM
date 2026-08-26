@@ -1058,6 +1058,12 @@ type User struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type UserDashboard struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	Widgets   []byte             `json:"widgets"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type VolunteerAssignment struct {
 	ID            pgtype.UUID        `json:"id"`
 	ContactID     pgtype.UUID        `json:"contact_id"`
