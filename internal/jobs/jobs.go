@@ -196,7 +196,24 @@ func (r *ActionRunner) Run(ctx context.Context, actions []action, payload map[st
 			}
 		case "change_membership":
 			if a.TypeID != "" && r.Membership != nil {
-				_, _ = r.Membership.ChangeTier(ctx, contactID, a.TypeID, "")
+				// Scope the swap to any tier ladder(s) that contain the target type,
+				// so a separate membership program isn't clobbered. Not laddered → add-only.
+				var scope []string
+				if r.DB != nil {
+					srows, e := r.DB.Query(ctx, `SELECT DISTINCT membership_type_id::text FROM tier_levels
+						WHERE membership_type_id IS NOT NULL
+						  AND ladder_id IN (SELECT ladder_id FROM tier_levels WHERE membership_type_id=$1)`, a.TypeID)
+					if e == nil {
+						for srows.Next() {
+							var s string
+							if srows.Scan(&s) == nil {
+								scope = append(scope, s)
+							}
+						}
+						srows.Close()
+					}
+				}
+				_, _ = r.Membership.SetTier(ctx, contactID, a.TypeID, scope, "")
 			}
 		case "set_preference":
 			if r.Comms != nil {

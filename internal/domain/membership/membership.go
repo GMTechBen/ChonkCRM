@@ -238,11 +238,13 @@ func (s *Service) Renew(ctx context.Context, membershipID, actorID string) (*Mem
 	return s.Get(ctx, membershipID)
 }
 
-// ChangeTier replaces a contact's active membership with a comped membership of a
-// new type (an automation-driven upgrade/downgrade): it ends any current active
-// membership and starts the new tier at no charge. No-op if the contact already
-// holds the target type active.
-func (s *Service) ChangeTier(ctx context.Context, contactID, newTypeID, actorID string) (*Membership, error) {
+// SetTier gives a contact a comped membership of newTypeID (an automation- or
+// ladder-driven upgrade/downgrade). It ends only the contact's active memberships
+// whose type is in scopeTypeIDs — the "same program" (e.g. a tier ladder's own
+// types) — so unrelated memberships (a separate program) are left untouched. When
+// scopeTypeIDs is empty, no existing membership is ended (add-only). No-op if the
+// contact already holds newTypeID active.
+func (s *Service) SetTier(ctx context.Context, contactID, newTypeID string, scopeTypeIDs []string, actorID string) (*Membership, error) {
 	if contactID == "" || newTypeID == "" {
 		return nil, &ValidationError{Msg: "contact_id and type_id are required"}
 	}
@@ -258,10 +260,12 @@ func (s *Service) ChangeTier(ctx context.Context, contactID, newTypeID, actorID 
 	if err == nil && existingID != "" {
 		return s.Get(ctx, existingID)
 	}
-	// End current active memberships.
-	_, _ = s.db.Exec(ctx, `UPDATE memberships SET end_date=current_date-1, status_override='superseded', updated_at=now()
-		WHERE contact_id=$1 AND (end_date IS NULL OR end_date >= current_date)
-		  AND COALESCE(status_override,'') NOT IN ('cancelled','superseded')`, contactID)
+	// End active memberships within scope only (leave other programs alone).
+	if len(scopeTypeIDs) > 0 {
+		_, _ = s.db.Exec(ctx, `UPDATE memberships SET end_date=current_date-1, status_override='superseded', updated_at=now()
+			WHERE contact_id=$1 AND type_id = ANY($2::uuid[]) AND (end_date IS NULL OR end_date >= current_date)
+			  AND COALESCE(status_override,'') NOT IN ('cancelled','superseded')`, contactID, scopeTypeIDs)
+	}
 	// Start the new comped tier (no payment).
 	start := time.Now()
 	end := addDuration(start, t.DurationUnit, t.DurationInterval)

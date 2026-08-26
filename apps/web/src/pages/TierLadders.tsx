@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Layers, Play, Eye, Trash2, ArrowUp, ArrowDown, ChevronLeft } from "lucide-react";
 import { api, type TierLevel, type TierResult } from "@/lib/api";
@@ -104,7 +104,7 @@ function LadderEditor({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <Layout>
       <button onClick={onBack} className="mb-3 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="h-4 w-4" /> Donor Levels</button>
-      <PageHeader title={l.name} description="Levels are evaluated top→bottom; a contact gets the highest one they match. Mark a floor level as default to catch everyone else."
+      <PageHeader title={l.name} description="Evaluated top→bottom; a contact gets the highest level they match (mark a floor level as default). Preview & Reconcile use saved levels — save your edits first."
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => preview.mutate()} disabled={preview.isPending}><Eye className="h-4 w-4" /> Preview</Button>
@@ -140,10 +140,17 @@ function LevelCard({ level, index, total, types, count, onChanged, onMove }: {
   const [typeId, setTypeId] = useState(level.membership_type_id ?? "");
   const [isDefault, setIsDefault] = useState(level.is_default);
   const [filter, setFilter] = useState<Record<string, unknown>>(level.filter ?? {});
+  const [dirty, setDirty] = useState(false);
+  const firstFilterEmit = useRef(true);
+  const onFilter = (f: Record<string, unknown>) => {
+    setFilter(f);
+    if (firstFilterEmit.current) firstFilterEmit.current = false; // ignore ConditionBuilder's mount emit
+    else setDirty(true);
+  };
 
   const save = useMutation({
     mutationFn: () => api.tiers.updateLevel(level.id, { name, position: index, filter, membership_type_id: typeId, is_default: isDefault }),
-    onSuccess: () => { toast.success("Level saved"); onChanged(); },
+    onSuccess: () => { toast.success("Level saved"); setDirty(false); onChanged(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
   const del = useMutation({ mutationFn: () => api.tiers.deleteLevel(level.id), onSuccess: onChanged });
@@ -153,12 +160,13 @@ function LevelCard({ level, index, total, types, count, onChanged, onMove }: {
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">{index + 1}</span>
-          <Input className="w-40" value={name} onChange={(e) => setName(e.target.value)} placeholder="Level name" />
-          <Select value={typeId} onValueChange={setTypeId}>
+          <Input className="w-40" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} placeholder="Level name" />
+          <Select value={typeId} onValueChange={(v) => { setTypeId(v); setDirty(true); }}>
             <SelectTrigger className="w-52"><SelectValue placeholder="Assign membership tier…" /></SelectTrigger>
             <SelectContent>{types.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
           </Select>
-          <label className="flex items-center gap-1.5 text-sm text-muted-foreground"><Checkbox checked={isDefault} onCheckedChange={(v) => setIsDefault(!!v)} /> Default floor</label>
+          <label className="flex items-center gap-1.5 text-sm text-muted-foreground"><Checkbox checked={isDefault} onCheckedChange={(v) => { setIsDefault(!!v); setDirty(true); }} /> Default floor</label>
+          {dirty && <Badge variant="warning">Unsaved</Badge>}
           {count !== undefined && <Badge variant="muted">{count} contacts</Badge>}
           <div className="ml-auto flex items-center gap-1">
             <Button variant="ghost" size="icon" disabled={index === 0} onClick={() => onMove(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
@@ -171,10 +179,14 @@ function LevelCard({ level, index, total, types, count, onChanged, onMove }: {
         ) : (
           <div className="rounded-md border p-3">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Qualifies when (all match)</p>
-            <ConditionBuilder value={level.filter ?? {}} onChange={setFilter} />
+            <ConditionBuilder value={level.filter ?? {}} onChange={onFilter} />
           </div>
         )}
-        <div className="flex justify-end"><Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>Save level</Button></div>
+        <div className="flex justify-end">
+          <Button size="sm" variant={dirty ? "default" : "outline"} onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
+            {dirty ? "Save level" : "Saved"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

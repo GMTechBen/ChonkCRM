@@ -359,7 +359,8 @@ func (s *Service) Reconcile(ctx context.Context, ladderID string) (*Result, erro
 		if cur == target {
 			continue // already on the correct tier
 		}
-		if _, err := s.ms.ChangeTier(ctx, id, target, ""); err != nil {
+		// Scope the swap to this ladder's own types, so unrelated memberships stay.
+		if _, err := s.ms.SetTier(ctx, id, target, typeIDs, ""); err != nil {
 			continue
 		}
 		changed++

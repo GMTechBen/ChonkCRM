@@ -165,7 +165,11 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
     );
     switch (source) {
       case "journey": return sel(journeys.data ?? [], "Choose journey…");
-      case "template": return sel(templates.data ?? [], "Choose template…");
+      case "template": {
+        const chan = a.type === "send_sms" ? "sms" : "email";
+        const tpls = (templates.data ?? []).filter((t) => t.channel === chan);
+        return sel(tpls, chan === "sms" ? "Choose SMS template…" : "Choose email template…");
+      }
       case "membership_type": return sel(types.data ?? [], "Choose tier…");
       case "list": return sel(lists.data ?? [], "Choose list…");
       case "tag": return sel((tags.data ?? []).map((t) => ({ id: t.id, name: t.label })), "Choose tag…");
