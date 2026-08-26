@@ -194,6 +194,14 @@ export type AutomationInput = {
   name: string; description?: string; trigger: string; segment_id?: string;
   conditions?: Record<string, unknown>[]; actions: Record<string, unknown>[]; backfill?: boolean;
 };
+export interface TierLevel {
+  id: string; ladder_id: string; position: number; name: string;
+  filter: Record<string, unknown>; membership_type_id?: string; membership_type_name?: string; is_default: boolean;
+}
+export interface TierLadder { id: string; name: string; description: string; is_active: boolean; created_at: string; levels: TierLevel[] }
+export interface TierLevelCount { level_id: string; name: string; count: number }
+export interface TierResult { changed: number; counts: TierLevelCount[] }
+export type TierLevelInput = { position?: number; name: string; filter?: Record<string, unknown>; membership_type_id?: string; is_default?: boolean };
 export interface OrderRow { id: string; contact_id: string; contact_name: string; status: string; total_cents: number; currency: string; created_at: string }
 export interface CampaignDonor { contact_id: string; display_name: string; cents: number; gifts: number }
 export interface CampaignDetail {
@@ -298,6 +306,18 @@ export const api = {
     remove: (id: string) => del<void>(`/automations/${id}`),
     runs: (id: string) => get<AutomationRun[]>(`/automations/${id}/runs`),
     runNow: (id: string) => post<{ actioned: number }>(`/automations/${id}/run-now`, {}),
+  },
+  tiers: {
+    list: () => get<TierLadder[]>("/tier-ladders"),
+    get: (id: string) => get<TierLadder>(`/tier-ladders/${id}`),
+    create: (body: { name: string; description?: string }) => post<TierLadder>("/tier-ladders", body),
+    update: (id: string, body: { name?: string; description?: string; is_active?: boolean }) => patch<TierLadder>(`/tier-ladders/${id}`, body),
+    remove: (id: string) => del<void>(`/tier-ladders/${id}`),
+    addLevel: (id: string, body: TierLevelInput) => post<TierLevel>(`/tier-ladders/${id}/levels`, body),
+    updateLevel: (levelId: string, body: TierLevelInput) => patch<TierLevel>(`/tier-levels/${levelId}`, body),
+    deleteLevel: (levelId: string) => del<void>(`/tier-levels/${levelId}`),
+    preview: (id: string) => get<TierResult>(`/tier-ladders/${id}/preview`),
+    reconcile: (id: string) => post<TierResult>(`/tier-ladders/${id}/reconcile`, {}),
   },
   grants: {
     list: () => get<Grant[]>("/grants"),

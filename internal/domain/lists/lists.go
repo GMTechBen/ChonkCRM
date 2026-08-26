@@ -182,7 +182,9 @@ func (s *Service) count(ctx context.Context, l *List) (int64, error) {
 // custom (object of exact JSONB matches), has_skill, has_cert, and giving/fundraising
 // keys: giving_total_gte, giving_total_lte, gift_count_gte, last_gift_within_days,
 // last_gift_before_days, never_gave (bool), gave_to_campaign, gave_to_fund,
-// has_recurring (bool), membership_tier.
+// has_recurring (bool), membership_tier, and windowed giving: window
+// (this_year|last_12_months|last_year|custom) + window_start/window_end +
+// window_giving_gte/window_giving_lte/window_gift_count_gte.
 func buildFilter(f map[string]any) (string, []any) {
 	where := []string{"deleted_at IS NULL"}
 	var args []any
@@ -270,6 +272,44 @@ func buildFilter(f map[string]any) (string, []any) {
 		where = append(where, "EXISTS (SELECT 1 FROM memberships m JOIN membership_types mt ON mt.id=m.type_id "+
 			"WHERE m.contact_id=contacts.id AND mt.tier="+next(v)+
 			" AND (m.end_date IS NULL OR m.end_date >= current_date))")
+	}
+
+	// ---- Windowed giving (giving within a time window) ----
+	// Only build the (potentially arg-consuming) window predicate when a windowed
+	// amount/count is actually requested, so custom-date args are never orphaned.
+	wgte, okGte := asNum(f["window_giving_gte"])
+	wlte, okLte := asNum(f["window_giving_lte"])
+	wcnt, okCnt := asNum(f["window_gift_count_gte"])
+	if okGte || okLte || okCnt {
+		windowPred := ""
+		switch win, _ := f["window"].(string); win {
+		case "this_year":
+			windowPred = " AND o.created_at >= date_trunc('year', now())"
+		case "last_12_months":
+			windowPred = " AND o.created_at >= now() - interval '365 days'"
+		case "last_year":
+			windowPred = " AND o.created_at >= date_trunc('year',now()) - interval '1 year' AND o.created_at < date_trunc('year',now())"
+		case "custom":
+			if s, ok := f["window_start"].(string); ok && s != "" {
+				windowPred += " AND o.created_at >= " + next(s) + "::date"
+			}
+			if e, ok := f["window_end"].(string); ok && e != "" {
+				windowPred += " AND o.created_at < (" + next(e) + "::date + interval '1 day')"
+			}
+		}
+		winSum := "(SELECT COALESCE(sum(p.amount_cents),0) FROM orders o JOIN payments p ON p.order_id=o.id " +
+			"WHERE o.contact_id=contacts.id AND p.status='completed'" + windowPred + ")"
+		winCount := "(SELECT count(DISTINCT o.id) FROM orders o JOIN payments p ON p.order_id=o.id " +
+			"WHERE o.contact_id=contacts.id AND p.status='completed'" + windowPred + ")"
+		if okGte {
+			where = append(where, winSum+" >= "+next(int64(wgte)))
+		}
+		if okLte {
+			where = append(where, winSum+" <= "+next(int64(wlte)))
+		}
+		if okCnt {
+			where = append(where, winCount+" >= "+next(int64(wcnt)))
+		}
 	}
 	return strings.Join(where, " AND "), args
 }

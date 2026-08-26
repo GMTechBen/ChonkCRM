@@ -1025,6 +1025,26 @@ type TeamRole struct {
 	RoleID pgtype.UUID `json:"role_id"`
 }
 
+type TierLadder struct {
+	ID          pgtype.UUID        `json:"id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TierLevel struct {
+	ID               pgtype.UUID        `json:"id"`
+	LadderID         pgtype.UUID        `json:"ladder_id"`
+	Position         int32              `json:"position"`
+	Name             string             `json:"name"`
+	Filter           []byte             `json:"filter"`
+	MembershipTypeID pgtype.UUID        `json:"membership_type_id"`
+	IsDefault        bool               `json:"is_default"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID           pgtype.UUID        `json:"id"`
 	Email        string             `json:"email"`

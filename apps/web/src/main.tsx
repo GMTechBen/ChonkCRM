@@ -39,6 +39,7 @@ import { SurveyDetail } from "./pages/SurveyDetail";
 import { PublicSurvey } from "./pages/PublicSurvey";
 import { Chapters } from "./pages/Chapters";
 import { Automations } from "./pages/Automations";
+import { TierLadders } from "./pages/TierLadders";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
 import { Toaster } from "@/components/ui/sonner";
@@ -85,6 +86,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/surveys/:id" element={<RequireAuth><SurveyDetail /></RequireAuth>} />
           <Route path="/chapters" element={<RequireAuth><Chapters /></RequireAuth>} />
           <Route path="/automations" element={<RequireAuth><Automations /></RequireAuth>} />
+          <Route path="/donor-levels" element={<RequireAuth><TierLadders /></RequireAuth>} />
           <Route path="/memberships" element={<RequireAuth><Memberships /></RequireAuth>} />
           <Route path="/membership-forms/:id" element={<RequireAuth><MembershipFormBuilder /></RequireAuth>} />
           <Route path="/templates/:id" element={<RequireAuth><TemplateDetail /></RequireAuth>} />

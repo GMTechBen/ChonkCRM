@@ -132,6 +132,7 @@ func run() error {
 	river.AddWorker(workers, &jobs.SegmentAutomationWorker{DB: pool, Lists: providers.Lists, Runner: runner, Log: log})
 	river.AddWorker(workers, &jobs.JourneyEnrollWorker{Comms: providers.Comms})
 	river.AddWorker(workers, &jobs.JourneyTickWorker{Comms: providers.Comms, Log: log})
+	river.AddWorker(workers, &jobs.TierReconcileWorker{Tiers: providers.Tiers, Log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
@@ -156,6 +157,11 @@ func run() error {
 				river.PeriodicInterval(15*time.Minute),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.SegmentAutomationArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: true},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(24*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.TierReconcileArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},
 	})

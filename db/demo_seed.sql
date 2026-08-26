@@ -18,7 +18,7 @@ DECLARE
   lasts text[]  := array['Rider','Okafor','Nguyen','Alvarez','Bergstrom','Cho','Delgado','Ellis','Frost','Gupta',
                          'Haas','Ibarra','Jensen','Kwon','Lund','Moreno','Novak','Ortega','Park','Quinn'];
   lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
-  tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid; seg_major uuid;
+  tag_vol uuid; tag_major uuid; tag_monthly uuid; admin_uid uuid; seg_major uuid; ladder_donor uuid;
   cid uuid; oid uuid; i int; j int; ndon int; amt int; created timestamptz; nm text;
 BEGIN
   SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
@@ -27,6 +27,9 @@ BEGIN
   DELETE FROM contacts WHERE source='demo';                 -- cascades orders/payments/memberships/opportunities/etc.
   DELETE FROM funds WHERE legacy_table='demo';
   DELETE FROM campaigns WHERE legacy_table='demo';
+  -- Clear any memberships pointing at demo types (incl. automation/tier-created ones
+  -- on non-demo contacts) so the type rows can be removed.
+  DELETE FROM memberships WHERE type_id IN (SELECT id FROM membership_types WHERE legacy_table='demo');
   DELETE FROM membership_types WHERE legacy_table='demo';
   DELETE FROM events WHERE legacy_table='demo';
   DELETE FROM message_templates WHERE name LIKE 'Demo:%';
@@ -37,6 +40,7 @@ BEGIN
   DELETE FROM surveys WHERE slug LIKE 'demo-%';         -- cascades survey_responses
   DELETE FROM automation_rules WHERE name LIKE 'Demo:%'; -- cascades rule_runs + segment_state
   DELETE FROM lists WHERE name LIKE 'Demo:%';
+  DELETE FROM tier_ladders WHERE name LIKE 'Demo:%';    -- cascades tier_levels
   DELETE FROM skills WHERE name = ANY(array['Sawyer','Ride Leader','Camp Counselor','First Aid','Trail Design']);
   DELETE FROM certifications WHERE name = ANY(array['Certified Sawyer','Wilderness First Aid']);
   DELETE FROM tags WHERE name = ANY(array['demo_volunteer','demo_major_donor','demo_monthly']);
@@ -275,5 +279,13 @@ BEGIN
       ('[{"type":"change_membership","type_id":"'||mt_epic||'"},{"type":"add_tag","tag_id":"'||tag_major||'"}]')::jsonb,
       false);
 
-  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics, surveys, automations.';
+  -- ---- donor tier ladder (auto-assign membership tier by this-year giving) ----
+  INSERT INTO tier_ladders (name, description)
+    VALUES ('Demo: Donor Levels','Assign membership tier by giving this calendar year') RETURNING id INTO ladder_donor;
+  INSERT INTO tier_levels (ladder_id, position, name, filter, membership_type_id, is_default) VALUES
+    (ladder_donor, 0, 'Gold',   '{"window":"this_year","window_giving_gte":50000}'::jsonb, mt_epic,    false),
+    (ladder_donor, 1, 'Silver', '{"window":"this_year","window_giving_gte":10000}'::jsonb, mt_builder, false),
+    (ladder_donor, 2, 'Bronze', '{}'::jsonb,                                              mt_basic,   true);
+
+  RAISE NOTICE 'Demo seed complete: 40 contacts + donations, memberships, events, volunteers, comms, grants, pledges, cases, pipeline, email analytics, surveys, automations, tier ladder.';
 END $$;

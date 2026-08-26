@@ -29,6 +29,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
 	"gitlab.com/gmtech1/opencrm/internal/domain/surveys"
 	"gitlab.com/gmtech1/opencrm/internal/domain/tasks"
+	"gitlab.com/gmtech1/opencrm/internal/domain/tiers"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
@@ -73,6 +74,7 @@ type Providers struct {
 	Pipeline     *pipeline.Service
 	Surveys      *surveys.Service
 	Geo          *geo.Service
+	Tiers        *tiers.Service
 	LLM          ports.LLM
 	AI           *ai.Service
 	Bus          *eventbus.Bus
@@ -163,6 +165,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Pipeline = pipeline.New(pool)
 	p.Surveys = surveys.New(pool)
 	p.Geo = geo.New(pool)
+	p.Tiers = tiers.New(pool, p.Lists, p.Membership)
 
 	// AI layer. The LLM adapter is OpenAI-compatible and disabled when AI_BASE_URL
 	// is unset (Enabled()=false), so the CRM runs identically with or without AI.
