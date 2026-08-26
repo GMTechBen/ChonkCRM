@@ -112,6 +112,9 @@ func registerCases(api huma.API, d Deps) {
 			if err != nil {
 				return nil, err
 			}
+			if d.Bus != nil {
+				d.Bus.Publish(ctx, "case.created", map[string]any{"contact_id": k.ContactID, "case_id": k.ID})
+			}
 			return &struct{ Body cases.Case }{Body: *k}, nil
 		})
 
@@ -127,6 +130,9 @@ func registerCases(api huma.API, d Deps) {
 			k, err := d.Cases.Update(ctx, in.ID, in.Body.toInput())
 			if err != nil {
 				return nil, caseErr(err)
+			}
+			if d.Bus != nil && (k.Status == "resolved" || k.Status == "closed") {
+				d.Bus.Publish(ctx, "case.resolved", map[string]any{"contact_id": k.ContactID, "case_id": k.ID})
 			}
 			return &struct{ Body cases.Case }{Body: *k}, nil
 		})

@@ -192,10 +192,13 @@ func registerSurveys(api huma.API, d Deps) {
 				Status string `json:"status"`
 			}
 		}, error) {
-			_, err := d.Surveys.Submit(ctx, in.Slug, surveys.SubmitInput{FirstName: in.Body.FirstName,
+			resp, err := d.Surveys.Submit(ctx, in.Slug, surveys.SubmitInput{FirstName: in.Body.FirstName,
 				LastName: in.Body.LastName, Email: in.Body.Email, Answers: in.Body.Answers, Comment: in.Body.Comment})
 			if err != nil {
 				return nil, surveyErr(err)
+			}
+			if d.Bus != nil && resp.ContactID != nil {
+				d.Bus.Publish(ctx, "survey.submitted", map[string]any{"contact_id": *resp.ContactID, "survey_id": resp.SurveyID})
 			}
 			out := &struct {
 				Body struct {

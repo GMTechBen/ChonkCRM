@@ -237,6 +237,9 @@ func registerFundraising(api huma.API, d Deps) {
 		if err != nil {
 			return nil, fundErr(err)
 		}
+		if d.Bus != nil {
+			d.Bus.Publish(ctx, "recurring.started", map[string]any{"contact_id": p.ContactID, "amount_cents": p.AmountCents})
+		}
 		return &struct{ Body fundraising.RecurringPlan }{Body: *p}, nil
 	})
 

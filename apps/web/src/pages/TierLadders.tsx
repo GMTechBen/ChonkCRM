@@ -78,6 +78,17 @@ function LadderEditor({ id, onBack }: { id: string; onBack: () => void }) {
     mutationFn: () => api.tiers.addLevel(id, { name: "New level", position: (ladder.data?.levels.length ?? 0), filter: {} }),
     onSuccess: refresh,
   });
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => api.tiers.reorder(id, ids),
+    onSuccess: refresh,
+  });
+  const moveLevel = (index: number, dir: number) => {
+    const ids = (ladder.data?.levels ?? []).map((lv) => lv.id);
+    const j = index + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[index], ids[j]] = [ids[j], ids[index]];
+    reorder.mutate(ids);
+  };
   const preview = useMutation({ mutationFn: () => api.tiers.preview(id), onSuccess: (r) => { setResult(r); setResultKind("preview"); } });
   const reconcile = useMutation({
     mutationFn: () => api.tiers.reconcile(id),
@@ -114,7 +125,7 @@ function LadderEditor({ id, onBack }: { id: string; onBack: () => void }) {
 
       <div className="space-y-3">
         {l.levels.map((lv, i) => (
-          <LevelCard key={lv.id} level={lv} index={i} total={l.levels.length} types={types.data ?? []} count={countFor(lv.id)} onChanged={() => { refresh(); }} />
+          <LevelCard key={lv.id} level={lv} index={i} total={l.levels.length} types={types.data ?? []} count={countFor(lv.id)} onChanged={refresh} onMove={moveLevel} />
         ))}
         <Button variant="outline" onClick={() => addLevel.mutate()}><Plus className="h-4 w-4" /> Add level</Button>
       </div>
@@ -122,8 +133,8 @@ function LadderEditor({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-function LevelCard({ level, index, total, types, count, onChanged }: {
-  level: TierLevel; index: number; total: number; types: { id: string; name: string }[]; count?: number; onChanged: () => void;
+function LevelCard({ level, index, total, types, count, onChanged, onMove }: {
+  level: TierLevel; index: number; total: number; types: { id: string; name: string }[]; count?: number; onChanged: () => void; onMove: (index: number, dir: number) => void;
 }) {
   const [name, setName] = useState(level.name);
   const [typeId, setTypeId] = useState(level.membership_type_id ?? "");
@@ -136,7 +147,6 @@ function LevelCard({ level, index, total, types, count, onChanged }: {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
   const del = useMutation({ mutationFn: () => api.tiers.deleteLevel(level.id), onSuccess: onChanged });
-  const move = useMutation({ mutationFn: (dir: number) => api.tiers.updateLevel(level.id, { name, position: index + dir, filter, membership_type_id: typeId, is_default: isDefault }), onSuccess: onChanged });
 
   return (
     <Card>
@@ -151,8 +161,8 @@ function LevelCard({ level, index, total, types, count, onChanged }: {
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground"><Checkbox checked={isDefault} onCheckedChange={(v) => setIsDefault(!!v)} /> Default floor</label>
           {count !== undefined && <Badge variant="muted">{count} contacts</Badge>}
           <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon" disabled={index === 0} onClick={() => move.mutate(-1)}><ArrowUp className="h-4 w-4" /></Button>
-            <Button variant="ghost" size="icon" disabled={index === total - 1} onClick={() => move.mutate(1)}><ArrowDown className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" disabled={index === 0} onClick={() => onMove(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" disabled={index === total - 1} onClick={() => onMove(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
             <Button variant="ghost" size="icon" className="text-destructive" onClick={() => del.mutate()}><Trash2 className="h-4 w-4" /></Button>
           </div>
         </div>

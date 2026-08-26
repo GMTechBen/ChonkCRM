@@ -26,7 +26,8 @@ type Automation struct {
 }
 
 func (d Deps) actionRunner() *jobs.ActionRunner {
-	return &jobs.ActionRunner{Core: d.Core, Lists: d.Lists, Comms: d.Comms, Membership: d.Membership, Log: d.Log}
+	return &jobs.ActionRunner{DB: d.DB, Core: d.Core, Lists: d.Lists, Comms: d.Comms, Membership: d.Membership,
+		Tasks: d.Tasks, Cases: d.Cases, Pipeline: d.Pipeline, Log: d.Log}
 }
 
 func (d Deps) getAutomation(ctx context.Context, id string) (*Automation, error) {
@@ -289,9 +290,18 @@ var automationCatalog = AutomationCatalog{
 	Triggers: []CatalogTrigger{
 		{Event: "donation.completed", Label: "New donation", Fields: []CatalogField{{Key: "amount_cents", Label: "Amount (cents)", Type: "number"}}},
 		{Event: "order.completed", Label: "Store purchase", Fields: []CatalogField{{Key: "amount_cents", Label: "Amount (cents)", Type: "number"}}},
+		{Event: "recurring.started", Label: "Recurring gift started", Fields: []CatalogField{{Key: "amount_cents", Label: "Amount (cents)", Type: "number"}}},
+		{Event: "pledge.payment", Label: "Pledge payment", Fields: []CatalogField{{Key: "amount_cents", Label: "Amount (cents)", Type: "number"}}},
+		{Event: "opportunity.won", Label: "Opportunity won", Fields: []CatalogField{{Key: "amount_cents", Label: "Amount (cents)", Type: "number"}}},
 		{Event: "membership.created", Label: "New membership", Fields: []CatalogField{{Key: "type", Label: "Membership type", Type: "text"}}},
 		{Event: "membership.renewed", Label: "Membership renewed", Fields: []CatalogField{}},
+		{Event: "membership.lapsed", Label: "Membership lapsed", Fields: []CatalogField{}},
 		{Event: "event.registered", Label: "Event registration", Fields: []CatalogField{}},
+		{Event: "event.checked_in", Label: "Event check-in", Fields: []CatalogField{}},
+		{Event: "volunteer.hours_logged", Label: "Volunteer hours logged", Fields: []CatalogField{{Key: "hours", Label: "Hours", Type: "number"}}},
+		{Event: "case.created", Label: "Case opened", Fields: []CatalogField{}},
+		{Event: "case.resolved", Label: "Case resolved", Fields: []CatalogField{}},
+		{Event: "survey.submitted", Label: "Survey / petition submitted", Fields: []CatalogField{}},
 		{Event: "contact.created", Label: "New contact", Fields: []CatalogField{}},
 		{Event: "segment.entered", Label: "Contact enters segment", Fields: []CatalogField{}},
 	},
@@ -299,9 +309,16 @@ var automationCatalog = AutomationCatalog{
 		{Type: "enroll_journey", Label: "Enroll in journey", Param: "journey_id", Source: "journey"},
 		{Type: "change_membership", Label: "Change membership tier", Param: "type_id", Source: "membership_type"},
 		{Type: "send_email", Label: "Send email", Param: "template_id", Source: "template"},
+		{Type: "send_sms", Label: "Send SMS", Param: "template_id", Source: "template"},
 		{Type: "add_tag", Label: "Add tag", Param: "tag_id", Source: "tag"},
 		{Type: "remove_tag", Label: "Remove tag", Param: "tag_id", Source: "tag"},
 		{Type: "add_to_list", Label: "Add to list", Param: "list_id", Source: "list"},
+		{Type: "create_task", Label: "Create task", Param: "title", Source: "text"},
+		{Type: "create_case", Label: "Open a case", Param: "subject", Source: "text"},
+		{Type: "create_opportunity", Label: "Add to pipeline", Param: "title", Source: "text"},
+		{Type: "log_note", Label: "Log a note", Param: "body", Source: "text"},
 		{Type: "log_activity", Label: "Log activity", Param: "subject", Source: "text"},
+		{Type: "set_lifecycle", Label: "Set lifecycle stage", Param: "lifecycle", Source: "lifecycle"},
+		{Type: "set_custom_field", Label: "Set custom field", Source: "keyvalue"},
 	},
 }

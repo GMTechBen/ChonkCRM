@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -19,6 +20,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	"gitlab.com/gmtech1/opencrm/internal/jobs"
 	"gitlab.com/gmtech1/opencrm/internal/observability"
 	"gitlab.com/gmtech1/opencrm/internal/platform"
@@ -84,6 +86,50 @@ func (w *MembershipReminderWorker) Work(ctx context.Context, _ *river.Job[Member
 	return nil
 }
 
+// MembershipLapsedArgs detects newly-lapsed memberships and emits events.
+type MembershipLapsedArgs struct{}
+
+func (MembershipLapsedArgs) Kind() string { return "membership_lapsed" }
+
+// MembershipLapsedWorker publishes membership.lapsed once per membership when it
+// passes its grace period, so automations/journeys can react (win-back flows).
+type MembershipLapsedWorker struct {
+	river.WorkerDefaults[MembershipLapsedArgs]
+	pool *pgxpool.Pool
+	bus  *eventbus.Bus
+	log  *slog.Logger
+}
+
+func (w *MembershipLapsedWorker) Work(ctx context.Context, _ *river.Job[MembershipLapsedArgs]) error {
+	rows, err := w.pool.Query(ctx, `SELECT m.id::text, m.contact_id::text, mt.name
+		FROM memberships m JOIN membership_types mt ON mt.id=m.type_id
+		WHERE m.end_date IS NOT NULL
+		  AND (m.end_date + (mt.grace_days || ' days')::interval) < current_date
+		  AND m.lapsed_emitted_at IS NULL
+		  AND COALESCE(m.status_override,'') NOT IN ('cancelled','superseded')
+		LIMIT 500`)
+	if err != nil {
+		return err
+	}
+	type row struct{ id, contact, typ string }
+	var due []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.contact, &r.typ) == nil {
+			due = append(due, r)
+		}
+	}
+	rows.Close()
+	for _, r := range due {
+		w.bus.Publish(ctx, "membership.lapsed", map[string]any{"contact_id": r.contact, "membership_id": r.id, "type": r.typ})
+		_, _ = w.pool.Exec(ctx, `UPDATE memberships SET lapsed_emitted_at=now() WHERE id=$1`, r.id)
+	}
+	if len(due) > 0 {
+		w.log.Info("membership lapsed pass", "emitted", len(due))
+	}
+	return nil
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
@@ -119,8 +165,9 @@ func run() error {
 
 	// Shared action runner for both event- and segment-triggered automations.
 	runner := &jobs.ActionRunner{
-		Core: providers.Core, Lists: providers.Lists,
-		Comms: providers.Comms, Membership: providers.Membership, Log: log,
+		DB: pool, Core: providers.Core, Lists: providers.Lists,
+		Comms: providers.Comms, Membership: providers.Membership,
+		Tasks: providers.Tasks, Cases: providers.Cases, Pipeline: providers.Pipeline, Log: log,
 	}
 
 	workers := river.NewWorkers()
@@ -133,6 +180,7 @@ func run() error {
 	river.AddWorker(workers, &jobs.JourneyEnrollWorker{Comms: providers.Comms})
 	river.AddWorker(workers, &jobs.JourneyTickWorker{Comms: providers.Comms, Log: log})
 	river.AddWorker(workers, &jobs.TierReconcileWorker{Tiers: providers.Tiers, Log: log})
+	river.AddWorker(workers, &MembershipLapsedWorker{pool: pool, bus: providers.Bus, log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
@@ -161,6 +209,11 @@ func run() error {
 			river.NewPeriodicJob(
 				river.PeriodicInterval(24*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.TierReconcileArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			river.NewPeriodicJob(
+				river.PeriodicInterval(6*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return MembershipLapsedArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},

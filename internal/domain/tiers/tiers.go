@@ -208,6 +208,16 @@ func (s *Service) UpdateLevel(ctx context.Context, id string, in LevelInput) (*L
 	return s.level(ctx, id)
 }
 
+// ReorderLevels renumbers a ladder's levels to match the given id order (0-based).
+func (s *Service) ReorderLevels(ctx context.Context, ladderID string, ids []string) error {
+	for i, id := range ids {
+		if _, err := s.db.Exec(ctx, `UPDATE tier_levels SET position=$1 WHERE id=$2 AND ladder_id=$3`, i, id, ladderID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) DeleteLevel(ctx context.Context, id string) error {
 	ct, err := s.db.Exec(ctx, `DELETE FROM tier_levels WHERE id=$1`, id)
 	if err != nil {

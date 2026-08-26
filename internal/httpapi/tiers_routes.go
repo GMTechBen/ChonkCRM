@@ -130,6 +130,23 @@ func registerTiers(api huma.API, d Deps) {
 			return &struct{ Body tiers.Level }{Body: *lv}, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "reorder-tier-levels", Method: http.MethodPost, Path: "/tier-ladders/{id}/reorder",
+		Summary: "Reorder a ladder's levels", Tags: []string{"tiers"}, DefaultStatus: http.StatusNoContent, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				LevelIDs []string `json:"level_ids"`
+			}
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "tiers.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Tiers.ReorderLevels(ctx, in.ID, in.Body.LevelIDs); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "delete-tier-level", Method: http.MethodDelete, Path: "/tier-levels/{id}",
 		Summary: "Delete a tier level", Tags: []string{"tiers"}, DefaultStatus: http.StatusNoContent, Security: sec()},
 		func(ctx context.Context, in *struct {

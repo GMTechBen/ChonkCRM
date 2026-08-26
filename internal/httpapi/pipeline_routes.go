@@ -158,6 +158,9 @@ func registerPipeline(api huma.API, d Deps) {
 			if err != nil {
 				return nil, pipelineErr(err)
 			}
+			if d.Bus != nil && o.Status == "won" {
+				d.Bus.Publish(ctx, "opportunity.won", map[string]any{"contact_id": o.ContactID, "opportunity_id": o.ID, "amount_cents": o.AmountCents})
+			}
 			return &struct{ Body pipeline.PipelineOpportunity }{Body: *o}, nil
 		})
 }

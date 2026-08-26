@@ -104,6 +104,11 @@ func registerPledges(api huma.API, d Deps) {
 			if err := d.Pledges.Pay(ctx, in.ID, in.InstallmentID, in.Body.Method, p.SubjectID); err != nil {
 				return nil, pledgeErr(err)
 			}
+			if d.Bus != nil {
+				if pl, e := d.Pledges.Get(ctx, in.ID); e == nil {
+					d.Bus.Publish(ctx, "pledge.payment", map[string]any{"contact_id": pl.ContactID, "pledge_id": pl.ID})
+				}
+			}
 			return nil, nil
 		})
 }

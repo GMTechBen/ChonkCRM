@@ -316,6 +316,7 @@ export const api = {
     addLevel: (id: string, body: TierLevelInput) => post<TierLevel>(`/tier-ladders/${id}/levels`, body),
     updateLevel: (levelId: string, body: TierLevelInput) => patch<TierLevel>(`/tier-levels/${levelId}`, body),
     deleteLevel: (levelId: string) => del<void>(`/tier-levels/${levelId}`),
+    reorder: (id: string, level_ids: string[]) => post<void>(`/tier-ladders/${id}/reorder`, { level_ids }),
     preview: (id: string) => get<TierResult>(`/tier-ladders/${id}/preview`),
     reconcile: (id: string) => post<TierResult>(`/tier-ladders/${id}/reconcile`, {}),
   },

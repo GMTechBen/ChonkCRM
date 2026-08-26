@@ -17,7 +17,8 @@ import { toast } from "@/components/ui/sonner";
 
 const OPS = [{ v: "eq", l: "is" }, { v: "gte", l: "≥" }, { v: "gt", l: ">" }, { v: "lte", l: "≤" }, { v: "lt", l: "<" }];
 type CondRow = { id: number; field: string; op: string; value: string };
-type ActRow = { id: number; type: string; value: string };
+type ActRow = { id: number; type: string; value: string; value2?: string };
+const LIFECYCLES = ["donor", "member", "volunteer", "prospect", "lapsed"];
 let seq = 0;
 
 export function Automations() {
@@ -115,9 +116,13 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
     (existing?.conditions ?? []).map((c) => ({ id: ++seq, field: String(c.field ?? ""), op: String(c.op ?? "gte"), value: String(c.value ?? "") })));
   const [acts, setActs] = useState<ActRow[]>(() =>
     (existing?.actions ?? []).map((a) => {
+      const rec = a as Record<string, unknown>;
       const cat = catalog.actions.find((x) => x.type === a.type);
+      if (cat?.source === "keyvalue") {
+        return { id: ++seq, type: String(a.type ?? ""), value: String(rec.field_key ?? ""), value2: String(rec.field_value ?? "") };
+      }
       const param = cat?.param ?? "value";
-      return { id: ++seq, type: String(a.type ?? ""), value: String((a as Record<string, unknown>)[param] ?? "") };
+      return { id: ++seq, type: String(a.type ?? ""), value: String(rec[param] ?? "") };
     }));
 
   // Reference data for action param pickers.
@@ -139,6 +144,7 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
       });
       const actions = acts.filter((a) => a.type).map((a) => {
         const cat = catalog.actions.find((x) => x.type === a.type);
+        if (cat?.source === "keyvalue") return { type: a.type, field_key: a.value, field_value: a.value2 ?? "" };
         const param = cat?.param ?? "value";
         return { type: a.type, [param]: a.value };
       });
@@ -150,11 +156,11 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Save failed"),
   });
 
-  const paramControl = (a: ActRow, set: (v: string) => void) => {
+  const paramControl = (a: ActRow, patch: (p: Partial<ActRow>) => void) => {
     const cat = catalog.actions.find((x) => x.type === a.type);
     const source = cat?.source;
     const sel = (items: { id: string; name?: string; label?: string }[], ph: string) => (
-      <Select value={a.value} onValueChange={set}><SelectTrigger className="w-56"><SelectValue placeholder={ph} /></SelectTrigger>
+      <Select value={a.value} onValueChange={(v) => patch({ value: v })}><SelectTrigger className="w-56"><SelectValue placeholder={ph} /></SelectTrigger>
         <SelectContent>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.name ?? i.label}</SelectItem>)}</SelectContent></Select>
     );
     switch (source) {
@@ -163,7 +169,19 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
       case "membership_type": return sel(types.data ?? [], "Choose tier…");
       case "list": return sel(lists.data ?? [], "Choose list…");
       case "tag": return sel((tags.data ?? []).map((t) => ({ id: t.id, name: t.label })), "Choose tag…");
-      case "text": return <Input className="w-56" value={a.value} onChange={(e) => set(e.target.value)} placeholder="Text…" />;
+      case "text": return <Input className="w-56" value={a.value} onChange={(e) => patch({ value: e.target.value })} placeholder="Text…" />;
+      case "lifecycle":
+        return (
+          <Select value={a.value} onValueChange={(v) => patch({ value: v })}><SelectTrigger className="w-56"><SelectValue placeholder="Choose stage…" /></SelectTrigger>
+            <SelectContent>{LIFECYCLES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent></Select>
+        );
+      case "keyvalue":
+        return (
+          <div className="flex items-center gap-2">
+            <Input className="w-40" value={a.value} onChange={(e) => patch({ value: e.target.value })} placeholder="field key" />
+            <Input className="w-40" value={a.value2 ?? ""} onChange={(e) => patch({ value2: e.target.value })} placeholder="value" />
+          </div>
+        );
       default: return null;
     }
   };
@@ -236,7 +254,7 @@ function Builder({ catalog, existing, prefill, onClose, onSaved }: {
                     <SelectTrigger className="w-48"><SelectValue placeholder="Action…" /></SelectTrigger>
                     <SelectContent>{catalog.actions.map((ca) => <SelectItem key={ca.type} value={ca.type}>{ca.label}</SelectItem>)}</SelectContent>
                   </Select>
-                  {paramControl(a, (v) => setActs((rs) => rs.map((x) => x.id === a.id ? { ...x, value: v } : x)))}
+                  {paramControl(a, (p) => setActs((rs) => rs.map((x) => x.id === a.id ? { ...x, ...p } : x)))}
                   <Button variant="ghost" size="icon" onClick={() => setActs((rs) => rs.filter((x) => x.id !== a.id))}><X className="h-4 w-4" /></Button>
                 </div>
               ))}

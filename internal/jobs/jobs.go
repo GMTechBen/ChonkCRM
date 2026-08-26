@@ -18,10 +18,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
 	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/opencrm/internal/domain/pipeline"
+	"gitlab.com/gmtech1/opencrm/internal/domain/tasks"
 )
 
 // ---------- Webhook delivery ----------
@@ -134,16 +137,32 @@ type action struct {
 	Subscribed   bool   `json:"subscribed,omitempty"`
 	Subject      string `json:"subject,omitempty"`
 	ActivityType string `json:"activity_type,omitempty"`
+	// cross-table actions
+	Title      string `json:"title,omitempty"`
+	AssigneeID string `json:"assignee_id,omitempty"`
+	DueDate    string `json:"due_date,omitempty"`
+	Priority   string `json:"priority,omitempty"`
+	CaseTypeID string `json:"case_type_id,omitempty"`
+	Stage      string `json:"stage,omitempty"`
+	AmountCents int64 `json:"amount_cents,omitempty"`
+	Body       string `json:"body,omitempty"`
+	Lifecycle  string `json:"lifecycle,omitempty"`
+	FieldKey   string `json:"field_key,omitempty"`
+	FieldValue string `json:"field_value,omitempty"`
 }
 
 // ActionRunner executes automation actions for a contact. It is shared by the
 // event-triggered path (AutomationWorker) and the segment-entry path
 // (SegmentAutomationWorker) so action semantics live in one place.
 type ActionRunner struct {
+	DB         *pgxpool.Pool
 	Core       *crmcore.Service
 	Lists      *lists.Service
 	Comms      *comms.Service
 	Membership *membership.Service
+	Tasks      *tasks.Service
+	Cases      *cases.Service
+	Pipeline   *pipeline.Service
 	Log        *slog.Logger
 }
 
@@ -190,6 +209,48 @@ func (r *ActionRunner) Run(ctx context.Context, actions []action, payload map[st
 				at = "automation"
 			}
 			_, _ = r.Core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: at, Subject: &subj})
+		case "create_task":
+			if r.Tasks != nil && a.Title != "" {
+				_, _ = r.Tasks.Create(ctx, tasks.Input{Title: a.Title, ContactID: contactID,
+					AssigneeID: a.AssigneeID, DueDate: a.DueDate, Priority: a.Priority}, "")
+			}
+		case "create_case":
+			if r.Cases != nil {
+				subj := a.Subject
+				if subj == "" {
+					subj = a.Title
+				}
+				_, _ = r.Cases.Create(ctx, cases.Input{ContactID: contactID, Subject: subj,
+					CaseTypeID: a.CaseTypeID, Priority: a.Priority, Details: a.Body})
+			}
+		case "create_opportunity":
+			if r.Pipeline != nil {
+				title := a.Title
+				if title == "" {
+					title = "Opportunity"
+				}
+				_, _ = r.Pipeline.Create(ctx, pipeline.Input{ContactID: contactID, Title: title,
+					Stage: a.Stage, AmountCents: a.AmountCents}, "")
+			}
+		case "send_sms":
+			if r.Comms != nil && a.TemplateID != "" {
+				_ = r.Comms.SendSMSToContact(ctx, contactID, a.TemplateID)
+			}
+		case "log_note":
+			var subj *string
+			if a.Subject != "" {
+				subj = &a.Subject
+			}
+			_, _ = r.Core.CreateNote(ctx, "contact", contactID, subj, a.Body, nil)
+		case "set_lifecycle":
+			if r.DB != nil && a.Lifecycle != "" {
+				_, _ = r.DB.Exec(ctx, `UPDATE contacts SET lifecycle_stage=$2, updated_at=now() WHERE id=$1`, contactID, a.Lifecycle)
+			}
+		case "set_custom_field":
+			if r.DB != nil && a.FieldKey != "" {
+				_, _ = r.DB.Exec(ctx, `UPDATE contacts SET custom = COALESCE(custom,'{}'::jsonb) || jsonb_build_object($2::text,$3::text), updated_at=now() WHERE id=$1`,
+					contactID, a.FieldKey, a.FieldValue)
+			}
 		default:
 			if r.Log != nil {
 				r.Log.Warn("unknown automation action", "type", a.Type)

@@ -550,6 +550,7 @@ type Membership struct {
 	LegacyTable       *string            `json:"legacy_table"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	LapsedEmittedAt   pgtype.Timestamptz `json:"lapsed_emitted_at"`
 }
 
 type MembershipForm struct {

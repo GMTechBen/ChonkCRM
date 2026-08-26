@@ -349,6 +349,9 @@ func registerVolunteer(api huma.API, d Deps) {
 			if err := d.Volunteer.LogHours(ctx, in.ID, in.Body.Hours, src, "", p.SubjectID, in.Body.Note); err != nil {
 				return nil, volunteerErr(err)
 			}
+			if d.Bus != nil {
+				d.Bus.Publish(ctx, "volunteer.hours_logged", map[string]any{"contact_id": in.ID, "hours": in.Body.Hours})
+			}
 			return nil, nil
 		})
 
