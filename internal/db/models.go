@@ -672,6 +672,17 @@ type OrderItem struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type OrgSetting struct {
+	ID         bool               `json:"id"`
+	OrgName    string             `json:"org_name"`
+	BrandColor string             `json:"brand_color"`
+	Currency   string             `json:"currency"`
+	Timezone   string             `json:"timezone"`
+	Address    []byte             `json:"address"`
+	RequireMfa bool               `json:"require_mfa"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type P2pPage struct {
 	ID             pgtype.UUID        `json:"id"`
 	Slug           string             `json:"slug"`

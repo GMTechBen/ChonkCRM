@@ -219,6 +219,19 @@ export interface CustomField { id: string; entity_type: string; field_group: str
 export interface ApiKey { id: string; name: string; prefix: string; permissions: string[]; last_used_at?: string; revoked_at?: string }
 export interface Webhook { id: string; url: string; events: string[]; is_active: boolean }
 export interface AutomationRule { id: string; name: string; trigger: string; is_active: boolean }
+export interface AdminRef { id: string; name: string }
+export interface AdminMemberRef { id: string; name: string; email: string }
+export interface UserDetail { id: string; email: string; display_name: string; is_active: boolean; mfa_enabled: boolean; roles: AdminRef[]; teams: AdminRef[]; created_at: string }
+export interface RoleDetail { id: string; name: string; description: string; is_system: boolean; permissions: string[]; member_count: number }
+export interface TeamDetail { id: string; name: string; description: string; chapter_id?: string; roles: AdminRef[]; members: AdminMemberRef[] }
+export interface FieldDetail { id: string; entity_type: string; field_group: string; key: string; label: string; data_type: string; is_required: boolean; is_active: boolean; options: string[]; weight: number }
+export interface KeyDetail { id: string; name: string; prefix: string; permissions: string[]; last_used_at?: string; revoked_at?: string; created_at: string }
+export interface WebhookDetail { id: string; url: string; events: string[]; is_active: boolean; created_at: string }
+export interface WebhookDelivery { event: string; status: string; attempts: number; response_code?: number }
+export interface ConnectorRun { status: string; detail: string; at: string }
+export interface ConnectorDetail { id: string; name: string; kind: string; config: Record<string, unknown>; is_active: boolean; runs: ConnectorRun[] }
+export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean }
+export interface AuditEntry { action: string; entity_type: string; entity_id: string; actor: string; at: string }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -347,6 +360,36 @@ export const api = {
     createCustomField: (body: { entity_type: string; key: string; label: string; data_type: string; is_required?: boolean }) =>
       post<CustomField>("/custom-fields", body),
     deleteCustomField: (id: string) => del<void>(`/custom-fields/${id}`),
+    // detail + edit
+    getUser: (id: string) => get<UserDetail>(`/users/${id}`),
+    createUser: (body: { email: string; display_name?: string; password: string; role_ids?: string[] }) => post<UserDetail>("/users", body),
+    updateUser: (id: string, body: { display_name?: string; is_active: boolean; role_ids?: string[] }) => patch<UserDetail>(`/users/${id}`, body),
+    setPassword: (id: string, password: string) => post<void>(`/users/${id}/set-password`, { password }),
+    deactivateUser: (id: string) => del<void>(`/users/${id}`),
+    createRole: (body: { name: string; description?: string }) => post<{ id: string }>("/roles", body),
+    getRole: (id: string) => get<RoleDetail>(`/roles/${id}`),
+    updateRole: (id: string, body: { name?: string; description?: string; permissions: string[] }) => patch<RoleDetail>(`/roles/${id}`, body),
+    deleteRole: (id: string) => del<void>(`/roles/${id}`),
+    createTeam: (body: { name: string; chapter_id?: string }) => post<{ id: string }>("/teams", body),
+    getTeam: (id: string) => get<TeamDetail>(`/teams/${id}`),
+    updateTeam: (id: string, body: { name?: string; description?: string; chapter_id?: string }) => patch<TeamDetail>(`/teams/${id}`, body),
+    deleteTeam: (id: string) => del<void>(`/teams/${id}`),
+    addTeamMember: (id: string, user_id: string) => post<void>(`/teams/${id}/members`, { user_id }),
+    removeTeamMember: (id: string, userId: string) => del<void>(`/teams/${id}/members/${userId}`),
+    getField: (id: string) => get<FieldDetail>(`/custom-fields/${id}`),
+    updateField: (id: string, body: { label?: string; data_type?: string; is_required: boolean; is_active: boolean; options?: string[]; weight?: number }) => patch<FieldDetail>(`/custom-fields/${id}`, body),
+    getKey: (id: string) => get<KeyDetail>(`/api-keys/${id}`),
+    updateKey: (id: string, body: { name?: string; permissions: string[] }) => patch<KeyDetail>(`/api-keys/${id}`, body),
+    getWebhook: (id: string) => get<WebhookDetail>(`/webhooks/${id}`),
+    updateWebhook: (id: string, body: { url?: string; events: string[]; is_active: boolean }) => patch<WebhookDetail>(`/webhooks/${id}`, body),
+    webhookDeliveries: (id: string) => get<WebhookDelivery[]>(`/webhooks/${id}/deliveries`),
+    getConnector: (id: string) => get<ConnectorDetail>(`/connectors/${id}`),
+    updateConnector: (id: string, body: { name?: string; config?: Record<string, unknown>; is_active: boolean }) => patch<ConnectorDetail>(`/connectors/${id}`, body),
+    deleteConnector: (id: string) => del<void>(`/connectors/${id}`),
+    runConnector: (id: string) => post<{ detail: string }>(`/connectors/${id}/run`, {}),
+    orgSettings: () => get<OrgSettings>("/org-settings"),
+    saveOrgSettings: (body: OrgSettings) => put<OrgSettings>("/org-settings", body),
+    auditLog: (limit = 100) => get<AuditEntry[]>(`/audit-log?limit=${limit}`),
   },
   fundraising: {
     funds: () => get<Fund[]>("/funds"),

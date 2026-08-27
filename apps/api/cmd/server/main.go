@@ -68,6 +68,7 @@ func run() error {
 		Geo:         providers.Geo,
 		Tiers:       providers.Tiers,
 		Dashboards:  providers.Dashboards,
+		Admin:       providers.Admin,
 		AI:          providers.AI,
 		Bus:         providers.Bus,
 		Connectors:  providers.Connectors,

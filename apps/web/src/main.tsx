@@ -42,6 +42,11 @@ import { Automations } from "./pages/Automations";
 import { TierLadders } from "./pages/TierLadders";
 import { AskAI } from "./pages/AskAI";
 import { Settings } from "./pages/Settings";
+import { UserDetail } from "./pages/settings/UserDetail";
+import { RoleDetail } from "./pages/settings/RoleDetail";
+import { TeamDetail } from "./pages/settings/TeamDetail";
+import { WebhookDetail } from "./pages/settings/WebhookDetail";
+import { ConnectorDetail } from "./pages/settings/ConnectorDetail";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { token } from "./lib/api";
@@ -99,6 +104,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/comms" element={<RequireAuth><Comms /></RequireAuth>} />
           <Route path="/ask-ai" element={<RequireAuth><AskAI /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+          <Route path="/settings/users/:id" element={<RequireAuth><UserDetail /></RequireAuth>} />
+          <Route path="/settings/roles/:id" element={<RequireAuth><RoleDetail /></RequireAuth>} />
+          <Route path="/settings/teams/:id" element={<RequireAuth><TeamDetail /></RequireAuth>} />
+          <Route path="/settings/webhooks/:id" element={<RequireAuth><WebhookDetail /></RequireAuth>} />
+          <Route path="/settings/connectors/:id" element={<RequireAuth><ConnectorDetail /></RequireAuth>} />
         </Routes>
       </BrowserRouter>
       <Toaster richColors position="top-right" />
