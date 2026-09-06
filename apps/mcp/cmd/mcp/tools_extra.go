@@ -46,6 +46,10 @@ func registerExtra(s *server.MCPServer, c *client) {
 		func(r H) any { return map[string]any{} })
 	delT(s, c, "cancel_registration", "Cancel an event registration.",
 		[]toolOpt{reqStr("id", "Registration UUID")}, func(r H) string { return "/registrations/" + pth(str(r, "id")) })
+	postT(s, c, "add_shift", "Add a shift to a volunteer opportunity (opens it for signups). start_at is RFC3339.",
+		[]toolOpt{reqStr("id", "Opportunity UUID"), reqStr("start_at", "Start time, RFC3339 e.g. 2026-05-01T09:00:00Z"), optNum("capacity", "Max volunteers (0 = unlimited)"), optStr("role_id", "Volunteer role UUID")},
+		func(r H) string { return "/opportunities/" + pth(str(r, "id")) + "/shifts" },
+		func(r H) any { return nonEmpty(map[string]any{"start_at": str(r, "start_at"), "capacity": num(r, "capacity"), "role_id": str(r, "role_id")}) })
 	idGet(s, c, "shift_signups", "The signup roster for a volunteer shift.", "/shifts/%s/signups")
 	postT(s, c, "signup_for_shift", "Sign a contact up for a volunteer shift.",
 		[]toolOpt{reqStr("id", "Shift UUID"), reqStr("contact_id", "Contact UUID")},
