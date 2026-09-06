@@ -295,6 +295,11 @@ func registerFundraising(api huma.API, d Deps) {
 			return nil, fundErr(err)
 		}
 		_ = Audit(ctx, d.DB, "update", "matching_gifts", mg.ID, nil)
+		if d.Bus != nil && in.Body.Status != "" {
+			d.Bus.Publish(ctx, "matching_gift."+in.Body.Status, map[string]any{
+				"matching_gift_id": mg.ID, "amount_cents": mg.AmountCents, "employer_name": mg.EmployerName,
+			})
+		}
 		return &struct{ Body fundraising.MatchingGift }{Body: *mg}, nil
 	})
 

@@ -177,6 +177,54 @@ func registerPortal(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "portal-recurring", Method: http.MethodGet, Path: "/portal/recurring",
+		Summary: "My recurring gifts", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []fundraising.RecurringPlan }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, err := d.Fundraising.ListRecurring(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.RecurringPlan }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-cancel-recurring", Method: http.MethodPost, Path: "/portal/recurring/{id}/cancel",
+		Summary: "Cancel one of my recurring gifts", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body fundraising.RecurringPlan }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Ownership check: the plan must belong to the calling constituent.
+		plans, err := d.Fundraising.ListRecurring(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		owned := false
+		for _, p := range plans {
+			if p.ID == in.ID {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			return nil, huma.Error404NotFound("recurring plan not found")
+		}
+		cancelled := "cancelled"
+		p, err := d.Fundraising.UpdateRecurringPlan(ctx, in.ID, fundraising.RecurringUpdateInput{Status: &cancelled})
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body fundraising.RecurringPlan }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "portal-gift-cards", Method: http.MethodGet, Path: "/portal/gift-cards",
 		Summary: "My gift cards", Tags: []string{"portal"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []giftcards.GiftCard }, error) {

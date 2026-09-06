@@ -62,6 +62,7 @@ export interface Order { id: string; status: string; total_cents: number; curren
 export interface Membership { id: string; type_name: string; status: string; end_date?: string }
 export interface GiftCard { id: string; code: string; balance_cents: number; initial_cents: number; currency: string; status: string; scope: string; expires_at?: string }
 export interface CommPref { topic: string; channel: string; subscribed: boolean }
+export interface RecurringPlan { id: string; amount_cents: number; currency: string; frequency: string; status: string; next_run_at?: string; processor: string }
 export interface Registration { id: string; contact_name?: string; status: string; amount_cents: number }
 export interface Cert { name: string; expires_at?: string }
 export interface Badge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
@@ -105,6 +106,8 @@ export const api = {
   giving: () => request<Order[]>("/portal/giving"),
   memberships: () => request<Membership[]>("/portal/memberships"),
   giftCards: () => request<GiftCard[]>("/portal/gift-cards"),
+  recurring: () => request<RecurringPlan[]>("/portal/recurring"),
+  cancelRecurring: (id: string) => request<RecurringPlan>(`/portal/recurring/${id}/cancel`, { method: "POST" }),
   preferences: () => request<CommPref[]>("/portal/preferences"),
   setPreference: (body: { topic: string; channel: string; subscribed: boolean }) =>
     request<void>("/portal/preferences", { method: "POST", body: JSON.stringify(body) }),

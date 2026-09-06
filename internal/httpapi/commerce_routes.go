@@ -256,6 +256,11 @@ func registerCommerce(api huma.API, d Deps) {
 			return nil, commerceErr(err)
 		}
 		_ = Audit(ctx, d.DB, "create", "shipments", in.ID, nil)
+		if d.Bus != nil {
+			d.Bus.Publish(ctx, "fulfillment.shipped", map[string]any{
+				"order_id": in.ID, "carrier": in.Body.Carrier, "tracking": in.Body.Tracking,
+			})
+		}
 		return &struct{ Body *commerce.Fulfillment }{Body: f}, nil
 	})
 
@@ -474,6 +479,8 @@ func registerCommerce(api huma.API, d Deps) {
 		}
 	}, error) {
 		// Resolve an optional gift card to a credit that offsets the store charge.
+		// The credit is capped at the post-promo total so a gift card + promo can
+		// never redeem more than the order is actually worth.
 		var credit int64
 		if in.Body.GiftCardCode != "" && d.GiftCards != nil {
 			card, err := d.GiftCards.GetByCode(ctx, in.Body.GiftCardCode)
@@ -489,9 +496,20 @@ func registerCommerce(api huma.API, d Deps) {
 			}
 			var price int64
 			_ = d.DB.QueryRow(ctx, `SELECT price_cents FROM product_variants WHERE id=$1`, in.Body.VariantID).Scan(&price)
-			credit = price * int64(qty)
+			subtotal := price * int64(qty)
+			if in.Body.PromoCode != "" {
+				// Ignore preview errors here; PublicBuy re-validates the promo and
+				// rejects an invalid code before any redemption happens.
+				if disc, derr := d.Commerce.PreviewPromo(ctx, in.Body.PromoCode, subtotal); derr == nil {
+					subtotal -= disc
+				}
+			}
+			credit = subtotal
 			if credit > card.BalanceCents {
 				credit = card.BalanceCents
+			}
+			if credit < 0 {
+				credit = 0
 			}
 		}
 		o, err := d.Commerce.PublicBuy(ctx, in.Body.VariantID, in.Body.Quantity, in.Body.Email,

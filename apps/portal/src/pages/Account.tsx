@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, type DashboardConfig, type ProfileSettings, type CommPref } from "../lib/api";
+import { api, type DashboardConfig, type ProfileSettings, type CommPref, type RecurringPlan } from "../lib/api";
 import { ACCENTS, accentVars } from "../lib/theme";
 import { Widget, WIDGET_CATALOG, type WidgetData } from "../components/widgets";
 
@@ -108,6 +108,8 @@ export function Account() {
             </ul>
           </div>
         )}
+
+        <RecurringCard />
 
         <PreferencesCard />
 
@@ -286,6 +288,41 @@ function PreferencesCard() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const RECUR_STATUS: Record<string, string> = { active: "text-emerald-600", paused: "text-amber-600", cancelled: "text-slate-400", failed: "text-rose-600" };
+
+function RecurringCard() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["portal-recurring"], queryFn: api.recurring });
+  const cancel = useMutation({
+    mutationFn: (id: string) => api.cancelRecurring(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["portal-recurring"] }),
+  });
+  const plans = (q.data ?? []).filter((p) => p.status !== "cancelled");
+  if (plans.length === 0) return null;
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  return (
+    <div className="card mt-5 p-5">
+      <h2 className="text-sm font-semibold text-slate-900">🔁 Recurring gifts</h2>
+      <p className="mt-1 text-xs text-slate-400">Your ongoing support. You can cancel anytime.</p>
+      <ul className="mt-3 space-y-2">
+        {plans.map((p: RecurringPlan) => (
+          <li key={p.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
+            <div>
+              <p className="font-semibold text-slate-900">{money(p.amount_cents)}<span className="text-xs font-normal text-slate-400">/{p.frequency}</span></p>
+              <p className={`text-xs ${RECUR_STATUS[p.status] ?? "text-slate-400"}`}>{p.status}{p.next_run_at ? ` · next ${new Date(p.next_run_at).toLocaleDateString()}` : ""}</p>
+            </div>
+            {p.status === "active" && (
+              <button onClick={() => { if (confirm("Cancel this recurring gift?")) cancel.mutate(p.id); }}
+                disabled={cancel.isPending}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
