@@ -41,6 +41,7 @@ func main() {
 	registerVolunteer(s, c)
 	registerComms(s, c)
 	registerOps(s, c)
+	registerExtra(s, c)
 	registerAI(s, c)
 
 	if err := server.ServeStdio(s); err != nil {

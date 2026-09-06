@@ -55,13 +55,18 @@ func (a *APIKeyAuth) Generate(ctx context.Context, name string, permissions []st
 	return id, full, nil
 }
 
-// Verify resolves a raw API key to a Principal.
+// Verify resolves a raw API key to a Principal. The principal's SubjectID is the
+// staff user who owns the key (api_keys.created_by), not the key id itself — so
+// actor-attributed writes (notes.author_id, tasks.assignee_id, activities.
+// created_by, …) reference a real users row. When a key has no owner, SubjectID
+// is empty and those FK columns fall back to NULL (all such inserts use
+// NULLIF(...,'')).
 func (a *APIKeyAuth) Verify(ctx context.Context, raw string) (*ports.Principal, error) {
-	var id, chapterID string
+	var id, chapterID, ownerID string
 	var perms []string
 	err := a.db.QueryRow(ctx,
-		`SELECT id::text, permissions, COALESCE(chapter_id::text,'') FROM api_keys
-		 WHERE key_hash=$1 AND revoked_at IS NULL`, hashKey(raw)).Scan(&id, &perms, &chapterID)
+		`SELECT id::text, permissions, COALESCE(chapter_id::text,''), COALESCE(created_by::text,'') FROM api_keys
+		 WHERE key_hash=$1 AND revoked_at IS NULL`, hashKey(raw)).Scan(&id, &perms, &chapterID, &ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInvalidCredentials
 	}
@@ -69,7 +74,7 @@ func (a *APIKeyAuth) Verify(ctx context.Context, raw string) (*ports.Principal, 
 		return nil, err
 	}
 	_, _ = a.db.Exec(ctx, `UPDATE api_keys SET last_used_at=now() WHERE id=$1`, id)
-	p := &ports.Principal{SubjectID: id, Kind: "apikey", Permissions: perms, MFAVerified: true}
+	p := &ports.Principal{SubjectID: ownerID, Kind: "apikey", Permissions: perms, MFAVerified: true}
 	if chapterID != "" {
 		p.ChapterScopes = []string{chapterID}
 	}
