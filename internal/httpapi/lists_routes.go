@@ -35,6 +35,32 @@ func registerLists(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "update-list", Method: http.MethodPatch, Path: "/lists/{id}",
+		Summary: "Update a list or smart segment", Tags: []string{"lists"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name        string         `json:"name"`
+			Description *string        `json:"description,omitempty"`
+			Filter      map[string]any `json:"filter,omitempty"`
+			ChapterID   *string        `json:"chapter_id,omitempty"`
+		}
+	}) (*struct{ Body lists.List }, error) {
+		if _, err := requirePermission(ctx, "contacts.write"); err != nil {
+			return nil, err
+		}
+		l, err := d.Lists.Update(ctx, in.ID, in.Body.Name, in.Body.Description, in.Body.Filter, in.Body.ChapterID)
+		if err != nil {
+			if errors.Is(err, lists.ErrNotFound) {
+				return nil, huma.Error404NotFound("not found")
+			}
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+		_ = Audit(ctx, d.DB, "update", "lists", l.ID, nil)
+		return &struct{ Body lists.List }{Body: *l}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "list-lists", Method: http.MethodGet, Path: "/lists",
 		Summary: "List all lists/segments (with counts)", Tags: []string{"lists"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []lists.List }, error) {

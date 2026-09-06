@@ -13,10 +13,13 @@ export const token = {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("Content-Type", "application/json");
+  // Public endpoints are anonymous — never send the staff token (it would also
+  // trip the wildcard-CORS preflight, which doesn't allow Authorization).
+  const isPublic = path.startsWith("/public/");
   const t = token.get();
-  if (t) headers.set("Authorization", `Bearer ${t}`);
+  if (t && !isPublic) headers.set("Authorization", `Bearer ${t}`);
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (res.status === 401) {
+  if (res.status === 401 && !isPublic) {
     token.clear();
     if (!location.pathname.startsWith("/login")) location.href = "/login";
   }
@@ -41,13 +44,25 @@ const del = <T>(p: string) => request<T>(p, { method: "DELETE" });
 export interface TokenResponse { access_token?: string; mfa_required: boolean; mfa_token?: string }
 export interface Me { subject_id: string; kind: string; email: string; roles: string[]; permissions: string[]; chapter_scopes: string[] | null }
 
+export type ContactInput = Partial<{
+  kind: string; first_name: string; last_name: string; org_name: string; display_name: string;
+  lifecycle_stage: string; source: string; birth_date: string; is_deceased: boolean;
+  preferred_channel: string; primary_chapter_id: string;
+  do_not_email: boolean; do_not_phone: boolean; do_not_sms: boolean;
+  custom: Record<string, unknown>;
+  emails: { address: string; is_primary?: boolean }[];
+  phones: { number_e164: string; is_primary?: boolean }[];
+  addresses: Address[];
+}>;
 export interface Email { address: string; is_primary?: boolean }
 export interface Phone { number_e164: string; is_primary?: boolean }
-export interface Address { line1?: string; city?: string; region?: string; postal_code?: string }
+export interface Address { line1?: string; line2?: string; city?: string; region?: string; postal_code?: string; country?: string }
 export interface Contact {
   id: string; kind: string; display_name: string;
   first_name?: string; last_name?: string; org_name?: string;
-  lifecycle_stage?: string; do_not_email: boolean; primary_chapter_id?: string;
+  lifecycle_stage?: string; source?: string; birth_date?: string; preferred_channel?: string;
+  is_minor?: boolean; is_deceased?: boolean; do_not_email: boolean; do_not_phone?: boolean; do_not_sms?: boolean;
+  primary_chapter_id?: string;
   custom: Record<string, unknown>;
   emails?: Email[]; phones?: Phone[]; addresses?: Address[]; tag_ids?: string[];
 }
@@ -55,16 +70,23 @@ export interface SearchResult { contacts: Contact[]; total: number; limit: numbe
 export interface DupGroup { reason: string; key: string; contacts: { id: string; display_name: string }[] }
 export interface Note { id: string; subject?: string; body: string; created_at: string }
 export interface Activity { id: string; type: string; subject?: string; body?: string; direction?: string; occurred_at: string }
+export interface ContactHistoryEntry { action: string; actor: string; changes?: Record<string, { from: unknown; to: unknown }>; at: string }
+export interface EmailSend { id: string; subject: string; status: string; created_at: string; opened_at?: string; clicked_at?: string; bounced?: boolean; unsubbed?: boolean }
+export interface SmsSend { id: string; body: string; status: string; created_at: string }
 export interface RelationshipView { id: string; other_contact_id: string; other_name: string; role: string; is_active: boolean }
-export interface Tag { id: string; name: string; label: string; color?: string }
+export interface Tag { id: string; name: string; label: string; color?: string; used_for?: string }
+export interface RelType { id: string; name_a_b: string; name_b_a: string; is_active: boolean }
 export interface List { id: string; name: string; kind: string; count: number; filter: Record<string, unknown> }
 export interface Member { id: string; display_name: string }
 
-export interface Fund { id: string; name: string; code?: string; is_deductible: boolean }
+export interface Fund { id: string; name: string; code?: string; gl_code?: string; chapter_id?: string; is_deductible: boolean; is_active?: boolean }
 export interface Campaign { id: string; name: string; description?: string; goal_cents: number; raised_cents: number; status: string; start_date?: string; end_date?: string }
 export interface OrderItem { kind: string; amount_cents: number; fund_id?: string }
 export interface Payment { id: string; amount_cents: number; method: string; status: string; net_cents: number }
-export interface Order { id: string; contact_id?: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[] }
+export interface Receipt { id: string; contact_id: string; contact_name?: string; order_id?: string; kind: string; deductible_cents: number; currency: string; period_year?: number; issued_at?: string; created_at: string }
+export interface SoftCredit { id: string; payment_id: string; contact_id: string; contact_name: string; amount_cents: number; type: string }
+export interface MatchingGift { id: string; payment_id: string; donor_name?: string; employer_contact_id?: string; employer_name?: string; amount_cents: number; status: string }
+export interface Order { id: string; contact_id?: string; status: string; total_cents: number; currency: string; source?: string; created_at: string; items?: OrderItem[]; payments?: Payment[]; soft_credits?: SoftCredit[]; matching_gifts?: MatchingGift[] }
 export interface DonationInput { contact_id: string; amount_cents: number; fund_id?: string; campaign_id?: string; method?: string }
 export interface SummaryBucket { key: string; label: string; cents: number; count: number }
 export interface Summary { total_cents: number; count: number; by_fund: SummaryBucket[]; by_campaign: SummaryBucket[] }
@@ -79,18 +101,45 @@ export interface MembershipForm {
   type_ids: string[]; config: Record<string, unknown>;
 }
 export interface P2PPage { id: string; slug: string; title: string; owner_name: string; goal_cents: number; raised_cents: number }
-export interface MembershipType { id: string; name: string; tier?: string; price_cents: number; duration_unit: string }
-export interface Membership { id: string; contact_id: string; type_name: string; tier?: string; status: string; join_date?: string; start_date?: string; end_date?: string; auto_renew: boolean }
+export interface MembershipType {
+  id: string; name: string; tier?: string; description?: string; price_cents: number; currency?: string;
+  duration_unit: string; duration_interval?: number; auto_renew_default?: boolean; grace_days?: number;
+  default_fund_id?: string; is_active?: boolean;
+}
+export type MembershipTypeInput = Partial<Omit<MembershipType, "id" | "currency">>;
+export interface Membership { id: string; contact_id: string; type_id?: string; type_name: string; tier?: string; status: string; join_date?: string; start_date?: string; end_date?: string; auto_renew: boolean; source?: string }
+export type MembershipInput = Partial<{ type_id: string; auto_renew: boolean; status_override: string; start_date: string; end_date: string; source: string }>;
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
-export interface EventItem { id: string; slug: string; title: string; event_type?: string; status: string; capacity: number; registered: number; start_at?: string; location?: string; prices?: EventPrice[] }
-export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string }
-export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; on_hand: number }
-export interface Product { id: string; slug: string; name: string; kind: string; is_active: boolean; variants?: ProductVariant[] }
+export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[] }
+export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; chapter_id: string; status: string }>;
+export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string; created_at?: string }
+export interface GiftCard {
+  id: string; code: string; initial_cents: number; balance_cents: number; currency: string;
+  status: string; scope: string; scope_ids: string[];
+  recipient_contact_id?: string; recipient_email?: string; recipient_name?: string; message?: string;
+  issued_at: string; expires_at?: string; created_at: string;
+}
+export interface GiftCardTxn { id: string; kind: string; amount_cents: number; balance_after_cents: number; order_id?: string; note?: string; created_at: string }
+export type GiftCardIssue = { amount_cents: number; currency?: string; scope?: string; scope_ids?: string[]; recipient_email?: string; recipient_name?: string; message?: string; expires_at?: string };
+export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; compare_at_cents?: number; on_hand: number }
+export interface Product { id: string; slug: string; name: string; description?: string; kind: string; fund_id?: string; is_active: boolean; variants?: ProductVariant[] }
+export interface Shipment { id: string; carrier?: string; tracking?: string; shipped_at?: string; created_at: string }
+export interface Fulfillment { id: string; order_id: string; status: string; shipments: Shipment[]; created_at: string }
+export interface FulfillmentRow { order_id: string; contact_name: string; item_count: number; total_cents: number; status: string; created_at: string }
+export interface PromoCode { id: string; code: string; description?: string; discount_type: string; discount_value: number; max_uses: number; used_count: number; active_from?: string; active_to?: string; is_active: boolean }
+export type PromoInput = { code: string; description?: string; discount_type?: string; discount_value?: number; max_uses?: number; active_from?: string; active_to?: string; is_active?: boolean };
 export interface VolNamed { id: string; name: string }
 export interface VolCert { id: string; name: string; status: string; expires_at?: string }
 export interface VolSummary { skills: VolNamed[]; certs: VolCert[]; hours_total: number }
-export interface Opportunity { id: string; title: string; type: string; needed_count: number; is_active: boolean }
+export interface Opportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean }
+export interface ShiftView { id: string; start_at: string; end_at?: string; capacity: number; role_id?: string; role_name?: string; signup_count: number }
+export interface OpportunityDetail extends Opportunity { description?: string; starts_on?: string; shifts: ShiftView[] }
+export interface SignupRow { id: string; contact_id: string; contact_name: string; status: string; checked_in_at?: string }
+export interface VolProfile { interests: string; availability: string; emergency_name: string; emergency_phone: string; waiver_signed: boolean; waiver_signed_at?: string }
 export interface MsgTemplate { id: string; name: string; channel: string; subject?: string; body: string; design?: unknown }
+export interface CommPref { topic: string; channel: string; subscribed: boolean }
+export interface SuppressionRow { contact_id: string; contact_name: string; email: string; reason: string; at?: string }
+export interface EnrollmentRow { contact_id: string; contact_name: string; status: string; current_step: number; next_run_at?: string; updated_at: string }
 export interface JourneyStep { id: string; position: number; kind: string; config: Record<string, unknown> }
 export interface Journey { id: string; name: string; trigger_event?: string; is_active: boolean; steps?: JourneyStep[] }
 export interface DonorScore {
@@ -100,11 +149,20 @@ export interface DonorScore {
 }
 export interface SearchHit { contact_id: string; display_name: string; snippet: string; distance: number }
 export interface EmailDraft { subject: string; body: string }
-export interface AskResult { answer: string; sources: SearchHit[] }
+export interface AskResult { answer: string; sources: SearchHit[]; sql?: string; row_count?: number }
+export interface PublicDonationPage { slug: string; title: string; intro?: string; allow_recurring: boolean; config?: { preset_amounts?: number[]; currency?: string } }
+export interface DonateResult { order_id?: string; plan_id?: string; status: string; amount_cents: number; recurring: boolean }
+export interface RecurringPlan {
+  id: string; contact_id: string; contact_name?: string; amount_cents: number; currency: string;
+  frequency: string; interval_count: number; fund_id?: string; campaign_id?: string; processor: string;
+  status: string; next_run_at?: string; installments_total: number; installments_done: number; failure_count: number;
+}
+export type RecurringUpdate = Partial<{ amount_cents: number; status: string; frequency: string; interval_count: number; fund_id: string; campaign_id: string; next_run_at: string }>;
 export interface DashboardStats {
   raised_ytd_cents: number; raised_30d_cents: number; gifts_30d: number; donors_30d: number;
   active_members: number; active_recurring: number; recurring_monthly_cents: number;
   upcoming_events: number; total_contacts: number;
+  raised_range_cents: number; gifts_range: number; donors_range: number; avg_gift_range_cents: number;
 }
 export interface TrendPoint { month: string; cents: number; count: number }
 export interface RecentActivity { id: string; contact_id: string; contact_name: string; type: string; subject?: string; occurred_at: string }
@@ -180,7 +238,22 @@ export interface SurveyOptionCount { value: string; count: number }
 export interface SurveyQuestionStat { key: string; label: string; type: string; answers: number; options: SurveyOptionCount[] }
 export interface SurveyDayCount { day: string; count: number }
 export interface SurveyStats { response_count: number; by_day: SurveyDayCount[]; questions: SurveyQuestionStat[] }
-export interface ChapterStat { chapter_id: string; name: string; region: string; contacts: number; members: number; donors: number; revenue_cents: number; volunteer_hours: number }
+export interface ChapterStat {
+  chapter_id: string; slug: string; name: string; region: string;
+  contacts: number; members: number; donors: number; revenue_cents: number; volunteer_hours: number;
+  gifts: number; registrations: number; events: number; classes: number;
+  total_memberships: number; active_volunteers: number; sustainers: number; new_members: number;
+}
+export interface NamedRef { id: string; name: string; extra?: string }
+export interface ChapterGift { order_id: string; contact_id: string; contact_name: string; amount_cents: number; created_at: string }
+export interface ChapterEvent { id: string; title: string; start_at?: string }
+export interface ChapterDetail {
+  stat: ChapterStat;
+  recent_gifts: ChapterGift[];
+  upcoming_events: ChapterEvent[];
+  top_volunteers: NamedRef[];
+  new_member_list: NamedRef[];
+}
 export interface Automation {
   id: string; name: string; description: string; trigger: string; segment_id?: string;
   conditions: Record<string, unknown>[]; actions: Record<string, unknown>[];
@@ -233,6 +306,22 @@ export interface ConnectorDetail { id: string; name: string; kind: string; confi
 export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean }
 export interface AuditEntry { action: string; entity_type: string; entity_id: string; actor: string; at: string }
 
+// ---- Community Hub: content + access ----
+export interface Audience { entitlement: string; label: string; kind: string }
+export interface ContentSection { key: string; label: string; description?: string; icon?: string; sort: number; is_active: boolean }
+export interface ContentItem {
+  id: string; slug: string; section: string; title: string; summary?: string;
+  body: Record<string, unknown>; hero_image_id?: string; status: string;
+  audience: string[]; sort: number; published_at?: string; created_at: string; updated_at: string;
+}
+export interface ContentInput {
+  slug: string; section: string; title: string; summary?: string;
+  body?: Record<string, unknown>; status?: string; audience?: string[]; sort?: number;
+}
+export interface AccessGrant { id: string; contact_id: string; entitlement: string; source: string; note?: string; expires_at?: string; created_at: string }
+export interface BadgeDef { id: string; slug: string; name: string; description?: string; icon: string; category: string; criteria: Record<string, unknown>; tier: string; points: number; public_default: boolean; is_active: boolean; sort: number }
+export interface EarnedBadge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
+
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
   verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
@@ -244,21 +333,39 @@ export const api = {
       get<SearchResult>(`/contacts?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`),
     get: (id: string) => get<Contact>(`/contacts/${id}`),
     create: (body: Partial<Contact>) => post<Contact>("/contacts", body),
+    update: (id: string, body: ContactInput) => patch<Contact>(`/contacts/${id}`, body),
     notes: (id: string) => get<Note[]>(`/contacts/${id}/notes`),
     addNote: (id: string, subject: string, body: string) => post<Note>(`/contacts/${id}/notes`, { subject, body }),
     activities: (id: string) => get<Activity[]>(`/contacts/${id}/activities`),
     logActivity: (id: string, type: string, subject: string) => post<Activity>(`/contacts/${id}/activities`, { type, subject }),
     relationships: (id: string) => get<RelationshipView[]>(`/contacts/${id}/relationships`),
+    addRelationship: (id: string, body: { other_contact_id: string; type_id: string; description?: string }) => post<{ id: string }>(`/contacts/${id}/relationships`, body),
+    deleteRelationship: (relId: string) => del<void>(`/relationships/${relId}`),
+    history: (id: string) => get<ContactHistoryEntry[]>(`/contacts/${id}/history`),
+    emails: (id: string) => get<EmailSend[]>(`/contacts/${id}/emails`),
+    sms: (id: string) => get<SmsSend[]>(`/contacts/${id}/sms`),
+    resubscribe: (id: string) => post<void>(`/contacts/${id}/resubscribe`, {}),
     addTag: (id: string, tag_id: string) => post<void>(`/contacts/${id}/tags`, { tag_id }),
     duplicates: () => get<DupGroup[]>("/contacts/duplicates"),
     merge: (primaryId: string, duplicate_id: string) => post<Contact>(`/contacts/${primaryId}/merge`, { duplicate_id }),
   },
-  tags: { list: () => get<Tag[]>("/tags") },
+  tags: {
+    list: () => get<Tag[]>("/tags"),
+    create: (body: { name: string; label: string; color?: string; used_for?: string }) => post<Tag>("/tags", body),
+    update: (id: string, body: { label: string; color?: string; used_for?: string }) => patch<Tag>(`/tags/${id}`, body),
+  },
+  relationshipTypes: {
+    list: () => get<RelType[]>("/relationship-types"),
+    create: (body: { name_a_b: string; name_b_a: string }) => post<RelType>("/relationship-types", body),
+    update: (id: string, body: { name_a_b: string; name_b_a: string; is_active?: boolean }) => patch<RelType>(`/relationship-types/${id}`, body),
+  },
   lists: {
     all: () => get<List[]>("/lists"),
     members: (id: string) => get<Member[]>(`/lists/${id}/members`),
     create: (body: { name: string; kind?: string; filter?: Record<string, unknown>; description?: string }) =>
       post<List>("/lists", body),
+    update: (id: string, body: { name: string; description?: string; filter?: Record<string, unknown>; chapter_id?: string }) =>
+      patch<List>(`/lists/${id}`, body),
     previewSegment: (filter: Record<string, unknown>) =>
       post<{ count: number }>("/segments/preview-count", { filter }),
   },
@@ -271,12 +378,14 @@ export const api = {
     create: (body: TaskInput) => post<Task>("/tasks", body),
     update: (id: string, body: TaskInput) => patch<Task>(`/tasks/${id}`, body),
     complete: (id: string) => patch<Task>(`/tasks/${id}`, { status: "done" }),
+    delete: (id: string) => del<void>(`/tasks/${id}`),
   },
   pledges: {
     list: () => get<Pledge[]>("/pledges"),
     get: (id: string) => get<Pledge>(`/pledges/${id}`),
     stats: () => get<PledgeStats>("/reports/pledge-stats"),
     create: (body: { contact_id: string; amount_cents: number; installments: number; frequency?: string; start_date?: string; fund_id?: string; notes?: string }) => post<Pledge>("/pledges", body),
+    update: (id: string, body: { status?: string; notes?: string; fund_id?: string; campaign_id?: string }) => patch<Pledge>(`/pledges/${id}`, body),
     pay: (id: string, installmentId: string, method = "check") => post<void>(`/pledges/${id}/installments/${installmentId}/pay`, { method }),
   },
   cases: {
@@ -313,6 +422,28 @@ export const api = {
     submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
+  publicGiving: {
+    page: (slug: string) => get<PublicDonationPage>(`/public/donation-pages/${slug}`),
+    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string }) =>
+      post<DonateResult>("/public/donations", body),
+  },
+  publicEvents: {
+    get: (slug: string) => get<EventItem>(`/public/events/${slug}`),
+    register: (slug: string, body: { email: string; first_name?: string; last_name?: string; price_id?: string; method?: string; token?: string }) =>
+      post<{ status: string }>(`/public/events/${slug}/register`, body),
+  },
+  publicMemberships: {
+    types: () => get<MembershipType[]>("/public/membership-types"),
+    join: (body: { email: string; first_name?: string; last_name?: string; type_id: string; method?: string; token?: string }) =>
+      post<{ status: string; end_date?: string }>("/public/memberships/join", body),
+  },
+  publicStore: {
+    products: () => get<Product[]>("/public/products"),
+    buy: (body: { variant_id: string; quantity?: number; email: string; first_name?: string; last_name?: string; method?: string; token?: string; gift_card_code?: string; promo_code?: string }) =>
+      post<{ order_id: string; status: string; total_cents: number }>("/public/buy", body),
+    promoPreview: (code: string, subtotal_cents: number) =>
+      post<{ discount_cents: number }>("/public/promo-preview", { code, subtotal_cents }),
+  },
   automations: {
     list: () => get<Automation[]>("/automations"),
     get: (id: string) => get<Automation>(`/automations/${id}`),
@@ -336,12 +467,45 @@ export const api = {
     preview: (id: string) => get<TierResult>(`/tier-ladders/${id}/preview`),
     reconcile: (id: string) => post<TierResult>(`/tier-ladders/${id}/reconcile`, {}),
   },
+  content: {
+    sections: () => get<ContentSection[]>("/content-sections"),
+    upsertSection: (body: ContentSection) => put<ContentSection>("/content-sections", body),
+    deleteSection: (key: string) => del<void>(`/content-sections/${encodeURIComponent(key)}`),
+    list: (section?: string, status?: string) => {
+      const qs = new URLSearchParams();
+      if (section) qs.set("section", section);
+      if (status) qs.set("status", status);
+      const s = qs.toString();
+      return get<ContentItem[]>(`/content${s ? `?${s}` : ""}`);
+    },
+    get: (id: string) => get<ContentItem>(`/content/${id}`),
+    create: (body: ContentInput) => post<ContentItem>("/content", body),
+    update: (id: string, body: ContentInput) => put<ContentItem>(`/content/${id}`, body),
+    remove: (id: string) => del<void>(`/content/${id}`),
+  },
+  audiences: () => get<Audience[]>("/audiences"),
+  accessGrants: {
+    list: (contactId: string) => get<AccessGrant[]>(`/contacts/${contactId}/access-grants`),
+    add: (contactId: string, body: { entitlement: string; note?: string; expires_at?: string }) =>
+      post<AccessGrant>(`/contacts/${contactId}/access-grants`, body),
+    remove: (grantId: string) => del<void>(`/access-grants/${grantId}`),
+  },
+  badges: {
+    list: () => get<BadgeDef[]>("/badges"),
+    upsert: (b: Partial<BadgeDef>) => put<BadgeDef>("/badges", b),
+    remove: (id: string) => del<void>(`/badges/${id}`),
+    recompute: () => post<{ awarded: number }>("/badges/recompute", {}),
+    forContact: (contactId: string) => get<EarnedBadge[]>(`/contacts/${contactId}/badges`),
+    award: (contactId: string, badge_id: string) => post<EarnedBadge[]>(`/contacts/${contactId}/badges`, { badge_id }),
+    revoke: (contactId: string, badgeId: string) => del<void>(`/contacts/${contactId}/badges/${badgeId}`),
+  },
   grants: {
     list: () => get<Grant[]>("/grants"),
     get: (id: string) => get<Grant>(`/grants/${id}`),
     stats: () => get<GrantStats>("/reports/grant-stats"),
     create: (body: GrantInput) => post<Grant>("/grants", body),
     update: (id: string, body: GrantInput) => patch<Grant>(`/grants/${id}`, body),
+    delete: (id: string) => del<void>(`/grants/${id}`),
   },
   admin: {
     users: () => get<AdminUser[]>("/users"),
@@ -356,6 +520,8 @@ export const api = {
     createWebhook: (body: { url: string; events: string[] }) => post<Webhook>("/webhooks", body),
     deleteWebhook: (id: string) => del<void>(`/webhooks/${id}`),
     rules: () => get<AutomationRule[]>("/automation-rules"),
+    updateRule: (id: string, body: { name: string; trigger: string; conditions?: Record<string, unknown>[]; actions?: Record<string, unknown>[]; is_active?: boolean }) => patch<AutomationRule>(`/automation-rules/${id}`, body),
+    deleteRule: (id: string) => del<void>(`/automation-rules/${id}`),
     customFields: (entityType = "") => get<CustomField[]>(`/custom-fields${entityType ? `?entity_type=${entityType}` : ""}`),
     createCustomField: (body: { entity_type: string; key: string; label: string; data_type: string; is_required?: boolean }) =>
       post<CustomField>("/custom-fields", body),
@@ -397,6 +563,18 @@ export const api = {
     recordDonation: (body: DonationInput) => post<Order>("/donations", body),
     giving: (contactId: string) => get<Order[]>(`/contacts/${contactId}/giving`),
     getOrder: (id: string) => get<Order>(`/orders/${id}`),
+    contactReceipts: (contactId: string) => get<Receipt[]>(`/contacts/${contactId}/receipts`),
+    orderReceipt: (orderId: string) => get<Receipt | null>(`/orders/${orderId}/receipt`),
+    resendReceipt: (id: string) => post<Receipt>(`/receipts/${id}/resend`, {}),
+    issueAnnualReceipt: (contactId: string, year: number) => post<Receipt>(`/contacts/${contactId}/annual-receipt?year=${year}`, {}),
+    deleteDonationPage: (id: string) => del<void>(`/donation-pages/${id}`),
+    deleteP2P: (id: string) => del<void>(`/p2p/${id}`),
+    addSoftCredit: (orderId: string, body: { contact_id: string; amount_cents: number; type?: string }) => post<SoftCredit>(`/orders/${orderId}/soft-credits`, body),
+    deleteSoftCredit: (id: string) => del<void>(`/soft-credits/${id}`),
+    addMatchingGift: (orderId: string, body: { employer_contact_id?: string; amount_cents: number }) => post<MatchingGift>(`/orders/${orderId}/matching-gifts`, body),
+    updateMatchingGift: (id: string, body: { status?: string; amount_cents?: number }) => patch<MatchingGift>(`/matching-gifts/${id}`, body),
+    deleteMatchingGift: (id: string) => del<void>(`/matching-gifts/${id}`),
+    matchingGifts: (status = "all") => get<MatchingGift[]>(`/matching-gifts?status=${status}`),
     recentOrders: (limit = 100) => get<OrderRow[]>(`/orders?limit=${limit}`),
     getCampaign: (id: string) => get<CampaignDetail>(`/campaigns/${id}`),
     createCampaign: (body: { name: string; goal_cents?: number; chapter_id?: string }) =>
@@ -413,18 +591,53 @@ export const api = {
     createDonationPage: (body: Partial<DonationPage> & { slug: string; title: string }) =>
       post<DonationPage>("/donation-pages", body),
     p2pPages: () => get<P2PPage[]>("/p2p"),
+    createFund: (body: { name: string; code?: string; gl_code?: string; chapter_id?: string; is_deductible?: boolean }) => post<Fund>("/funds", body),
+    updateFund: (id: string, body: { name: string; code?: string; gl_code?: string; chapter_id?: string; is_deductible?: boolean; is_active?: boolean }) => patch<Fund>(`/funds/${id}`, body),
+    recurring: (status = "all") => get<RecurringPlan[]>(`/recurring?status=${status}`),
+    contactRecurring: (contactId: string) => get<RecurringPlan[]>(`/contacts/${contactId}/recurring`),
+    updateRecurring: (id: string, body: RecurringUpdate) => patch<RecurringPlan>(`/recurring/${id}`, body),
+    runRecurringDue: () => post<{ processed: number }>("/recurring/run-due", {}),
   },
   commerce: {
     products: () => get<Product[]>("/products"),
     createProduct: (body: { slug: string; name: string; kind?: string }) => post<Product>("/products", body),
-    addVariant: (id: string, body: { name?: string; sku?: string; price_cents: number; on_hand?: number }) =>
+    updateProduct: (id: string, body: { name: string; description?: string; kind?: string; fund_id?: string; is_active?: boolean }) =>
+      patch<Product>(`/products/${id}`, body),
+    addVariant: (id: string, body: { name?: string; sku?: string; price_cents: number; compare_at_cents?: number; on_hand?: number }) =>
       post<ProductVariant>(`/products/${id}/variants`, body),
+    updateVariant: (id: string, body: { name: string; price_cents: number; compare_at_cents?: number; sku?: string; on_hand?: number }) =>
+      patch<{ ok: boolean }>(`/variants/${id}`, body),
+    deleteProduct: (id: string) => del<void>(`/products/${id}`),
+    deleteVariant: (id: string) => del<void>(`/variants/${id}`),
+    // Fulfillment
+    fulfillmentQueue: (includeDone = false) => get<FulfillmentRow[]>(`/fulfillments?include_done=${includeDone}`),
+    fulfillment: (orderId: string) => get<Fulfillment | null>(`/orders/${orderId}/fulfillment`),
+    setFulfillmentStatus: (orderId: string, status: string) => patch<Fulfillment>(`/orders/${orderId}/fulfillment`, { status }),
+    addShipment: (orderId: string, body: { carrier?: string; tracking?: string }) => post<Fulfillment>(`/orders/${orderId}/shipments`, body),
+    // Promo codes
+    promoCodes: () => get<PromoCode[]>("/promo-codes"),
+    createPromo: (body: PromoInput) => post<PromoCode>("/promo-codes", body),
+    updatePromo: (id: string, body: PromoInput) => patch<PromoCode>(`/promo-codes/${id}`, body),
+    deletePromo: (id: string) => del<void>(`/promo-codes/${id}`),
+  },
+  giftCards: {
+    list: () => get<GiftCard[]>("/gift-cards"),
+    get: (id: string) => get<{ card: GiftCard; history: GiftCardTxn[] }>(`/gift-cards/${id}`),
+    issue: (body: GiftCardIssue) => post<GiftCard>("/gift-cards", body),
+    purchase: (body: GiftCardIssue & { token?: string }) => post<GiftCard>("/gift-cards/purchase", { ...body, method: "card", token: body.token ?? "tok_web" }),
+    adjust: (id: string, delta_cents: number, note: string) => post<GiftCard>(`/gift-cards/${id}/adjust`, { delta_cents, note }),
+    void: (id: string) => post<GiftCard>(`/gift-cards/${id}/void`, {}),
+    redeem: (body: { code: string; amount_cents: number; scope?: string; entity_id?: string }) =>
+      post<{ applied_cents: number; remaining_cents: number }>("/gift-cards/redeem", body),
+    balance: (code: string) => get<{ code: string; balance_cents: number; currency: string; status: string; scope: string }>(`/public/gift-cards/${encodeURIComponent(code)}`),
   },
   events: {
     list: () => get<EventItem[]>("/events"),
     get: (id: string) => get<EventItem>(`/events/${id}`),
     create: (body: { slug: string; title: string; event_type?: string; capacity?: number }) =>
       post<EventItem>("/events", body),
+    update: (id: string, body: EventInput) => patch<EventItem>(`/events/${id}`, body),
+    delete: (id: string) => del<void>(`/events/${id}`),
     addPrice: (id: string, label: string, amount_cents: number) =>
       post<EventPrice>(`/events/${id}/prices`, { label, amount_cents }),
     participants: (id: string) => get<Registration[]>(`/events/${id}/participants`),
@@ -442,6 +655,13 @@ export const api = {
       patch<MsgTemplate>(`/message-templates/${id}`, body),
     deleteTemplate: (id: string) => del<void>(`/message-templates/${id}`),
     sendEmail: (cid: string, template_id: string) => post<void>(`/contacts/${cid}/send-email`, { template_id }),
+    preferences: (cid: string) => get<CommPref[]>(`/contacts/${cid}/preferences`),
+    setPreference: (cid: string, body: { topic: string; channel: string; subscribed: boolean }) =>
+      post<void>(`/contacts/${cid}/preferences`, body),
+    suppressionList: () => get<SuppressionRow[]>("/reports/suppression-list"),
+    journeyEnrollments: (jid: string) => get<EnrollmentRow[]>(`/journeys/${jid}/enrollments`),
+    deleteJourney: (jid: string) => del<void>(`/journeys/${jid}`),
+    unenroll: (jid: string, contactId: string) => del<void>(`/journeys/${jid}/enrollments/${contactId}`),
     journeys: () => get<Journey[]>("/journeys"),
     getJourney: (id: string) => get<Journey>(`/journeys/${id}`),
     createJourney: (body: { name: string; trigger_event?: string }) => post<Journey>("/journeys", body),
@@ -458,12 +678,28 @@ export const api = {
     skills: () => get<VolNamed[]>("/skills"),
     certs: () => get<VolNamed[]>("/certifications"),
     createSkill: (name: string) => post<VolNamed>("/skills", { name }),
+    updateSkill: (id: string, name: string, category = "") => patch<VolNamed>(`/skills/${id}`, { name, category }),
     createCert: (name: string, valid_months: number) => post<VolNamed>("/certifications", { name, valid_months }),
+    updateCert: (id: string, name: string, valid_months = 0) => patch<VolNamed>(`/certifications/${id}`, { name, valid_months }),
+    roles: () => get<VolNamed[]>("/volunteer-roles"),
+    createRole: (name: string, description = "") => post<VolNamed>("/volunteer-roles", { name, description }),
+    updateRole: (id: string, name: string, description = "") => patch<VolNamed>(`/volunteer-roles/${id}`, { name, description }),
     attachSkill: (cid: string, skill_id: string) => post<void>(`/contacts/${cid}/skills`, { skill_id }),
     issueCert: (cid: string, certification_id: string) => post<void>(`/contacts/${cid}/certifications`, { certification_id, source: "manual" }),
     logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
     opportunities: () => get<Opportunity[]>("/opportunities"),
     createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
+    getOpportunity: (id: string) => get<OpportunityDetail>(`/opportunities/${id}`),
+    deleteOpportunity: (id: string) => del<void>(`/opportunities/${id}`),
+    deleteSkill: (id: string) => del<void>(`/skills/${id}`),
+    deleteRole: (id: string) => del<void>(`/volunteer-roles/${id}`),
+    updateOpportunity: (id: string, body: { title: string; type?: string; chapter_id?: string; location?: string; description?: string; needed_count?: number; starts_on?: string; is_active?: boolean }) => patch<OpportunityDetail>(`/opportunities/${id}`, body),
+    addShift: (opportunityId: string, body: { start_at: string; end_at?: string; capacity?: number; role_id?: string }) => post<{ id: string }>(`/opportunities/${opportunityId}/shifts`, body),
+    shiftSignups: (shiftId: string) => get<SignupRow[]>(`/shifts/${shiftId}/signups`),
+    signup: (shiftId: string, contactId: string) => post<{ id: string }>(`/shifts/${shiftId}/signup`, { contact_id: contactId }),
+    checkinSignup: (signupId: string, hours: number) => post<void>(`/signups/${signupId}/checkin`, { hours }),
+    profile: (cid: string) => get<VolProfile>(`/contacts/${cid}/volunteer-profile`),
+    updateProfile: (cid: string, body: VolProfile) => put<VolProfile>(`/contacts/${cid}/volunteer-profile`, body),
   },
   dashboard: {
     get: () => get<DashboardLayout>("/me/dashboard"),
@@ -471,13 +707,14 @@ export const api = {
     reset: () => del<void>("/me/dashboard"),
   },
   reports: {
-    dashboard: () => get<DashboardStats>("/reports/dashboard"),
+    dashboard: (days = 30) => get<DashboardStats>(`/reports/dashboard?days=${days}`),
     givingTrend: (months = 12) => get<TrendPoint[]>(`/reports/giving-trend?months=${months}`),
     activities: (limit = 20) => get<RecentActivity[]>(`/activities?limit=${limit}`),
     givingSummary: () => get<Summary>("/reports/giving-summary"),
     volunteerStats: () => get<VolunteerStats>("/reports/volunteer-stats"),
     retention: () => get<Retention>("/reports/retention"),
     chapters: () => get<ChapterStat[]>("/reports/chapters"),
+    chapterDetail: (id: string) => get<ChapterDetail>(`/reports/chapters/${id}`),
   },
   ai: {
     donorScore: (cid: string) => get<DonorScore>(`/contacts/${cid}/donor-score`),
@@ -486,7 +723,8 @@ export const api = {
       post<EmailDraft>(`/contacts/${cid}/draft-email`, { instruction }),
     search: (q: string, limit = 10) =>
       get<SearchHit[]>(`/ai/search?q=${encodeURIComponent(q)}&limit=${limit}`),
-    ask: (question: string) => post<AskResult>("/ai/ask", { question }),
+    ask: (question: string, contactId?: string) =>
+      post<AskResult>("/ai/ask", contactId ? { question, contact_id: contactId } : { question }),
     reindexContacts: () => post<{ indexed: number }>("/ai/reindex-contacts", {}),
   },
   membershipForms: {
@@ -497,11 +735,14 @@ export const api = {
   },
   memberships: {
     types: () => get<MembershipType[]>("/membership-types"),
+    createType: (body: MembershipTypeInput) => post<MembershipType>("/membership-types", body),
+    updateType: (id: string, body: MembershipTypeInput) => patch<MembershipType>(`/membership-types/${id}`, body),
     forContact: (contactId: string) => get<Membership[]>(`/contacts/${contactId}/memberships`),
     get: (id: string) => get<Membership>(`/memberships/${id}`),
     join: (contactId: string, typeId: string, method = "card") =>
       post<Membership>("/memberships", { contact_id: contactId, type_id: typeId, method, token: "tok_web" }),
     renew: (id: string) => post<Membership>(`/memberships/${id}/renew`, {}),
+    update: (id: string, body: MembershipInput) => patch<Membership>(`/memberships/${id}`, body),
     counts: () => get<Record<string, number>>("/reports/membership-counts"),
   },
 };

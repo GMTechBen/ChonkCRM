@@ -89,6 +89,7 @@ type EventInput struct {
 	StartAt     *time.Time `json:"start_at,omitempty"`
 	EndAt       *time.Time `json:"end_at,omitempty"`
 	Location    *string    `json:"location,omitempty"`
+	Status      *string    `json:"status,omitempty" enum:"draft,active,cancelled,completed"`
 }
 
 // RegisterInput registers a contact.
@@ -119,6 +120,40 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (*Event, error
 		in.StartAt, in.EndAt, in.Location).Scan(&id)
 	if err != nil {
 		return nil, err
+	}
+	return s.GetEvent(ctx, id)
+}
+
+// UpdateEvent updates a mutable event's fields (from the edit form).
+// DeleteEvent removes an event (and its dependent rows via FK cascade).
+func (s *Service) DeleteEvent(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM events WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) UpdateEvent(ctx context.Context, id string, in EventInput) (*Event, error) {
+	if in.Slug == "" || in.Title == "" {
+		return nil, &ValidationError{Msg: "slug and title are required"}
+	}
+	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
+	tag, err := s.db.Exec(ctx, `UPDATE events SET
+		slug=$2, title=$3, event_type=$4, description=$5,
+		chapter_id=NULLIF($6,'')::uuid, capacity=$7, has_waitlist=$8,
+		start_at=$9, end_at=$10, location=$11, status=COALESCE($12, status), updated_at=now()
+		WHERE id=$1`,
+		id, in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
+		in.StartAt, in.EndAt, in.Location, in.Status)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
 	}
 	return s.GetEvent(ctx, id)
 }

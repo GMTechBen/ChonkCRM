@@ -11,7 +11,7 @@ import (
 
 // Chonk's regional chapters (from the CiviCRM event-location list).
 var chapters = []struct{ name, slug, region string }{
-	{"Statewide", "statewide", "WA"},
+	{"All Chapters", "all-chapters", "Statewide"},
 	{"Cascades to Sound", "cascades-to-sound", "Central Puget Sound"},
 	{"West Sound", "west-sound", "Kitsap"},
 	{"South Sound", "south-sound", "Pierce/Thurston"},

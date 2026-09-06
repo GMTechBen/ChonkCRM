@@ -8,6 +8,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/opencrm/internal/domain/community"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
 )
@@ -51,6 +53,35 @@ func registerPublic(api huma.API, d Deps) {
 		return &struct{ Body publicgiving.P2PPage }{Body: *p}, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "public-profile", Method: http.MethodGet, Path: "/public/profiles/{slug}",
+		Summary: "Public community profile (high-level achievements only)", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Slug string `path:"slug"`
+	}) (*struct{ Body community.PublicProfile }, error) {
+		p, err := d.Community.PublicProfileBySlug(ctx, in.Slug)
+		if errors.Is(err, community.ErrProfileNotFound) {
+			return nil, huma.Error404NotFound("profile not found")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.PublicProfile }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "public-leaderboard", Method: http.MethodGet, Path: "/public/leaderboard",
+		Summary: "Community leaderboard (public profiles by points)", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Limit int `query:"limit"`
+	}) (*struct{ Body []community.LeaderRow }, error) {
+		rows, err := d.Community.Leaderboard(ctx, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []community.LeaderRow }{Body: rows}, nil
+	})
+
 	// ---- Public donation ----
 	huma.Register(api, huma.Operation{
 		OperationID: "public-donate", Method: http.MethodPost, Path: "/public/donations",
@@ -64,9 +95,28 @@ func registerPublic(api huma.API, d Deps) {
 		if !captcha.Verify(ctx, d.RecaptchaSecret, in.Body.CaptchaToken, "") {
 			return nil, huma.Error400BadRequest("captcha verification failed")
 		}
-		res, err := d.Public.Donate(ctx, in.Body.DonateInput)
+		// Resolve an optional gift card to a credit that offsets the amount charged.
+		b := in.Body.DonateInput
+		if b.GiftCardCode != "" && d.GiftCards != nil {
+			card, err := d.GiftCards.GetByCode(ctx, b.GiftCardCode)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity("gift card not found")
+			}
+			if card.Status != "active" || !giftcards.Applicable(card, "donations", "") {
+				return nil, huma.Error422UnprocessableEntity("gift card is not valid for donations")
+			}
+			b.GiftCardCreditCents = b.AmountCents
+			if b.GiftCardCreditCents > card.BalanceCents {
+				b.GiftCardCreditCents = card.BalanceCents
+			}
+		}
+		res, err := d.Public.Donate(ctx, b)
 		if err != nil {
 			return nil, publicErr(err)
+		}
+		// Decrement the card + log the redemption against the new order.
+		if b.GiftCardCreditCents > 0 {
+			_, _, _ = d.GiftCards.Redeem(ctx, b.GiftCardCode, b.GiftCardCreditCents, "donations", "", &res.OrderID, nil)
 		}
 		return &struct{ Body publicgiving.DonateResult }{Body: *res}, nil
 	})
@@ -82,25 +132,15 @@ func registerPublic(api huma.API, d Deps) {
 			FirstName string `json:"first_name,omitempty"`
 			LastName  string `json:"last_name,omitempty"`
 		}
-	}) (*struct {
-		Body struct {
-			AccessToken string `json:"access_token"`
-		}
-	}, error) {
-		tok, err := d.Constituent.Register(ctx, in.Body.Email, in.Body.Password, in.Body.FirstName, in.Body.LastName)
+	}) (*struct{ Body constituentTokens }, error) {
+		res, err := d.Constituent.Register(ctx, in.Body.Email, in.Body.Password, in.Body.FirstName, in.Body.LastName)
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
 				return nil, huma.Error422UnprocessableEntity("email and password required")
 			}
 			return nil, huma.Error409Conflict("account already exists")
 		}
-		out := &struct {
-			Body struct {
-				AccessToken string `json:"access_token"`
-			}
-		}{}
-		out.Body.AccessToken = tok
-		return out, nil
+		return &struct{ Body constituentTokens }{Body: constituentTokens{AccessToken: res.AccessToken, RefreshToken: res.RefreshToken}}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -111,23 +151,106 @@ func registerPublic(api huma.API, d Deps) {
 			Email    string `json:"email" format:"email"`
 			Password string `json:"password"`
 		}
-	}) (*struct {
-		Body struct {
-			AccessToken string `json:"access_token"`
-		}
-	}, error) {
-		tok, err := d.Constituent.Login(ctx, in.Body.Email, in.Body.Password)
+	}) (*struct{ Body constituentTokens }, error) {
+		res, err := d.Constituent.Login(ctx, in.Body.Email, in.Body.Password)
 		if err != nil {
 			return nil, huma.Error401Unauthorized("invalid credentials")
 		}
-		out := &struct {
-			Body struct {
-				AccessToken string `json:"access_token"`
-			}
-		}{}
-		out.Body.AccessToken = tok
-		return out, nil
+		return &struct{ Body constituentTokens }{Body: constituentTokens{AccessToken: res.AccessToken, RefreshToken: res.RefreshToken}}, nil
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-refresh", Method: http.MethodPost, Path: "/public/auth/refresh",
+		Summary: "Exchange a refresh token for a new access token", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+	}) (*struct{ Body constituentTokens }, error) {
+		res, err := d.Constituent.Refresh(ctx, in.Body.RefreshToken)
+		if err != nil {
+			return nil, huma.Error401Unauthorized("invalid refresh token")
+		}
+		return &struct{ Body constituentTokens }{Body: constituentTokens{AccessToken: res.AccessToken, RefreshToken: res.RefreshToken}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-logout", Method: http.MethodPost, Path: "/public/auth/logout",
+		Summary: "Revoke a refresh token", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		if err := d.Constituent.Revoke(ctx, in.Body.RefreshToken); err != nil {
+			return nil, err
+		}
+		return &struct{ Body statusBody }{Body: statusBody{Status: "ok"}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-verify-email", Method: http.MethodPost, Path: "/public/auth/verify-email",
+		Summary: "Confirm an email with a verification token", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Token string `json:"token"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		if err := d.Constituent.VerifyEmail(ctx, in.Body.Token); err != nil {
+			return nil, huma.Error400BadRequest("invalid or expired token")
+		}
+		return &struct{ Body statusBody }{Body: statusBody{Status: "verified"}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-resend-verification", Method: http.MethodPost, Path: "/public/auth/resend-verification",
+		Summary: "Resend the email verification link", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Email string `json:"email" format:"email"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		_ = d.Constituent.ResendVerification(ctx, in.Body.Email)
+		return &struct{ Body statusBody }{Body: statusBody{Status: "sent"}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-forgot-password", Method: http.MethodPost, Path: "/public/auth/forgot-password",
+		Summary: "Request a password-reset email", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Email string `json:"email" format:"email"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		_ = d.Constituent.RequestPasswordReset(ctx, in.Body.Email)
+		return &struct{ Body statusBody }{Body: statusBody{Status: "sent"}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "constituent-reset-password", Method: http.MethodPost, Path: "/public/auth/reset-password",
+		Summary: "Set a new password from a reset token", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Token       string `json:"token"`
+			NewPassword string `json:"new_password"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		if err := d.Constituent.ResetPassword(ctx, in.Body.Token, in.Body.NewPassword); err != nil {
+			return nil, huma.Error400BadRequest("invalid or expired token")
+		}
+		return &struct{ Body statusBody }{Body: statusBody{Status: "reset"}}, nil
+	})
+}
+
+// constituentTokens is the access+refresh pair returned by register/login/refresh.
+type constituentTokens struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+// statusBody is a simple {status} response for action endpoints.
+type statusBody struct {
+	Status string `json:"status"`
 }
 
 func registerDonationPages(api huma.API, d Deps) {
@@ -225,6 +348,22 @@ func registerDonationPages(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "delete-donation-page", Method: http.MethodDelete, Path: "/donation-pages/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a donation page", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Public.DeletePage(ctx, in.ID); err != nil {
+			return nil, publicErr(err)
+		}
+		_ = Audit(ctx, d.DB, "delete", "donation_pages", in.ID, nil)
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "create-p2p", Method: http.MethodPost, Path: "/p2p",
 		Summary: "Create a peer-to-peer page", Tags: []string{"fundraising"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {
@@ -246,6 +385,46 @@ func registerDonationPages(api huma.API, d Deps) {
 			return nil, err
 		}
 		return &struct{ Body publicgiving.P2PPage }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-p2p", Method: http.MethodPatch, Path: "/p2p/{id}",
+		Summary: "Update a peer-to-peer page", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Title      string  `json:"title"`
+			Story      *string `json:"story,omitempty"`
+			CampaignID string  `json:"campaign_id,omitempty"`
+			GoalCents  int64   `json:"goal_cents,omitempty"`
+			IsActive   bool    `json:"is_active,omitempty"`
+		}
+	}) (*struct{ Body publicgiving.P2PPage }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Public.UpdateP2P(ctx, in.ID, in.Body.Title, in.Body.Story, in.Body.CampaignID, in.Body.GoalCents, in.Body.IsActive)
+		if err != nil {
+			return nil, publicErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "p2p_pages", p.ID, nil)
+		return &struct{ Body publicgiving.P2PPage }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-p2p", Method: http.MethodDelete, Path: "/p2p/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a peer-to-peer page", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Public.DeleteP2P(ctx, in.ID); err != nil {
+			return nil, publicErr(err)
+		}
+		_ = Audit(ctx, d.DB, "delete", "p2p_pages", in.ID, nil)
+		return nil, nil
 	})
 
 	huma.Register(api, huma.Operation{

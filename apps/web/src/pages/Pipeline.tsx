@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -6,6 +6,8 @@ import {
 } from "@dnd-kit/core";
 import { TrendingUp, DollarSign, Target, Trophy, Plus, GripVertical, ArrowRight } from "lucide-react";
 import { api, money, type PipelineOpportunity, type OpportunityInput } from "@/lib/api";
+import { FilterBar, applyFilters, type FilterField, type ActiveFilter } from "@/components/FilterBar";
+import { InlineSelect } from "@/components/InlineSelect";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiTile } from "@/components/KpiTile";
@@ -28,9 +30,10 @@ const STAGES = [
   { key: "solicitation", label: "Solicitation" },
   { key: "stewardship", label: "Stewardship" },
 ];
-const stageLabel = (k?: string) => STAGES.find((s) => s.key === k)?.label ?? k ?? "—";
+const stageLabel = (k?: string | null) => STAGES.find((s) => s.key === k)?.label ?? k ?? "—";
+const STAGE_OPTIONS = STAGES.map((s) => ({ value: s.key, label: s.label }));
 
-function OppCard({ o, onOpen }: { o: PipelineOpportunity; onOpen: () => void }) {
+function OppCard({ o, onOpen, onMove }: { o: PipelineOpportunity; onOpen: () => void; onMove: (stage: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: o.id });
   const style = transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`, zIndex: 50 } : undefined;
   return (
@@ -50,13 +53,21 @@ function OppCard({ o, onOpen }: { o: PipelineOpportunity; onOpen: () => void }) 
               </div>
             </button>
           </div>
+          <div className="mt-2 border-t pt-2" onClick={(e) => e.stopPropagation()}>
+            <InlineSelect
+              value={o.stage}
+              options={STAGE_OPTIONS}
+              onSave={(v) => onMove(v)}
+              renderValue={(v) => <span className="text-xs text-muted-foreground">Stage · {stageLabel(v)}</span>}
+            />
+          </div>
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function Column({ stage, label, opps, onOpen }: { stage: string; label: string; opps: PipelineOpportunity[]; onOpen: (o: PipelineOpportunity) => void }) {
+function Column({ stage, label, opps, onOpen, onMove }: { stage: string; label: string; opps: PipelineOpportunity[]; onOpen: (o: PipelineOpportunity) => void; onMove: (o: PipelineOpportunity, stage: string) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage });
   const total = opps.reduce((s, o) => s + o.amount_cents, 0);
   return (
@@ -68,7 +79,7 @@ function Column({ stage, label, opps, onOpen }: { stage: string; label: string; 
         </div>
       </div>
       <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-2" style={{ minHeight: 120 }}>
-        {opps.map((o) => <OppCard key={o.id} o={o} onOpen={() => onOpen(o)} />)}
+        {opps.map((o) => <OppCard key={o.id} o={o} onOpen={() => onOpen(o)} onMove={(s) => onMove(o, s)} />)}
         {opps.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">Drop here</p>}
       </div>
     </div>
@@ -90,6 +101,18 @@ export function Pipeline() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["pipeline-board"] }); qc.invalidateQueries({ queryKey: ["pipeline-summary"] }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Move failed"),
   });
+
+  const [filters, setFilters] = useState<ActiveFilter[]>([]);
+  const allOpps = useMemo(() => (board.data?.columns ?? []).flatMap((c) => c.opportunities), [board.data]);
+  const filterFields = useMemo<FilterField<PipelineOpportunity>[]>(() => {
+    const owners = new Map<string, string>();
+    for (const o of allOpps) if (o.owner_id && o.owner_name) owners.set(o.owner_id, o.owner_name);
+    return [{ key: "owner", label: "Owner", options: [...owners].map(([id, name]) => ({ value: id, label: name })), getValue: (o) => o.owner_id }];
+  }, [allOpps]);
+  const columns = useMemo(() => {
+    const cols = board.data?.columns ?? STAGES.map((st) => ({ stage: st.key, label: st.label, opportunities: [] as PipelineOpportunity[] }));
+    return cols.map((c) => ({ ...c, opportunities: applyFilters(c.opportunities, filters, filterFields) }));
+  }, [board.data, filters, filterFields]);
 
   const onDragEnd = (e: DragEndEvent) => {
     const id = String(e.active.id);
@@ -113,10 +136,13 @@ export function Pipeline() {
         <KpiTile label="Won this year" value={money(s?.won_ytd_cents ?? 0)} sub={`${s?.won_count ?? 0} closed-won`} icon={Trophy} accent="text-amber-600" />
       </div>
 
+      <FilterBar fields={filterFields} filters={filters} onChange={setFilters} />
+
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <div className="flex gap-3 overflow-x-auto pb-4">
-          {(board.data?.columns ?? STAGES.map((st) => ({ stage: st.key, label: st.label, opportunities: [] as PipelineOpportunity[] }))).map((c) => (
-            <Column key={c.stage} stage={c.stage} label={c.label} opps={c.opportunities} onOpen={setSelected} />
+          {columns.map((c) => (
+            <Column key={c.stage} stage={c.stage} label={c.label} opps={c.opportunities} onOpen={setSelected}
+              onMove={(o, stage) => move.mutate({ id: o.id, stage })} />
           ))}
         </div>
       </DndContext>
@@ -150,7 +176,7 @@ function OpportunityDetail({ o, onChanged, onGotoContact }: { o: PipelineOpportu
           <div><p className="text-xs text-muted-foreground">Ask amount</p><p className="text-lg font-semibold">{money(o.amount_cents)}</p></div>
           <div><p className="text-xs text-muted-foreground">Probability</p><p className="text-lg font-semibold">{o.probability}%</p></div>
           <div><p className="text-xs text-muted-foreground">Stage</p><Badge className="capitalize">{stageLabel(o.stage)}</Badge></div>
-          <div><p className="text-xs text-muted-foreground">Status</p><Badge variant={o.status === "won" ? "success" : o.status === "lost" ? "destructive" : "muted"} className="capitalize">{o.status}</Badge></div>
+          <div><p className="text-xs text-muted-foreground">Status</p><Badge variant={o.status === "won" ? "success" : o.status === "lost" ? "destructive" : "muted"} dot className="capitalize">{o.status}</Badge></div>
           {o.owner_name && <div><p className="text-xs text-muted-foreground">Owner</p><p>{o.owner_name}</p></div>}
           {o.expected_close && <div><p className="text-xs text-muted-foreground">Expected close</p><p>{new Date(o.expected_close).toLocaleDateString()}</p></div>}
         </div>

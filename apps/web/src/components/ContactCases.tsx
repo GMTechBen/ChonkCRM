@@ -18,7 +18,7 @@ export function ContactCases({ contactId }: { contactId: string }) {
           {q.data.map((k) => (
             <li key={k.id} className="flex items-center justify-between gap-2">
               <Link to={`/cases/${k.id}`} className="truncate hover:underline">{k.subject}</Link>
-              <Badge variant={statusVariant[k.status] ?? "muted"}>{k.status}</Badge>
+              <Badge variant={statusVariant[k.status] ?? "muted"} dot className="capitalize">{k.status}</Badge>
             </li>
           ))}
         </ul>

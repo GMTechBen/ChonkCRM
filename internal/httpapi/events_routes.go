@@ -27,6 +27,40 @@ func registerEvents(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "update-event", Method: http.MethodPatch, Path: "/events/{id}",
+		Summary: "Update an event", Tags: []string{"events"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body events.EventInput
+	}) (*struct{ Body events.Event }, error) {
+		if _, err := requirePermission(ctx, "events.write"); err != nil {
+			return nil, err
+		}
+		e, err := d.Events.UpdateEvent(ctx, in.ID, in.Body)
+		if err != nil {
+			return nil, eventsErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "events", in.ID, nil)
+		return &struct{ Body events.Event }{Body: *e}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-event", Method: http.MethodDelete, Path: "/events/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete an event", Tags: []string{"events"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "events.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Events.DeleteEvent(ctx, in.ID); err != nil {
+			return nil, eventsErr(err)
+		}
+		_ = Audit(ctx, d.DB, "delete", "events", in.ID, nil)
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "list-events", Method: http.MethodGet, Path: "/events",
 		Summary: "List events", Tags: []string{"events"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []events.Event }, error) {
@@ -167,36 +201,7 @@ func registerEvents(api huma.API, d Deps) {
 		return &struct{ Body []events.Registration }{Body: r}, nil
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "create-promo", Method: http.MethodPost, Path: "/promo-codes",
-		Summary: "Create a promo code", Tags: []string{"events"}, Security: sec(),
-	}, func(ctx context.Context, in *struct {
-		Body struct {
-			Code          string `json:"code"`
-			DiscountType  string `json:"discount_type" enum:"percent,amount"`
-			DiscountValue int64  `json:"discount_value"`
-			MaxUses       int    `json:"max_uses,omitempty"`
-		}
-	}) (*struct {
-		Body struct {
-			ID string `json:"id"`
-		}
-	}, error) {
-		if _, err := requirePermission(ctx, "events.write"); err != nil {
-			return nil, err
-		}
-		id, err := d.Events.CreatePromoCode(ctx, in.Body.Code, in.Body.DiscountType, in.Body.DiscountValue, in.Body.MaxUses)
-		if err != nil {
-			return nil, err
-		}
-		out := &struct {
-			Body struct {
-				ID string `json:"id"`
-			}
-		}{}
-		out.Body.ID = id
-		return out, nil
-	})
+	// Promo codes are managed via the commerce routes (full CRUD at /promo-codes).
 
 	// ---- Public ----
 	huma.Register(api, huma.Operation{

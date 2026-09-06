@@ -77,4 +77,10 @@ func (b *Bus) Publish(ctx context.Context, event string, payload map[string]any)
 	if _, err := b.river.Insert(ctx, jobs.JourneyEnrollArgs{Event: event, Payload: payload}, nil); err != nil {
 		b.log.Warn("eventbus enqueue journey", "err", err)
 	}
+	// Re-evaluate gamification badges for the affected member (real-time awarding).
+	if cid, ok := payload["contact_id"].(string); ok && cid != "" {
+		if _, err := b.river.Insert(ctx, jobs.BadgeEvaluateArgs{ContactID: cid}, nil); err != nil {
+			b.log.Warn("eventbus enqueue badge-eval", "err", err)
+		}
+	}
 }

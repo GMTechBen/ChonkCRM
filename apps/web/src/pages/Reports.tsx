@@ -1,19 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RTooltip, CartesianGrid, Cell,
-  PieChart, Pie, Legend, LineChart, Line,
-} from "recharts";
 import { Link } from "react-router-dom";
 import { Download, TrendingDown, Repeat2 } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiTile } from "@/components/KpiTile";
+import { AreaMini, BarMini, Donut } from "@/components/charts";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-const CHART = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+const fmtMoney = (v: number) => (v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v.toFixed(0)}`);
 
 export function Reports() {
   const trend = useQuery({ queryKey: ["giving-trend"], queryFn: () => api.reports.givingTrend(12) });
@@ -38,8 +35,6 @@ export function Reports() {
     URL.revokeObjectURL(url);
   };
 
-  const tt = { contentStyle: { borderRadius: 8, border: "1px solid var(--border)", fontSize: 12 } };
-
   return (
     <Layout>
       <PageHeader title="Reports" description="Giving, campaigns & membership analytics"
@@ -50,15 +45,7 @@ export function Reports() {
           <CardHeader><CardTitle>Giving trend</CardTitle><CardDescription>Completed gifts, 12 months</CardDescription></CardHeader>
           <CardContent>
             {trend.isLoading ? <Skeleton className="h-64 w-full" /> : (
-              <ResponsiveContainer width="100%" height={260}>
-                <LineChart data={trendData} margin={{ left: 4, right: 8, top: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="month" tickLine={false} axisLine={false} fontSize={12} stroke="var(--muted-foreground)" />
-                  <YAxis tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} tickLine={false} axisLine={false} fontSize={12} stroke="var(--muted-foreground)" width={44} />
-                  <RTooltip formatter={(v: number) => money(v * 100)} {...tt} />
-                  <Line type="monotone" dataKey="dollars" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              <AreaMini data={trendData} xKey="month" yKey="dollars" height={260} fmt={fmtMoney} />
             )}
           </CardContent>
         </Card>
@@ -69,15 +56,7 @@ export function Reports() {
             {counts.isLoading ? <Skeleton className="h-64 w-full" /> : memberData.length === 0 ? (
               <p className="text-sm text-muted-foreground">No members yet.</p>
             ) : (
-              <ResponsiveContainer width="100%" height={260}>
-                <PieChart>
-                  <Pie data={memberData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label>
-                    {memberData.map((_, i) => <Cell key={i} fill={CHART[i % CHART.length]} />)}
-                  </Pie>
-                  <Legend />
-                  <RTooltip {...tt} />
-                </PieChart>
-              </ResponsiveContainer>
+              <Donut data={memberData} height={200} centerLabel="Members" />
             )}
           </CardContent>
         </Card>
@@ -86,14 +65,7 @@ export function Reports() {
           <CardHeader><CardTitle>By fund</CardTitle></CardHeader>
           <CardContent>
             {summary.isLoading ? <Skeleton className="h-64 w-full" /> : (
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={fundData} layout="vertical" margin={{ left: 8, right: 8 }}>
-                  <XAxis type="number" hide />
-                  <YAxis type="category" dataKey="name" width={110} tickLine={false} axisLine={false} fontSize={11} stroke="var(--muted-foreground)" />
-                  <RTooltip formatter={(v: number) => money(v * 100)} {...tt} />
-                  <Bar dataKey="dollars" radius={[0, 4, 4, 0]}>{fundData.map((_, i) => <Cell key={i} fill={CHART[i % CHART.length]} />)}</Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <BarMini data={fundData} xKey="name" yKey="dollars" horizontal height={260} fmt={fmtMoney} />
             )}
           </CardContent>
         </Card>
@@ -102,14 +74,7 @@ export function Reports() {
           <CardHeader><CardTitle>By campaign</CardTitle></CardHeader>
           <CardContent>
             {summary.isLoading ? <Skeleton className="h-64 w-full" /> : (
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={campData} layout="vertical" margin={{ left: 8, right: 8 }}>
-                  <XAxis type="number" hide />
-                  <YAxis type="category" dataKey="name" width={110} tickLine={false} axisLine={false} fontSize={11} stroke="var(--muted-foreground)" />
-                  <RTooltip formatter={(v: number) => money(v * 100)} {...tt} />
-                  <Bar dataKey="dollars" radius={[0, 4, 4, 0]}>{campData.map((_, i) => <Cell key={i} fill={CHART[(i + 2) % CHART.length]} />)}</Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <BarMini data={campData} xKey="name" yKey="dollars" horizontal height={260} fmt={fmtMoney} />
             )}
           </CardContent>
         </Card>

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -281,6 +282,105 @@ func (s *Service) SetTier(ctx context.Context, contactID, newTypeID string, scop
 		ContactID: contactID, Type: "membership", Subject: &subj, CreatedBy: nonEmpty(actorID),
 	})
 	return s.Get(ctx, id)
+}
+
+// UpdateMembershipInput carries the editable fields of a single membership
+// record. All fields are optional — only non-nil fields are applied. Setting
+// TypeID switches the record's tier in place (no comp/supersede logic, unlike
+// SetTier which manages a whole tier ladder).
+type UpdateMembershipInput struct {
+	TypeID         *string    `json:"type_id,omitempty"`
+	AutoRenew      *bool      `json:"auto_renew,omitempty"`
+	StatusOverride *string    `json:"status_override,omitempty"` // "", active, cancelled, superseded, grace, expired
+	StartDate      *time.Time `json:"start_date,omitempty"`
+	EndDate        *time.Time `json:"end_date,omitempty"`
+	Source         *string    `json:"source,omitempty"`
+}
+
+// UpdateMembership applies partial edits to a membership record and returns the
+// refreshed row (with recomputed status).
+func (s *Service) UpdateMembership(ctx context.Context, id string, in UpdateMembershipInput, actorID string) (*Membership, error) {
+	cur, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.TypeID != nil && *in.TypeID != "" {
+		if _, err := s.getType(ctx, *in.TypeID); err != nil {
+			return nil, err
+		}
+	}
+	sets := []string{"updated_at=now()"}
+	args := []any{}
+	add := func(frag string, v any) { args = append(args, v); sets = append(sets, fmt.Sprintf(frag, len(args))) }
+	if in.TypeID != nil && *in.TypeID != "" {
+		add("type_id=$%d::uuid", *in.TypeID)
+	}
+	if in.AutoRenew != nil {
+		add("auto_renew=$%d", *in.AutoRenew)
+	}
+	if in.StatusOverride != nil {
+		add("status_override=NULLIF($%d,'')", *in.StatusOverride)
+	}
+	if in.StartDate != nil {
+		add("start_date=$%d", *in.StartDate)
+	}
+	if in.EndDate != nil {
+		add("end_date=$%d", *in.EndDate)
+	}
+	if in.Source != nil {
+		add("source=NULLIF($%d,'')", *in.Source)
+	}
+	args = append(args, id)
+	q := fmt.Sprintf("UPDATE memberships SET %s WHERE id=$%d", strings.Join(sets, ", "), len(args))
+	if _, err := s.db.Exec(ctx, q, args...); err != nil {
+		return nil, err
+	}
+	subj := fmt.Sprintf("Updated membership: %s", cur.TypeName)
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+		ContactID: cur.ContactID, Type: "membership", Subject: &subj, CreatedBy: nonEmpty(actorID),
+	})
+	return s.Get(ctx, id)
+}
+
+// UpdateType applies partial edits to a membership type. Empty/zero fields on the
+// input are ignored except IsActive (always written) so a type can be deactivated.
+func (s *Service) UpdateType(ctx context.Context, t MembershipType) (*MembershipType, error) {
+	if t.ID == "" {
+		return nil, &ValidationError{Msg: "id is required"}
+	}
+	cur, err := s.getType(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	if t.Name != "" {
+		cur.Name = t.Name
+	}
+	cur.Tier = t.Tier
+	cur.Description = t.Description
+	cur.PriceCents = t.PriceCents
+	if t.DurationUnit != "" {
+		cur.DurationUnit = t.DurationUnit
+	}
+	if t.DurationInterval > 0 {
+		cur.DurationInterval = t.DurationInterval
+	}
+	cur.AutoRenewDefault = t.AutoRenewDefault
+	if t.GraceDays >= 0 {
+		cur.GraceDays = t.GraceDays
+	}
+	cur.DefaultFundID = t.DefaultFundID
+	cur.IsActive = t.IsActive
+	if _, err := s.db.Exec(ctx, `UPDATE membership_types SET
+		name=$1, tier=$2, description=$3, price_cents=$4, duration_unit=$5,
+		duration_interval=$6, auto_renew_default=$7, grace_days=$8,
+		default_fund_id=NULLIF($9,'')::uuid, is_active=$10
+		WHERE id=$11`,
+		cur.Name, cur.Tier, cur.Description, cur.PriceCents, cur.DurationUnit,
+		cur.DurationInterval, cur.AutoRenewDefault, cur.GraceDays,
+		deref(cur.DefaultFundID), cur.IsActive, t.ID); err != nil {
+		return nil, err
+	}
+	return cur, nil
 }
 
 // Get returns a membership with type info + computed status.

@@ -2,13 +2,43 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
 )
+
+// ContactHistoryEntry is one audit_log row scoped to a contact.
+type ContactHistoryEntry struct {
+	Action  string          `json:"action"`
+	Actor   string          `json:"actor"`
+	Changes json.RawMessage `json:"changes,omitempty"`
+	At      time.Time       `json:"at"`
+}
+
+// EmailSendView is one email sent to a contact, for the activity timeline.
+type EmailSendView struct {
+	ID        string     `json:"id"`
+	Subject   string     `json:"subject"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
+	OpenedAt  *time.Time `json:"opened_at,omitempty"`
+	ClickedAt *time.Time `json:"clicked_at,omitempty"`
+	Bounced   bool       `json:"bounced"`
+	Unsubbed  bool       `json:"unsubbed"`
+}
+
+// SmsSendView is one sent SMS in a contact's history.
+type SmsSendView struct {
+	ID        string    `json:"id"`
+	Body      string    `json:"body"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
 
 // ContactInput is the create/update request body.
 type ContactInput struct {
@@ -91,7 +121,7 @@ func registerContacts(api huma.API, d Deps) {
 		if err != nil {
 			return nil, contactErr(err)
 		}
-		_ = Audit(ctx, d.DB, "update", "contacts", c.ID, nil)
+		_ = Audit(ctx, d.DB, "update", "contacts", c.ID, jsonDiff(existing, c))
 		return &ContactOutput{Body: *c}, nil
 	})
 
@@ -137,6 +167,89 @@ func registerContacts(api huma.API, d Deps) {
 			return nil, err
 		}
 		return &struct{ Body contact.SearchResult }{Body: *res}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "contact-history", Method: http.MethodGet, Path: "/contacts/{id}/history",
+		Summary: "A contact's change history (audit trail)", Tags: []string{"contacts"},
+		Security: []map[string][]string{{"bearer": {}}},
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []ContactHistoryEntry }, error) {
+		if _, err := requirePermission(ctx, "contacts.read"); err != nil {
+			return nil, err
+		}
+		rows, err := d.DB.Query(ctx,
+			`SELECT a.action, COALESCE(u.display_name, u.email, a.actor_kind, 'system'), a.changes, a.at
+			 FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+			 WHERE a.entity_type = 'contacts' AND a.entity_id = $1
+			 ORDER BY a.at DESC LIMIT 100`, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []ContactHistoryEntry{}
+		for rows.Next() {
+			var e ContactHistoryEntry
+			var changes []byte
+			if err := rows.Scan(&e.Action, &e.Actor, &changes, &e.At); err != nil {
+				return nil, err
+			}
+			e.Changes = json.RawMessage(changes)
+			out = append(out, e)
+		}
+		return &struct{ Body []ContactHistoryEntry }{Body: out}, rows.Err()
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "contact-emails", Method: http.MethodGet, Path: "/contacts/{id}/emails",
+		Summary: "A contact's sent emails", Tags: []string{"contacts"},
+		Security: []map[string][]string{{"bearer": {}}},
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []EmailSendView }, error) {
+		if _, err := requirePermission(ctx, "contacts.read"); err != nil {
+			return nil, err
+		}
+		rows, err := d.DB.Query(ctx,
+			`SELECT es.id::text, COALESCE(es.subject, ''), es.status, es.created_at, es.opened_at, es.clicked_at,
+			        EXISTS(SELECT 1 FROM email_events ev WHERE ev.email_send_id=es.id AND ev.type='bounce'),
+			        EXISTS(SELECT 1 FROM email_events ev WHERE ev.email_send_id=es.id AND ev.type='unsub')
+			 FROM email_sends es WHERE es.contact_id = $1 ORDER BY es.created_at DESC LIMIT 100`, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []EmailSendView{}
+		for rows.Next() {
+			var e EmailSendView
+			if err := rows.Scan(&e.ID, &e.Subject, &e.Status, &e.CreatedAt, &e.OpenedAt, &e.ClickedAt, &e.Bounced, &e.Unsubbed); err != nil {
+				return nil, err
+			}
+			out = append(out, e)
+		}
+		return &struct{ Body []EmailSendView }{Body: out}, rows.Err()
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "contact-sms", Method: http.MethodGet, Path: "/contacts/{id}/sms",
+		Summary: "A contact's sent SMS messages", Tags: []string{"contacts"},
+		Security: []map[string][]string{{"bearer": {}}},
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []SmsSendView }, error) {
+		if _, err := requirePermission(ctx, "contacts.read"); err != nil {
+			return nil, err
+		}
+		rows, err := d.DB.Query(ctx,
+			`SELECT id::text, body, status, created_at FROM sms_sends WHERE contact_id=$1 ORDER BY created_at DESC LIMIT 100`, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []SmsSendView{}
+		for rows.Next() {
+			var s SmsSendView
+			if err := rows.Scan(&s.ID, &s.Body, &s.Status, &s.CreatedAt); err != nil {
+				return nil, err
+			}
+			out = append(out, s)
+		}
+		return &struct{ Body []SmsSendView }{Body: out}, rows.Err()
 	})
 }
 

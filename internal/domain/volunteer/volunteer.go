@@ -67,6 +67,22 @@ func (s *Service) ListSkills(ctx context.Context) ([]Named, error) {
 	return s.listNamed(ctx, `SELECT id::text, name FROM skills ORDER BY name`)
 }
 
+func (s *Service) DeleteSkill(ctx context.Context, id string) error { return s.deleteRow(ctx, "skills", id) }
+
+func (s *Service) UpdateSkill(ctx context.Context, id, name, category string) (*Named, error) {
+	if name == "" {
+		return nil, errors.New("name is required")
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE skills SET name=$1, category=NULLIF($2,'') WHERE id=$3`, name, category, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return &Named{ID: id, Name: name}, nil
+}
+
 func (s *Service) AttachSkill(ctx context.Context, contactID, skillID string) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO contact_skills (contact_id, skill_id) VALUES ($1,$2)
 		ON CONFLICT DO NOTHING`, contactID, skillID)
@@ -91,6 +107,21 @@ func (s *Service) CreateCertification(ctx context.Context, name, description str
 
 func (s *Service) ListCertifications(ctx context.Context) ([]Named, error) {
 	return s.listNamed(ctx, `SELECT id::text, name FROM certifications ORDER BY name`)
+}
+
+func (s *Service) UpdateCertification(ctx context.Context, id, name, description string, validMonths int) (*Named, error) {
+	if name == "" {
+		return nil, errors.New("name is required")
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE certifications SET name=$1, description=NULLIF($2,''), valid_months=$3 WHERE id=$4`,
+		name, description, validMonths, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return &Named{ID: id, Name: name}, nil
 }
 
 // IssueCert grants a certification to a contact, computing expiry from the
@@ -155,6 +186,22 @@ func (s *Service) CreateRole(ctx context.Context, name, description string) (*Na
 
 func (s *Service) ListRoles(ctx context.Context) ([]Named, error) {
 	return s.listNamed(ctx, `SELECT id::text, name FROM volunteer_roles ORDER BY name`)
+}
+
+func (s *Service) DeleteRole(ctx context.Context, id string) error { return s.deleteRow(ctx, "volunteer_roles", id) }
+
+func (s *Service) UpdateRole(ctx context.Context, id, name, description string) (*Named, error) {
+	if name == "" {
+		return nil, errors.New("name is required")
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE volunteer_roles SET name=$1, description=NULLIF($2,'') WHERE id=$3`, name, description, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return &Named{ID: id, Name: name}, nil
 }
 
 // AssignToEvent puts a volunteer in a role at an event (one-screen add-volunteer).
@@ -225,6 +272,82 @@ func (s *Service) ListOpportunities(ctx context.Context) ([]Opportunity, error) 
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// ShiftView is a shift with its role name and current signup count.
+type ShiftView struct {
+	ID          string     `json:"id"`
+	StartAt     time.Time  `json:"start_at"`
+	EndAt       *time.Time `json:"end_at,omitempty"`
+	Capacity    int        `json:"capacity"`
+	RoleID      *string    `json:"role_id,omitempty"`
+	RoleName    string     `json:"role_name,omitempty"`
+	SignupCount int        `json:"signup_count"`
+}
+
+// OpportunityDetail is an opportunity with description, date, and its shifts.
+type OpportunityDetail struct {
+	Opportunity
+	Description *string     `json:"description,omitempty"`
+	StartsOn    *string     `json:"starts_on,omitempty"`
+	Shifts      []ShiftView `json:"shifts"`
+}
+
+// GetOpportunity returns an opportunity with its shifts (each with a signup count).
+// DeleteOpportunity removes an opportunity and its shifts/signups (cascade).
+func (s *Service) DeleteOpportunity(ctx context.Context, id string) error { return s.deleteRow(ctx, "volunteer_opportunities", id) }
+
+func (s *Service) GetOpportunity(ctx context.Context, id string) (*OpportunityDetail, error) {
+	var d OpportunityDetail
+	var startsOn *time.Time
+	err := s.db.QueryRow(ctx, `SELECT id::text, title, type, chapter_id::text, location, needed_count, is_active, description, starts_on
+		FROM volunteer_opportunities WHERE id=$1`, id).
+		Scan(&d.ID, &d.Title, &d.Type, &d.ChapterID, &d.Location, &d.NeededCount, &d.IsActive, &d.Description, &startsOn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if startsOn != nil {
+		str := startsOn.Format("2006-01-02")
+		d.StartsOn = &str
+	}
+	rows, err := s.db.Query(ctx, `SELECT sh.id::text, sh.start_at, sh.end_at, sh.capacity, sh.role_id::text,
+		COALESCE(r.name,''), (SELECT count(*) FROM volunteer_signups su WHERE su.shift_id=sh.id AND su.status<>'cancelled')::int
+		FROM volunteer_shifts sh LEFT JOIN volunteer_roles r ON r.id=sh.role_id
+		WHERE sh.opportunity_id=$1 ORDER BY sh.start_at`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	d.Shifts = []ShiftView{}
+	for rows.Next() {
+		var sh ShiftView
+		if err := rows.Scan(&sh.ID, &sh.StartAt, &sh.EndAt, &sh.Capacity, &sh.RoleID, &sh.RoleName, &sh.SignupCount); err != nil {
+			return nil, err
+		}
+		d.Shifts = append(d.Shifts, sh)
+	}
+	return &d, rows.Err()
+}
+
+// UpdateOpportunity edits an opportunity's core fields.
+func (s *Service) UpdateOpportunity(ctx context.Context, id, title, typ string, chapterID, location, description *string, needed int, startsOn string, active bool) (*OpportunityDetail, error) {
+	if title == "" {
+		return nil, &ValidationError{Msg: "title is required"}
+	}
+	ct, err := s.db.Exec(ctx, `UPDATE volunteer_opportunities SET title=$1, type=$2,
+		chapter_id=NULLIF($3,'')::uuid, location=$4, description=$5, needed_count=$6,
+		starts_on=NULLIF($7,'')::date, is_active=$8 WHERE id=$9`,
+		title, typ, deref(chapterID), location, description, needed, startsOn, active, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetOpportunity(ctx, id)
 }
 
 func (s *Service) AddShift(ctx context.Context, opportunityID string, startAt time.Time, endAt *time.Time, capacity int, roleID string) (string, error) {
@@ -413,18 +536,68 @@ func (s *Service) Stats(ctx context.Context) (*Stats, error) {
 	return st, nil
 }
 
-// UpsertProfile sets waiver/emergency info.
-func (s *Service) UpsertProfile(ctx context.Context, contactID string, waiverSigned bool, interests string) error {
-	var waiver any
-	if waiverSigned {
-		waiver = time.Now()
+// Profile is a volunteer's onboarding record.
+type Profile struct {
+	Interests      string     `json:"interests"`
+	Availability   string     `json:"availability"`
+	EmergencyName  string     `json:"emergency_name"`
+	EmergencyPhone string     `json:"emergency_phone"`
+	WaiverSigned   bool       `json:"waiver_signed"`
+	WaiverSignedAt *time.Time `json:"waiver_signed_at,omitempty"`
+}
+
+// GetProfile returns a contact's volunteer profile (zero-value if none set).
+func (s *Service) GetProfile(ctx context.Context, contactID string) (*Profile, error) {
+	var p Profile
+	var avail, emerg map[string]any
+	err := s.db.QueryRow(ctx, `SELECT COALESCE(interests,''), availability, emergency_contact, waiver_signed_at
+		FROM volunteer_profiles WHERE contact_id=$1`, contactID).Scan(&p.Interests, &avail, &emerg, &p.WaiverSignedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &Profile{}, nil
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO volunteer_profiles (contact_id, interests, waiver_signed_at)
-		VALUES ($1,NULLIF($2,''),$3)
+	if err != nil {
+		return nil, err
+	}
+	if avail != nil {
+		if t, ok := avail["text"].(string); ok {
+			p.Availability = t
+		}
+	}
+	if emerg != nil {
+		if n, ok := emerg["name"].(string); ok {
+			p.EmergencyName = n
+		}
+		if ph, ok := emerg["phone"].(string); ok {
+			p.EmergencyPhone = ph
+		}
+	}
+	p.WaiverSigned = p.WaiverSignedAt != nil
+	return &p, nil
+}
+
+// UpsertProfile sets interests, availability, emergency contact, and waiver.
+func (s *Service) UpsertProfile(ctx context.Context, contactID string, in Profile) (*Profile, error) {
+	var waiver any
+	if in.WaiverSigned {
+		// Preserve an existing signed timestamp; only stamp now on first sign.
+		cur, _ := s.GetProfile(ctx, contactID)
+		if cur != nil && cur.WaiverSignedAt != nil {
+			waiver = *cur.WaiverSignedAt
+		} else {
+			waiver = time.Now()
+		}
+	}
+	avail := map[string]any{"text": in.Availability}
+	emerg := map[string]any{"name": in.EmergencyName, "phone": in.EmergencyPhone}
+	if _, err := s.db.Exec(ctx, `INSERT INTO volunteer_profiles (contact_id, interests, availability, emergency_contact, waiver_signed_at)
+		VALUES ($1,NULLIF($2,''),$3,$4,$5)
 		ON CONFLICT (contact_id) DO UPDATE SET interests=EXCLUDED.interests,
-		  waiver_signed_at=COALESCE(EXCLUDED.waiver_signed_at, volunteer_profiles.waiver_signed_at), updated_at=now()`,
-		contactID, interests, waiver)
-	return err
+		  availability=EXCLUDED.availability, emergency_contact=EXCLUDED.emergency_contact,
+		  waiver_signed_at=EXCLUDED.waiver_signed_at, updated_at=now()`,
+		contactID, in.Interests, avail, emerg, waiver); err != nil {
+		return nil, err
+	}
+	return s.GetProfile(ctx, contactID)
 }
 
 // --- helpers ---
@@ -444,6 +617,18 @@ func (s *Service) listNamed(ctx context.Context, q string, args ...any) ([]Named
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+// deleteRow deletes one row from a fixed (non-user-supplied) table by id.
+func (s *Service) deleteRow(ctx context.Context, table, id string) error {
+	ct, err := s.db.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func deref(s *string) string {

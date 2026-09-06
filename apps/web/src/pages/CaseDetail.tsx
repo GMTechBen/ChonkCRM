@@ -17,11 +17,12 @@ export function CaseDetail() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["case", id], queryFn: () => api.cases.get(id) });
   const types = useQuery({ queryKey: ["case-types"], queryFn: api.cases.types });
+  const users = useQuery({ queryKey: ["admin-users"], queryFn: api.admin.users });
   const [f, setF] = useState<CaseRecord | null>(null);
   useEffect(() => { if (q.data) setF(q.data); }, [q.data]);
 
   const save = useMutation({
-    mutationFn: () => api.cases.update(id, f ? { subject: f.subject, status: f.status, priority: f.priority, case_type_id: f.case_type_id, details: f.details } : {}),
+    mutationFn: () => api.cases.update(id, f ? { subject: f.subject, status: f.status, priority: f.priority, case_type_id: f.case_type_id, assignee_id: f.assignee_id ?? "", details: f.details } : {}),
     onSuccess: () => { toast.success("Case saved"); qc.invalidateQueries({ queryKey: ["case", id] }); qc.invalidateQueries({ queryKey: ["cases"] }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Save failed"),
   });
@@ -47,6 +48,9 @@ export function CaseDetail() {
             <div className="space-y-1.5"><Label>Type</Label>
               <Select value={f.case_type_id ?? ""} onValueChange={(v) => set({ case_type_id: v })}><SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
                 <SelectContent>{(types.data ?? []).map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1.5"><Label>Assignee</Label>
+              <Select value={f.assignee_id ?? ""} onValueChange={(v) => set({ assignee_id: v })}><SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                <SelectContent>{(users.data ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.display_name || u.email}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-1.5"><Label>Opened</Label><p className="pt-2 text-sm text-muted-foreground">{new Date(f.opened_date).toLocaleDateString()}{f.closed_date ? ` · closed ${new Date(f.closed_date).toLocaleDateString()}` : ""}</p></div>
             <div className="space-y-1.5 sm:col-span-2"><Label>Details</Label><Textarea rows={5} value={f.details} onChange={(e) => set({ details: e.target.value })} /></div>
           </CardContent>

@@ -159,6 +159,18 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (*Task, error
 	return s.Get(ctx, id)
 }
 
+// Delete removes a task.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM tasks WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // Counts is the my-tasks rollup for the dashboard.
 type Counts struct {
 	Open     int64 `json:"open"`

@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus, Award, Layers, FolderOpen, CalendarClock } from "lucide-react";
 import { api, money, type Grant } from "@/lib/api";
+import { FilterBar, applyFilters, type FilterField, type ActiveFilter } from "@/components/FilterBar";
+import { InlineSelect } from "@/components/InlineSelect";
+import { prettify } from "@/lib/status";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
@@ -20,14 +23,29 @@ import { toast } from "@/components/ui/sonner";
 const statusVariant: Record<string, "success" | "warning" | "muted" | "destructive" | "default"> = {
   awarded: "success", reporting: "default", closed: "muted", applied: "warning", prospect: "warning", declined: "destructive",
 };
+const GRANT_STAGES = ["prospect", "applied", "awarded", "reporting", "closed", "declined"];
+const grantStageOptions = GRANT_STAGES.map((s) => ({ value: s, label: prettify(s) }));
 
 export function Grants() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const grants = useQuery({ queryKey: ["grants"], queryFn: api.grants.list });
   const stats = useQuery({ queryKey: ["grant-stats"], queryFn: api.grants.stats });
+  const updateGrant = useMutation({
+    // The grant update is a full-body replace (name is required), so send the
+    // whole record with just the status changed to avoid clobbering fields.
+    mutationFn: ({ g, status }: { g: Grant; status: string }) => api.grants.update(g.id, {
+      name: g.name, grantor: g.grantor, program: g.program, status,
+      amount_requested_cents: g.amount_requested_cents, amount_awarded_cents: g.amount_awarded_cents,
+      fund_id: g.fund_id, submitted_date: g.submitted_date, decision_date: g.decision_date,
+      report_due_date: g.report_due_date, notes: g.notes,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["grants"] }); qc.invalidateQueries({ queryKey: ["grant-stats"] }); toast.success("Stage updated"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
 
-  const [open, setOpen] = useState(false);
+  const [sp] = useSearchParams();
+  const [open, setOpen] = useState(sp.get("new") === "1");
   const [name, setName] = useState("");
   const [grantor, setGrantor] = useState("");
   const [requested, setRequested] = useState("");
@@ -40,10 +58,25 @@ export function Grants() {
   const cols = useMemo<ColumnDef<Grant, unknown>[]>(() => [
     { accessorKey: "name", header: "Grant", cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
     { accessorKey: "grantor", header: "Grantor", cell: ({ row }) => <span className="text-muted-foreground">{row.original.grantor || "—"}</span> },
-    { accessorKey: "status", header: "Stage", cell: ({ row }) => <Badge variant={statusVariant[row.original.status] ?? "muted"} className="capitalize">{row.original.status}</Badge> },
+    {
+      accessorKey: "status", header: "Stage",
+      cell: ({ row }) => (
+        <InlineSelect value={row.original.status} options={grantStageOptions}
+          onSave={(v) => updateGrant.mutateAsync({ g: row.original, status: v })}
+          renderValue={(v) => <Badge variant={statusVariant[v ?? ""] ?? "muted"} dot className="capitalize">{v}</Badge>} />
+      ),
+    },
     { id: "amount", header: "Amount", cell: ({ row }) => { const g = row.original; const c = g.amount_awarded_cents || g.amount_requested_cents; return <span className="font-medium">{money(c)}</span>; } },
     { accessorKey: "report_due_date", header: "Report due", cell: ({ row }) => <span className="text-muted-foreground">{row.original.report_due_date ? new Date(row.original.report_due_date).toLocaleDateString() : "—"}</span> },
-  ], []);
+  ], [updateGrant]);
+
+  const [filters, setFilters] = useState<ActiveFilter[]>([]);
+  const filterFields = useMemo<FilterField<Grant>[]>(() => {
+    const statuses = new Set<string>();
+    for (const g of grants.data ?? []) if (g.status) statuses.add(g.status);
+    return [{ key: "status", label: "Stage", options: [...statuses].map((s) => ({ value: s, label: prettify(s) })), getValue: (g) => g.status }];
+  }, [grants.data]);
+  const filteredGrants = useMemo(() => applyFilters(grants.data ?? [], filters, filterFields), [grants.data, filters, filterFields]);
 
   const pipelineData = (stats.data?.by_status ?? []).map((s) => ({ name: s.status, dollars: s.cents / 100 }));
 
@@ -99,7 +132,9 @@ export function Grants() {
         </Card>
       </div>
 
-      <DataTable columns={cols} tableKey="grants" data={grants.data ?? []} loading={grants.isLoading}
+      <FilterBar fields={filterFields} filters={filters} onChange={setFilters} />
+
+      <DataTable columns={cols} tableKey="grants" data={filteredGrants} loading={grants.isLoading}
         onRowClick={(g) => navigate(`/grants/${g.id}`)} searchPlaceholder="Search grants…" emptyMessage="No grants yet." />
     </Layout>
   );

@@ -37,7 +37,7 @@ export function ContactTasks({ contactId }: { contactId: string }) {
                 <li key={t.id} className="flex items-center gap-2 text-sm">
                   <Checkbox checked={complete} onCheckedChange={() => !complete && done.mutate(t.id)} />
                   <span className={cn("flex-1", complete && "text-muted-foreground line-through")}>{t.title}</span>
-                  {t.priority !== "normal" && <Badge variant={priorityVariant[t.priority]}>{t.priority}</Badge>}
+                  {t.priority !== "normal" && <Badge variant={priorityVariant[t.priority]} dot className="capitalize">{t.priority}</Badge>}
                   {t.due_date && <span className="text-xs text-muted-foreground">{new Date(t.due_date).toLocaleDateString()}</span>}
                 </li>
               );

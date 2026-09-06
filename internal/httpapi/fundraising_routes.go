@@ -51,6 +51,33 @@ func registerFundraising(api huma.API, d Deps) {
 		return &struct{ Body []fundraising.Fund }{Body: f}, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "update-fund", Method: http.MethodPatch, Path: "/funds/{id}",
+		Summary: "Update a fund", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name         string  `json:"name"`
+			Code         *string `json:"code,omitempty"`
+			GLCode       *string `json:"gl_code,omitempty"`
+			ChapterID    *string `json:"chapter_id,omitempty"`
+			IsDeductible *bool   `json:"is_deductible,omitempty"`
+			IsActive     *bool   `json:"is_active,omitempty"`
+		}
+	}) (*struct{ Body fundraising.Fund }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		ded := in.Body.IsDeductible == nil || *in.Body.IsDeductible
+		active := in.Body.IsActive == nil || *in.Body.IsActive
+		f, err := d.Fundraising.UpdateFund(ctx, in.ID, in.Body.Name, in.Body.Code, in.Body.GLCode, in.Body.ChapterID, ded, active)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "funds", f.ID, nil)
+		return &struct{ Body fundraising.Fund }{Body: *f}, nil
+	})
+
 	// ---- Campaigns ----
 	huma.Register(api, huma.Operation{
 		OperationID: "create-campaign", Method: http.MethodPost, Path: "/campaigns",
@@ -122,6 +149,184 @@ func registerFundraising(api huma.API, d Deps) {
 			return nil, fundErr(err)
 		}
 		return &struct{ Body fundraising.Order }{Body: *o}, nil
+	})
+
+	// ---- Receipts ----
+	huma.Register(api, huma.Operation{
+		OperationID: "contact-receipts", Method: http.MethodGet, Path: "/contacts/{id}/receipts",
+		Summary: "A contact's tax receipts", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []fundraising.Receipt }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		r, err := d.Fundraising.ReceiptsForContact(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.Receipt }{Body: r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "order-receipt", Method: http.MethodGet, Path: "/orders/{id}/receipt",
+		Summary: "An order's tax receipt", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body *fundraising.Receipt }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		r, err := d.Fundraising.OrderReceipt(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body *fundraising.Receipt }{Body: r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "resend-receipt", Method: http.MethodPost, Path: "/receipts/{id}/resend",
+		Summary: "Re-issue/resend a receipt", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body fundraising.Receipt }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		r, err := d.Fundraising.ResendReceipt(ctx, in.ID)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "resend", "receipts", r.ID, nil)
+		return &struct{ Body fundraising.Receipt }{Body: *r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "issue-annual-receipt", Method: http.MethodPost, Path: "/contacts/{id}/annual-receipt",
+		Summary: "Issue a year-end tax statement", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Year int    `query:"year"`
+	}) (*struct{ Body fundraising.Receipt }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		r, err := d.Fundraising.IssueAnnualReceipt(ctx, in.ID, in.Year)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "create", "receipts", r.ID, nil)
+		return &struct{ Body fundraising.Receipt }{Body: *r}, nil
+	})
+
+	// ---- Soft credits ----
+	huma.Register(api, huma.Operation{
+		OperationID: "add-soft-credit", Method: http.MethodPost, Path: "/orders/{id}/soft-credits",
+		Summary: "Add a soft credit to an order", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			ContactID   string `json:"contact_id" format:"uuid"`
+			AmountCents int64  `json:"amount_cents"`
+			Type        string `json:"type,omitempty"`
+		}
+	}) (*struct{ Body fundraising.SoftCredit }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		sc, err := d.Fundraising.AddSoftCreditToOrder(ctx, in.ID, in.Body.ContactID, in.Body.AmountCents, in.Body.Type)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "create", "soft_credits", sc.ID, nil)
+		return &struct{ Body fundraising.SoftCredit }{Body: *sc}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-soft-credit", Method: http.MethodDelete, Path: "/soft-credits/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Remove a soft credit", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Fundraising.DeleteSoftCredit(ctx, in.ID); err != nil {
+			return nil, fundErr(err)
+		}
+		return nil, nil
+	})
+
+	// ---- Matching gifts ----
+	huma.Register(api, huma.Operation{
+		OperationID: "add-matching-gift", Method: http.MethodPost, Path: "/orders/{id}/matching-gifts",
+		Summary: "Record an employer matching gift on an order", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			EmployerContactID *string `json:"employer_contact_id,omitempty"`
+			AmountCents       int64   `json:"amount_cents"`
+		}
+	}) (*struct{ Body fundraising.MatchingGift }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		mg, err := d.Fundraising.AddMatchingGiftToOrder(ctx, in.ID, in.Body.EmployerContactID, in.Body.AmountCents)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "create", "matching_gifts", mg.ID, nil)
+		return &struct{ Body fundraising.MatchingGift }{Body: *mg}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-matching-gift", Method: http.MethodPatch, Path: "/matching-gifts/{id}",
+		Summary: "Update a matching gift (status/amount)", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Status      string `json:"status,omitempty" enum:"pending,requested,received,declined"`
+			AmountCents *int64 `json:"amount_cents,omitempty"`
+		}
+	}) (*struct{ Body fundraising.MatchingGift }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		mg, err := d.Fundraising.UpdateMatchingGift(ctx, in.ID, in.Body.Status, in.Body.AmountCents)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "matching_gifts", mg.ID, nil)
+		return &struct{ Body fundraising.MatchingGift }{Body: *mg}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-matching-gift", Method: http.MethodDelete, Path: "/matching-gifts/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Remove a matching gift", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Fundraising.DeleteMatchingGift(ctx, in.ID); err != nil {
+			return nil, fundErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-matching-gifts", Method: http.MethodGet, Path: "/matching-gifts",
+		Summary: "Matching-gift tracker across all gifts", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Status string `query:"status" enum:"all,pending,requested,received,declined" default:"all"`
+	}) (*struct{ Body []fundraising.MatchingGift }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		mg, err := d.Fundraising.ListMatchingGifts(ctx, in.Status)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.MatchingGift }{Body: mg}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -244,6 +449,43 @@ func registerFundraising(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "list-recurring", Method: http.MethodGet, Path: "/recurring",
+		Summary: "List recurring plans (sustainer roster)", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Status string `query:"status" enum:"all,active,paused,cancelled,failed,completed" default:"all"`
+	}) (*struct{ Body []fundraising.RecurringPlanRow }, error) {
+		if _, err := requirePermission(ctx, "donations.read"); err != nil {
+			return nil, err
+		}
+		p, err := d.Fundraising.ListAllRecurring(ctx, in.Status)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []fundraising.RecurringPlanRow }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-recurring", Method: http.MethodPatch, Path: "/recurring/{id}",
+		Summary: "Update a recurring plan (pause/resume/cancel/change amount)", Tags: []string{"fundraising"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body fundraising.RecurringUpdateInput
+	}) (*struct{ Body fundraising.RecurringPlan }, error) {
+		if _, err := requirePermission(ctx, "donations.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Fundraising.UpdateRecurringPlan(ctx, in.ID, in.Body)
+		if err != nil {
+			return nil, fundErr(err)
+		}
+		if d.Bus != nil && in.Body.Status != nil {
+			d.Bus.Publish(ctx, "recurring."+*in.Body.Status, map[string]any{"contact_id": p.ContactID, "plan_id": p.ID})
+		}
+		_ = Audit(ctx, d.DB, "update", "recurring_plans", p.ID, nil)
+		return &struct{ Body fundraising.RecurringPlan }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "contact-recurring", Method: http.MethodGet, Path: "/contacts/{id}/recurring",
 		Summary: "Contact recurring plans", Tags: []string{"fundraising"}, Security: sec(),
 	}, func(ctx context.Context, in *ContactIDPath) (*struct{ Body []fundraising.RecurringPlan }, error) {
@@ -319,11 +561,13 @@ func registerFundraising(api huma.API, d Deps) {
 	huma.Register(api, huma.Operation{
 		OperationID: "reports-dashboard", Method: http.MethodGet, Path: "/reports/dashboard",
 		Summary: "Command-center KPI rollup", Tags: []string{"reports"}, Security: sec(),
-	}, func(ctx context.Context, _ *struct{}) (*struct{ Body fundraising.DashboardStats }, error) {
+	}, func(ctx context.Context, in *struct {
+		Days int `query:"days" default:"30" doc:"Window in days for range-based KPIs; 0 = all time"`
+	}) (*struct{ Body fundraising.DashboardStats }, error) {
 		if _, err := requirePermission(ctx, "donations.read"); err != nil {
 			return nil, err
 		}
-		st, err := d.Fundraising.Dashboard(ctx)
+		st, err := d.Fundraising.Dashboard(ctx, in.Days)
 		if err != nil {
 			return nil, err
 		}

@@ -43,6 +43,40 @@ func registerMemberships(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "update-membership-type", Method: http.MethodPatch, Path: "/membership-types/{id}",
+		Summary: "Update a membership type", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name             string  `json:"name,omitempty"`
+			Tier             *string `json:"tier,omitempty"`
+			Description      *string `json:"description,omitempty"`
+			PriceCents       int64   `json:"price_cents,omitempty"`
+			DurationUnit     string  `json:"duration_unit,omitempty" enum:"month,year,lifetime"`
+			DurationInterval int     `json:"duration_interval,omitempty"`
+			AutoRenewDefault bool    `json:"auto_renew_default,omitempty"`
+			GraceDays        int     `json:"grace_days,omitempty"`
+			DefaultFundID    *string `json:"default_fund_id,omitempty"`
+			IsActive         bool    `json:"is_active,omitempty"`
+		}
+	}) (*struct{ Body membership.MembershipType }, error) {
+		if _, err := requirePermission(ctx, "memberships.write"); err != nil {
+			return nil, err
+		}
+		t, err := d.Membership.UpdateType(ctx, membership.MembershipType{
+			ID: in.ID, Name: in.Body.Name, Tier: in.Body.Tier, Description: in.Body.Description,
+			PriceCents: in.Body.PriceCents, DurationUnit: in.Body.DurationUnit,
+			DurationInterval: in.Body.DurationInterval, AutoRenewDefault: in.Body.AutoRenewDefault,
+			GraceDays: in.Body.GraceDays, DefaultFundID: in.Body.DefaultFundID, IsActive: in.Body.IsActive,
+		})
+		if err != nil {
+			return nil, membershipErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "membership_types", t.ID, nil)
+		return &struct{ Body membership.MembershipType }{Body: *t}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "list-membership-types", Method: http.MethodGet, Path: "/membership-types",
 		Summary: "List membership types", Tags: []string{"memberships"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []membership.MembershipType }, error) {
@@ -203,6 +237,25 @@ func registerMemberships(api huma.API, d Deps) {
 		if err != nil {
 			return nil, huma.Error404NotFound("not found")
 		}
+		return &struct{ Body membership.Membership }{Body: *m}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-membership", Method: http.MethodPatch, Path: "/memberships/{id}",
+		Summary: "Update a membership record (tier, dates, status, auto-renew)", Tags: []string{"memberships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body membership.UpdateMembershipInput
+	}) (*struct{ Body membership.Membership }, error) {
+		p, err := requirePermission(ctx, "memberships.write")
+		if err != nil {
+			return nil, err
+		}
+		m, err := d.Membership.UpdateMembership(ctx, in.ID, in.Body, p.SubjectID)
+		if err != nil {
+			return nil, membershipErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "memberships", m.ID, nil)
 		return &struct{ Body membership.Membership }{Body: *m}, nil
 	})
 

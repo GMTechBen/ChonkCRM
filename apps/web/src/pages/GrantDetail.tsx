@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import { Trash2 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, money, type Grant, type GrantInput } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
@@ -20,8 +21,14 @@ function dstr(s?: string) { return s ? s.slice(0, 10) : ""; }
 
 export function GrantDetail() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["grant", id], queryFn: () => api.grants.get(id) });
+  const del = useMutation({
+    mutationFn: () => api.grants.delete(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["grants"] }); toast.success("Grant deleted"); navigate("/grants"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
   const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
   const [f, setF] = useState<Grant | null>(null);
   useEffect(() => { if (q.data) setF(q.data); }, [q.data]);
@@ -47,7 +54,10 @@ export function GrantDetail() {
     <DetailShell backTo="/grants" backLabel="Grants" loading={q.isLoading}
       title={f?.name ?? "Grant"} badge={f ? { label: f.status, variant: statusVariant[f.status] ?? "muted" } : undefined}
       subtitle={f?.grantor}
-      actions={<Button onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>}
+      actions={<div className="flex gap-2">
+        <Button variant="outline" className="text-destructive" onClick={() => { if (confirm(`Delete grant "${f?.name}"?`)) del.mutate(); }} disabled={del.isPending}><Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete</Button>
+        <Button onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
+      </div>}
     >
       {f && (
         <div className="grid gap-6 lg:grid-cols-3">

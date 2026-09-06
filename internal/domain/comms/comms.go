@@ -300,6 +300,71 @@ func (s *Service) Preferences(ctx context.Context, contactID string) ([]map[stri
 	return out, rows.Err()
 }
 
+// SuppressionRow is a contact who won't receive email, with the reason.
+type SuppressionRow struct {
+	ContactID   string     `json:"contact_id"`
+	ContactName string     `json:"contact_name"`
+	Email       string     `json:"email"`
+	Reason      string     `json:"reason"` // do_not_email | unsubscribed | bounced
+	At          *time.Time `json:"at,omitempty"`
+}
+
+// Resubscribe reverses email suppression for a contact: clears do_not_email and
+// re-subscribes the all/email topic. (Bounce events remain in history.)
+func (s *Service) Resubscribe(ctx context.Context, contactID string) error {
+	if _, err := s.db.Exec(ctx, `UPDATE contacts SET do_not_email=false WHERE id=$1`, contactID); err != nil {
+		return err
+	}
+	return s.SetPreference(ctx, contactID, "all", "email", true)
+}
+
+// SuppressionList returns contacts suppressed from email: explicit do-not-email,
+// an "all"/email opt-out, or a recorded bounce/unsub event.
+func (s *Service) SuppressionList(ctx context.Context) ([]SuppressionRow, error) {
+	rows, err := s.db.Query(ctx, `
+		WITH suppressed AS (
+			SELECT c.id, 'do_not_email'::text AS reason, NULL::timestamptz AS at
+			FROM contacts c WHERE c.do_not_email
+			UNION
+			SELECT cp.contact_id, 'unsubscribed', cp.updated_at
+			FROM communication_preferences cp
+			WHERE cp.topic='all' AND cp.channel='email' AND cp.subscribed=false
+			UNION
+			SELECT es.contact_id, ev.type, ev.at
+			FROM email_events ev JOIN email_sends es ON es.id=ev.email_send_id
+			WHERE ev.type IN ('bounce','unsub') AND es.contact_id IS NOT NULL
+		)
+		SELECT DISTINCT ON (c.id) c.id::text, c.display_name,
+		       COALESCE((SELECT e.address FROM emails e WHERE e.contact_id=c.id AND e.is_primary LIMIT 1),
+		                (SELECT e.address FROM emails e WHERE e.contact_id=c.id LIMIT 1), ''),
+		       s.reason, s.at
+		FROM suppressed s JOIN contacts c ON c.id=s.id
+		ORDER BY c.id, s.at DESC NULLS LAST
+		LIMIT 500`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SuppressionRow{}
+	for rows.Next() {
+		var r SuppressionRow
+		var reason string
+		if err := rows.Scan(&r.ContactID, &r.ContactName, &r.Email, &reason, &r.At); err != nil {
+			return nil, err
+		}
+		switch reason {
+		case "bounce":
+			r.Reason = "bounced"
+		case "unsub":
+			r.Reason = "unsubscribed"
+		default:
+			r.Reason = reason
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // UnsubscribeToken returns a signed token for a one-click unsubscribe link.
 func (s *Service) UnsubscribeToken(contactID string) (string, error) {
 	return s.issuer.IssueWithTTL(contactID, "unsub", "", 365*24*time.Hour)

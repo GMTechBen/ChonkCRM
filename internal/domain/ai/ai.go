@@ -486,15 +486,113 @@ func parseDraft(out, _ string) *EmailDraft {
 type AskResult struct {
 	Answer  string      `json:"answer"`
 	Sources []SearchHit `json:"sources"`
+	// SQL is the read-only query the assistant ran to answer the question, when
+	// text-to-SQL was used (empty otherwise). RowCount is that query's row count.
+	SQL      string `json:"sql,omitempty"`
+	RowCount int    `json:"row_count,omitempty"`
 }
 
 // Ask answers a free-text question about the CRM using retrieval-augmented
 // generation: it semantically retrieves the most relevant contacts, then has the
 // model answer grounded in that context.
-func (s *Service) Ask(ctx context.Context, question string) (*AskResult, error) {
+// crmSnapshot returns a compact block of live CRM aggregates — giving totals,
+// membership + recurring health, contacts, upcoming events, and the chapter
+// breakdown — so the assistant can answer quantitative questions ("how much did
+// we raise", "which chapters are biggest") that pure contact retrieval cannot.
+// Best-effort: any query that fails is simply omitted.
+func (s *Service) crmSnapshot(ctx context.Context) string {
+	money := func(c int64) string { return fmt.Sprintf("$%.2f", float64(c)/100) }
+
+	type win struct{ sum, count, donors int64 }
+	window := func(interval string) (win, bool) {
+		var w win
+		err := s.db.QueryRow(ctx,
+			`SELECT COALESCE(sum(amount_cents),0), count(*), count(distinct contact_id)
+			 FROM payments WHERE status='completed' AND received_at >= now() - $1::interval`, interval).
+			Scan(&w.sum, &w.count, &w.donors)
+		return w, err == nil
+	}
+	avg := func(w win) string {
+		if w.count == 0 {
+			return money(0)
+		}
+		return money(w.sum / w.count)
+	}
+
+	var b strings.Builder
+	b.WriteString("Live CRM metrics (current, authoritative — prefer these for totals/counts):\n")
+	if w, ok := window("30 days"); ok {
+		fmt.Fprintf(&b, "- Last 30 days: %s from %d gifts, %d donors (avg %s)\n", money(w.sum), w.count, w.donors, avg(w))
+	}
+	if w, ok := window("90 days"); ok {
+		fmt.Fprintf(&b, "- Last 90 days: %s from %d gifts, %d donors (avg %s)\n", money(w.sum), w.count, w.donors, avg(w))
+	}
+	var ytd int64
+	if err := s.db.QueryRow(ctx,
+		`SELECT COALESCE(sum(amount_cents),0) FROM payments
+		 WHERE status='completed' AND received_at >= date_trunc('year', now())`).Scan(&ytd); err == nil {
+		fmt.Fprintf(&b, "- Year to date: %s raised\n", money(ytd))
+	}
+	var members, recurring, recurringMo int64
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*) FROM memberships WHERE end_date IS NULL OR end_date >= current_date`).Scan(&members); err == nil {
+		fmt.Fprintf(&b, "- Active members: %d\n", members)
+	}
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*), COALESCE(sum(CASE frequency
+		    WHEN 'year' THEN amount_cents/12 WHEN 'week' THEN amount_cents*52/12
+		    WHEN 'day' THEN amount_cents*30 ELSE amount_cents END),0)
+		 FROM recurring_plans WHERE status='active'`).Scan(&recurring, &recurringMo); err == nil {
+		fmt.Fprintf(&b, "- Active recurring plans: %d (~%s/mo)\n", recurring, money(recurringMo))
+	}
+	var contacts, upcoming int64
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*) FROM contacts WHERE deleted_at IS NULL`).Scan(&contacts); err == nil {
+		fmt.Fprintf(&b, "- Total contacts: %d\n", contacts)
+	}
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*) FROM events WHERE status='active' AND start_at >= now()`).Scan(&upcoming); err == nil {
+		fmt.Fprintf(&b, "- Upcoming events: %d\n", upcoming)
+	}
+	// Chapter breakdown by contact count — answers "which chapters are biggest".
+	if rows, err := s.db.Query(ctx,
+		`SELECT c.name, count(ct.id) AS n
+		 FROM chapters c
+		 LEFT JOIN contacts ct ON ct.primary_chapter_id = c.id AND ct.deleted_at IS NULL
+		 GROUP BY c.name ORDER BY n DESC, c.name LIMIT 6`); err == nil {
+		var parts []string
+		for rows.Next() {
+			var name string
+			var n int64
+			if rows.Scan(&name, &n) == nil {
+				parts = append(parts, fmt.Sprintf("%s (%d)", name, n))
+			}
+		}
+		rows.Close()
+		if len(parts) > 0 {
+			fmt.Fprintf(&b, "- Chapters by contacts: %s\n", strings.Join(parts, ", "))
+		}
+	}
+	return b.String()
+}
+
+// Ask answers a free-text question. When contactID is non-empty, the answer is
+// scoped to that contact: a dossier (donor tier, giving, tags, recent activity)
+// is prepended and text-to-SQL is told to filter to them, so "summarize this
+// donor" or "when did they last give" resolve to the record in view.
+func (s *Service) Ask(ctx context.Context, question, contactID string) (*AskResult, error) {
 	if !s.Enabled() {
 		return nil, fmt.Errorf("ai: not configured")
 	}
+
+	// Optional record scope: build a dossier for the contact being viewed.
+	var dossier, focusName string
+	if contactID != "" {
+		if name, doc, derr := s.donorContext(ctx, contactID); derr == nil {
+			dossier, focusName = doc, name
+		}
+	}
+
 	hits, err := s.SemanticSearch(ctx, question, 8)
 	if err != nil {
 		return nil, err
@@ -506,15 +604,54 @@ func (s *Service) Ask(ctx context.Context, question string) (*AskResult, error) 
 	if cb.Len() == 0 {
 		cb.WriteString("(no matching contacts found)")
 	}
+
+	// Text-to-SQL: try to answer quantitative/aggregate questions by querying the
+	// live data directly. Falls back to the metrics snapshot when no valid query
+	// is produced (or it fails to execute).
+	var ranSQL, resultTable string
+	var rowCount int
+	if raw := s.planSQL(ctx, question, contactID); raw != "" {
+		if q, verr := validateSQL(raw); verr == nil {
+			if cols, data, truncated, rerr := s.runReadOnlySQL(ctx, q); rerr == nil {
+				ranSQL, rowCount = q, len(data)
+				resultTable = formatResultTable(cols, data, truncated)
+			}
+		}
+	}
+
+	var ub strings.Builder
+	fmt.Fprintf(&ub, "Question: %s\n\n", question)
+	if dossier != "" {
+		fmt.Fprintf(&ub, "The staffer is viewing this contact — answer about them unless the question is clearly about the whole CRM:\n%s\n", dossier)
+	}
+	if ranSQL != "" {
+		fmt.Fprintf(&ub, "SQL query executed:\n%s\n\nResult (%d rows):\n%s\n", ranSQL, rowCount, resultTable)
+	} else if dossier == "" {
+		if snap := s.crmSnapshot(ctx); snap != "" {
+			ub.WriteString(snap)
+			ub.WriteByte('\n')
+		}
+	}
+	fmt.Fprintf(&ub, "Related contacts:\n%s", cb.String())
+
+	system := "You are the assistant for a nonprofit CRM. Answer the staffer's question from the data provided. " +
+		"When a SQL result table is present it is authoritative — base all counts, totals, and rankings on it, and treat its numbers LITERALLY: do not divide or rescale them. " +
+		"A value is already in US dollars unless its column name ends in _cents (those are integer cents — divide by 100 for dollars). Format money with a $ and thousands separators. " +
+		"Any amounts in the metrics block or contact context are already formatted — repeat them as-is. " +
+		"Reference specific people by name from the contact context. Be concise and specific. Do not invent figures beyond the data. " +
+		"If the data doesn't answer the question, say so and suggest a refinement."
+	if focusName != "" {
+		system += " The staffer is currently focused on the contact '" + focusName + "'; unless they clearly ask about the whole organization, answer specifically about this person and it is fine to draft emails or summaries for them."
+	}
+
 	answer, err := s.llm.Chat(ctx, []ports.ChatMessage{
-		{Role: "system", Content: "You are the assistant for a nonprofit CRM. Answer the staffer's question using ONLY the retrieved contact context. " +
-			"If the context is insufficient, say so and suggest a better query. Reference contacts by name."},
-		{Role: "user", Content: fmt.Sprintf("Question: %s\n\nRetrieved contacts:\n%s", question, cb.String())},
+		{Role: "system", Content: system},
+		{Role: "user", Content: ub.String()},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &AskResult{Answer: answer, Sources: hits}, nil
+	return &AskResult{Answer: answer, Sources: hits, SQL: ranSQL, RowCount: rowCount}, nil
 }
 
 // ensure pgx import is used even if a future refactor drops direct references.

@@ -1,28 +1,93 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
+import { Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, money } from "@/lib/api";
+import { api, money, type EventItem } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { initials } from "@/lib/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
 
 const regStatus: Record<string, "success" | "warning" | "muted"> = {
   attended: "success", registered: "warning", waitlisted: "warning", cancelled: "muted", no_show: "muted",
 };
+const EVENT_TYPES = ["trail_day", "camp", "class", "fundraiser", "ride", "education", "event", "advocacy"];
+const EVENT_STATUSES = ["draft", "active", "cancelled", "completed"];
+const toLocalInput = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return <Card><CardHeader className="pb-3"><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent>{children}</CardContent></Card>;
 }
 
+function EventEditForm({ e }: { e: EventItem }) {
+  const qc = useQueryClient();
+  const [title, setTitle] = useState(e.title);
+  const [desc, setDesc] = useState(e.description ?? "");
+  const [type, setType] = useState(e.event_type ?? "");
+  const [status, setStatus] = useState(e.status);
+  const [location, setLocation] = useState(e.location ?? "");
+  const [capacity, setCapacity] = useState(String(e.capacity ?? 0));
+  const [start, setStart] = useState(toLocalInput(e.start_at));
+  const [end, setEnd] = useState(toLocalInput(e.end_at));
+  const [waitlist, setWaitlist] = useState(e.has_waitlist ?? true);
+  const save = useMutation({
+    mutationFn: () => api.events.update(e.id, {
+      title, slug: e.slug, description: desc || undefined, event_type: type || undefined, status,
+      location: location || undefined, capacity: parseInt(capacity || "0", 10), has_waitlist: waitlist,
+      start_at: start ? new Date(start).toISOString() : undefined,
+      end_at: end ? new Date(end).toISOString() : undefined,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["event", e.id] }); qc.invalidateQueries({ queryKey: ["events"] }); toast.success("Event saved"); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Failed"),
+  });
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5"><Label>Title</Label><Input value={title} onChange={(ev) => setTitle(ev.target.value)} /></div>
+      <div className="space-y-1.5"><Label>Description</Label><Textarea rows={3} value={desc} onChange={(ev) => setDesc(ev.target.value)} placeholder="What is this event about?" /></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5"><Label>Type</Label>
+          <Select value={type} onValueChange={setType}><SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
+            <SelectContent>{EVENT_TYPES.map((t) => <SelectItem key={t} value={t} className="capitalize">{t.replace("_", " ")}</SelectItem>)}</SelectContent></Select></div>
+        <div className="space-y-1.5"><Label>Status</Label>
+          <Select value={status} onValueChange={setStatus}><SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{EVENT_STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent></Select></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5"><Label>Starts</Label><Input type="datetime-local" value={start} onChange={(ev) => setStart(ev.target.value)} /></div>
+        <div className="space-y-1.5"><Label>Ends</Label><Input type="datetime-local" value={end} onChange={(ev) => setEnd(ev.target.value)} /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5"><Label>Location</Label><Input value={location} onChange={(ev) => setLocation(ev.target.value)} /></div>
+        <div className="space-y-1.5"><Label>Capacity</Label><Input type="number" value={capacity} onChange={(ev) => setCapacity(ev.target.value)} /></div>
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={waitlist} onChange={(ev) => setWaitlist(ev.target.checked)} /> Allow waitlist when full</label>
+      <Button className="w-full" disabled={save.isPending || !title} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save changes"}</Button>
+    </div>
+  );
+}
+
 export function EventDetail() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const event = useQuery({ queryKey: ["event", id], queryFn: () => api.events.get(id) });
+  const delEvent = useMutation({
+    mutationFn: () => api.events.delete(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["events"] }); toast.success("Event deleted"); navigate("/events"); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Failed"),
+  });
   const participants = useQuery({ queryKey: ["participants", id], queryFn: () => api.events.participants(id) });
 
   const [priceLabel, setPriceLabel] = useState("");
@@ -47,11 +112,14 @@ export function EventDetail() {
       title={e?.title ?? "Event"}
       badge={e ? { label: e.status, variant: e.status === "active" ? "success" : "muted" } : undefined}
       subtitle={e && <span className="capitalize">{e.event_type ?? "event"} · {e.registered}{e.capacity > 0 ? ` / ${e.capacity}` : ""} registered{e.start_at ? ` · ${new Date(e.start_at).toLocaleDateString()}` : ""}</span>}
+      actions={e && <Button variant="destructive" size="sm" onClick={() => { if (confirm(`Delete "${e.title}"? This removes its registrations.`)) delEvent.mutate(); }} disabled={delEvent.isPending}><Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete</Button>}
     >
       {e && (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-1">
-            <Panel title="Prices">
+            <Panel title="Event details"><EventEditForm e={e} /></Panel>
+
+            <Panel title="Ticket tiers">
               {e.prices?.length ? (
                 <ul className="mb-3 space-y-1 text-sm">
                   {e.prices.map((p) => <li key={p.id} className="flex justify-between"><span>{p.label}</span><span className="font-medium">{money(p.amount_cents, p.currency)}</span></li>)}
@@ -91,8 +159,13 @@ export function EventDetail() {
                 <TableBody>
                   {participants.data?.map((r) => (
                     <TableRow key={r.id}>
-                      <TableCell className="font-medium">{r.contact_name}</TableCell>
-                      <TableCell><Badge variant={regStatus[r.status] ?? "muted"}>{r.status.replace("_", " ")}</Badge></TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2.5">
+                          <Avatar className="h-7 w-7"><AvatarFallback className="text-[10px] font-medium">{initials(r.contact_name)}</AvatarFallback></Avatar>
+                          <span className="font-medium">{r.contact_name}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell><Badge variant={regStatus[r.status] ?? "muted"} dot className="capitalize">{r.status.replace("_", " ")}</Badge></TableCell>
                       <TableCell className="text-muted-foreground">{r.amount_cents > 0 ? money(r.amount_cents) : "—"}</TableCell>
                       <TableCell className="text-right">
                         {r.status !== "attended" && r.status !== "cancelled" && <Button size="sm" variant="outline" onClick={() => checkin.mutate(r.id)}>Check in</Button>}

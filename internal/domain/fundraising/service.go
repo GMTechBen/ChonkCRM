@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,26 @@ func (s *Service) CreateFund(ctx context.Context, name string, code, glCode, cha
 		 VALUES ($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`,
 		name, code, glCode, deref(chapterID), deductible).Scan(&f.ID)
 	return f, err
+}
+
+// UpdateFund applies edits to a fund. Empty name is rejected; code/gl/chapter are
+// set as given (NULL when empty).
+func (s *Service) UpdateFund(ctx context.Context, id, name string, code, glCode, chapterID *string, deductible, active bool) (*Fund, error) {
+	if name == "" {
+		return nil, &ValidationError{Msg: "name is required"}
+	}
+	ct, err := s.db.Exec(ctx,
+		`UPDATE funds SET name=$1, code=NULLIF($2,''), gl_code=NULLIF($3,''),
+		 chapter_id=NULLIF($4,'')::uuid, is_deductible=$5, is_active=$6 WHERE id=$7`,
+		name, deref(code), deref(glCode), deref(chapterID), deductible, active, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	f := &Fund{ID: id, Name: name, Code: code, GLCode: glCode, ChapterID: chapterID, IsDeductible: deductible, IsActive: active}
+	return f, nil
 }
 
 // ListFunds returns active funds.
@@ -223,12 +244,22 @@ func (s *Service) RecordDonation(ctx context.Context, in DonationInput, actorID 
 		method = "cash"
 	}
 
-	// Charge (or record) first so we know the payment status.
+	// A gift card can cover part or all of the gift; only the remainder is charged.
+	credit := in.GiftCardCreditCents
+	if credit < 0 {
+		credit = 0
+	}
+	if credit > in.AmountCents {
+		credit = in.AmountCents
+	}
+	chargeAmount := in.AmountCents - credit
+
+	// Charge (or record) the remainder first so we know the payment status.
 	var charge ports.ChargeResult
 	processor := "manual"
-	if method == "card" {
+	if chargeAmount > 0 && method == "card" {
 		res, err := s.pay.Charge(ctx, ports.ChargeRequest{
-			AmountCents: in.AmountCents, Currency: currency, Method: method,
+			AmountCents: chargeAmount, Currency: currency, Method: method,
 			Token: in.Token, Description: "Donation",
 		})
 		if err != nil {
@@ -237,7 +268,7 @@ func (s *Service) RecordDonation(ctx context.Context, in DonationInput, actorID 
 		charge = res
 		processor = s.pay.Name()
 	} else {
-		charge = ports.ChargeResult{Status: "completed", NetCents: in.AmountCents}
+		charge = ports.ChargeResult{Status: "completed", NetCents: chargeAmount}
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -270,13 +301,29 @@ func (s *Service) RecordDonation(ctx context.Context, in DonationInput, actorID 
 		return nil, err
 	}
 	var paymentID string
-	if err := tx.QueryRow(ctx, `INSERT INTO payments
-		(order_id, contact_id, amount_cents, currency, method, processor, processor_txn_id,
-		 status, fee_cents, net_cents, check_number)
-		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10,NULLIF($11,'')) RETURNING id::text`,
-		orderID, in.ContactID, in.AmountCents, currency, method, processor, charge.ProcessorTxnID,
-		charge.Status, charge.FeeCents, charge.NetCents, in.CheckNumber).Scan(&paymentID); err != nil {
-		return nil, err
+	// The card/offline payment covers the charged remainder (skip if fully covered by a gift card).
+	if chargeAmount > 0 {
+		if err := tx.QueryRow(ctx, `INSERT INTO payments
+			(order_id, contact_id, amount_cents, currency, method, processor, processor_txn_id,
+			 status, fee_cents, net_cents, check_number)
+			VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10,NULLIF($11,'')) RETURNING id::text`,
+			orderID, in.ContactID, chargeAmount, currency, method, processor, charge.ProcessorTxnID,
+			charge.Status, charge.FeeCents, charge.NetCents, in.CheckNumber).Scan(&paymentID); err != nil {
+			return nil, err
+		}
+	}
+	// The gift-card tender is recorded as its own completed payment.
+	if credit > 0 {
+		var gcPaymentID string
+		if err := tx.QueryRow(ctx, `INSERT INTO payments
+			(order_id, contact_id, amount_cents, currency, method, processor, status, net_cents)
+			VALUES ($1,$2,$3,$4,'gift_card','gift_card','completed',$3) RETURNING id::text`,
+			orderID, in.ContactID, credit, currency).Scan(&gcPaymentID); err != nil {
+			return nil, err
+		}
+		if paymentID == "" {
+			paymentID = gcPaymentID
+		}
 	}
 	if in.SoftCreditContactID != nil && *in.SoftCreditContactID != "" {
 		if _, err := tx.Exec(ctx,
@@ -332,6 +379,9 @@ type PlaceOrderInput struct {
 	Source     string
 	CampaignID *string
 	ChapterID  *string
+	// GiftCardCreditCents offsets the total; only the remainder is charged and a
+	// separate gift_card payment records the credit.
+	GiftCardCreditCents int64
 }
 
 // PlaceOrder creates an order + items + a single payment on the shared rails.
@@ -357,11 +407,20 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput, actorID st
 		method = "card"
 	}
 
+	credit := in.GiftCardCreditCents
+	if credit < 0 {
+		credit = 0
+	}
+	if credit > total {
+		credit = total
+	}
+	chargeAmount := total - credit
+
 	var charge ports.ChargeResult
 	processor := "manual"
-	if method == "card" && total > 0 {
+	if method == "card" && chargeAmount > 0 {
 		res, err := s.pay.Charge(ctx, ports.ChargeRequest{
-			AmountCents: total, Currency: currency, Method: method, Token: in.Token, Description: in.Source,
+			AmountCents: chargeAmount, Currency: currency, Method: method, Token: in.Token, Description: in.Source,
 		})
 		if err != nil {
 			return nil, err
@@ -369,7 +428,7 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput, actorID st
 		charge = res
 		processor = s.pay.Name()
 	} else {
-		charge = ports.ChargeResult{Status: "completed", NetCents: total}
+		charge = ports.ChargeResult{Status: "completed", NetCents: chargeAmount}
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -405,12 +464,20 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput, actorID st
 			return nil, err
 		}
 	}
-	if total > 0 {
+	if chargeAmount > 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO payments
 			(order_id, contact_id, amount_cents, currency, method, processor, processor_txn_id, status, fee_cents, net_cents)
 			VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10)`,
-			orderID, in.ContactID, total, currency, method, processor, charge.ProcessorTxnID,
+			orderID, in.ContactID, chargeAmount, currency, method, processor, charge.ProcessorTxnID,
 			charge.Status, charge.FeeCents, charge.NetCents); err != nil {
+			return nil, err
+		}
+	}
+	if credit > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO payments
+			(order_id, contact_id, amount_cents, currency, method, processor, status, net_cents)
+			VALUES ($1,$2,$3,$4,'gift_card','gift_card','completed',$3)`,
+			orderID, in.ContactID, credit, currency); err != nil {
 			return nil, err
 		}
 	}
@@ -481,7 +548,297 @@ func (s *Service) loadOrderChildren(ctx context.Context, o *Order) error {
 		}
 		o.Payments = append(o.Payments, p)
 	}
-	return prows.Err()
+	if err := prows.Err(); err != nil {
+		return err
+	}
+	if sc, err := s.softCreditsForOrder(ctx, o.ID); err == nil {
+		o.SoftCredits = sc
+	}
+	if mg, err := s.matchingGiftsForOrder(ctx, o.ID); err == nil {
+		o.MatchingGifts = mg
+	}
+	return nil
+}
+
+// primaryPaymentID returns an order's first (main) payment, used to attach soft
+// credits / matching gifts at the order level.
+func (s *Service) primaryPaymentID(ctx context.Context, orderID string) (string, error) {
+	var pid string
+	err := s.db.QueryRow(ctx, `SELECT id::text FROM payments WHERE order_id=$1 ORDER BY received_at LIMIT 1`, orderID).Scan(&pid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", &ValidationError{Msg: "order has no payment to credit"}
+	}
+	return pid, err
+}
+
+// ---------- Soft credits ----------
+
+// AddSoftCreditToOrder credits a secondary contact for an order's gift.
+func (s *Service) AddSoftCreditToOrder(ctx context.Context, orderID, contactID string, amountCents int64, creditType string) (*SoftCredit, error) {
+	if contactID == "" {
+		return nil, &ValidationError{Msg: "contact_id is required"}
+	}
+	pid, err := s.primaryPaymentID(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if creditType == "" {
+		creditType = "solicited"
+	}
+	var id string
+	if err := s.db.QueryRow(ctx,
+		`INSERT INTO soft_credits (payment_id, contact_id, amount_cents, type) VALUES ($1,$2,$3,$4) RETURNING id::text`,
+		pid, contactID, amountCents, creditType).Scan(&id); err != nil {
+		return nil, err
+	}
+	sc := &SoftCredit{ID: id, PaymentID: pid, ContactID: contactID, AmountCents: amountCents, Type: creditType}
+	_ = s.db.QueryRow(ctx, `SELECT display_name FROM contacts WHERE id=$1`, contactID).Scan(&sc.ContactName)
+	return sc, nil
+}
+
+func (s *Service) softCreditsForOrder(ctx context.Context, orderID string) ([]SoftCredit, error) {
+	rows, err := s.db.Query(ctx, `SELECT sc.id::text, sc.payment_id::text, sc.contact_id::text,
+		COALESCE(c.display_name,''), sc.amount_cents, sc.type
+		FROM soft_credits sc JOIN payments p ON p.id=sc.payment_id JOIN contacts c ON c.id=sc.contact_id
+		WHERE p.order_id=$1 ORDER BY sc.created_at`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SoftCredit{}
+	for rows.Next() {
+		var sc SoftCredit
+		if err := rows.Scan(&sc.ID, &sc.PaymentID, &sc.ContactID, &sc.ContactName, &sc.AmountCents, &sc.Type); err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSoftCredit removes a soft credit.
+func (s *Service) DeleteSoftCredit(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM soft_credits WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------- Matching gifts ----------
+
+// AddMatchingGiftToOrder records an employer match pledge against an order's gift.
+func (s *Service) AddMatchingGiftToOrder(ctx context.Context, orderID string, employerContactID *string, amountCents int64) (*MatchingGift, error) {
+	pid, err := s.primaryPaymentID(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	var id string
+	if err := s.db.QueryRow(ctx,
+		`INSERT INTO matching_gifts (payment_id, employer_contact_id, amount_cents, status)
+		 VALUES ($1,NULLIF($2,'')::uuid,$3,'pending') RETURNING id::text`,
+		pid, deref(employerContactID), amountCents).Scan(&id); err != nil {
+		return nil, err
+	}
+	return s.getMatchingGift(ctx, id)
+}
+
+func (s *Service) getMatchingGift(ctx context.Context, id string) (*MatchingGift, error) {
+	var m MatchingGift
+	err := s.db.QueryRow(ctx, `SELECT mg.id::text, mg.payment_id::text, mg.employer_contact_id::text,
+		COALESCE(e.display_name,''), COALESCE(d.display_name,''), mg.amount_cents, mg.status
+		FROM matching_gifts mg
+		LEFT JOIN contacts e ON e.id=mg.employer_contact_id
+		LEFT JOIN payments p ON p.id=mg.payment_id
+		LEFT JOIN contacts d ON d.id=p.contact_id
+		WHERE mg.id=$1`, id).
+		Scan(&m.ID, &m.PaymentID, &m.EmployerContactID, &m.EmployerName, &m.DonorName, &m.AmountCents, &m.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &m, err
+}
+
+func (s *Service) matchingGiftsForOrder(ctx context.Context, orderID string) ([]MatchingGift, error) {
+	rows, err := s.db.Query(ctx, `SELECT mg.id::text, mg.payment_id::text, mg.employer_contact_id::text,
+		COALESCE(e.display_name,''), mg.amount_cents, mg.status
+		FROM matching_gifts mg
+		LEFT JOIN contacts e ON e.id=mg.employer_contact_id
+		JOIN payments p ON p.id=mg.payment_id
+		WHERE p.order_id=$1 ORDER BY mg.created_at`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MatchingGift{}
+	for rows.Next() {
+		var m MatchingGift
+		if err := rows.Scan(&m.ID, &m.PaymentID, &m.EmployerContactID, &m.EmployerName, &m.AmountCents, &m.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// UpdateMatchingGift changes a match's status and/or amount.
+func (s *Service) UpdateMatchingGift(ctx context.Context, id, status string, amountCents *int64) (*MatchingGift, error) {
+	if status != "" {
+		switch status {
+		case "pending", "requested", "received", "declined":
+		default:
+			return nil, &ValidationError{Msg: "invalid status"}
+		}
+	}
+	sets := []string{}
+	args := []any{}
+	if status != "" {
+		args = append(args, status)
+		sets = append(sets, fmt.Sprintf("status=$%d", len(args)))
+	}
+	if amountCents != nil {
+		args = append(args, *amountCents)
+		sets = append(sets, fmt.Sprintf("amount_cents=$%d", len(args)))
+	}
+	if len(sets) == 0 {
+		return s.getMatchingGift(ctx, id)
+	}
+	args = append(args, id)
+	ct, err := s.db.Exec(ctx, fmt.Sprintf("UPDATE matching_gifts SET %s WHERE id=$%d", strings.Join(sets, ", "), len(args)), args...)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.getMatchingGift(ctx, id)
+}
+
+// DeleteMatchingGift removes a match record.
+func (s *Service) DeleteMatchingGift(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM matching_gifts WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListMatchingGifts returns all matches (optionally by status) with donor +
+// employer names, for the admin matching-gift tracker.
+func (s *Service) ListMatchingGifts(ctx context.Context, status string) ([]MatchingGift, error) {
+	where := ""
+	args := []any{}
+	if status != "" && status != "all" {
+		where = "WHERE mg.status=$1"
+		args = append(args, status)
+	}
+	rows, err := s.db.Query(ctx, `SELECT mg.id::text, mg.payment_id::text, mg.employer_contact_id::text,
+		COALESCE(e.display_name,''), COALESCE(d.display_name,''), mg.amount_cents, mg.status
+		FROM matching_gifts mg
+		LEFT JOIN contacts e ON e.id=mg.employer_contact_id
+		LEFT JOIN payments p ON p.id=mg.payment_id
+		LEFT JOIN contacts d ON d.id=p.contact_id `+where+`
+		ORDER BY mg.created_at DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MatchingGift{}
+	for rows.Next() {
+		var m MatchingGift
+		if err := rows.Scan(&m.ID, &m.PaymentID, &m.EmployerContactID, &m.EmployerName, &m.DonorName, &m.AmountCents, &m.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ---------- Receipts ----------
+
+const receiptCols = `r.id::text, r.contact_id::text, r.order_id::text, r.kind, r.deductible_cents, r.currency, r.period_year, r.issued_at, r.created_at`
+
+func scanReceipt(row pgx.Row) (*Receipt, error) {
+	var r Receipt
+	if err := row.Scan(&r.ID, &r.ContactID, &r.OrderID, &r.Kind, &r.DeductibleCents, &r.Currency, &r.PeriodYear, &r.IssuedAt, &r.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// ReceiptsForContact lists a contact's receipts (newest first).
+func (s *Service) ReceiptsForContact(ctx context.Context, contactID string) ([]Receipt, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+receiptCols+` FROM receipts r WHERE r.contact_id=$1 ORDER BY r.created_at DESC`, contactID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Receipt{}
+	for rows.Next() {
+		r, err := scanReceipt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
+	}
+	return out, rows.Err()
+}
+
+// OrderReceipt returns the receipt for an order, or nil if none.
+func (s *Service) OrderReceipt(ctx context.Context, orderID string) (*Receipt, error) {
+	r, err := scanReceipt(s.db.QueryRow(ctx, `SELECT `+receiptCols+` FROM receipts r WHERE r.order_id=$1 ORDER BY r.created_at DESC LIMIT 1`, orderID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return r, err
+}
+
+// ResendReceipt stamps a receipt as (re)issued now and logs an activity. PDF
+// generation/delivery is handled by the mailer pipeline when configured.
+func (s *Service) ResendReceipt(ctx context.Context, id string) (*Receipt, error) {
+	var contactID string
+	if err := s.db.QueryRow(ctx, `UPDATE receipts SET issued_at=now() WHERE id=$1 RETURNING contact_id::text`, id).Scan(&contactID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	subj := "Tax receipt sent"
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: "receipt", Subject: &subj})
+	r, err := scanReceipt(s.db.QueryRow(ctx, `SELECT `+receiptCols+` FROM receipts r WHERE r.id=$1`, id))
+	return r, err
+}
+
+// IssueAnnualReceipt aggregates a contact's deductible completed gifts for a year
+// into a single 'annual' statement (idempotent per contact+year).
+func (s *Service) IssueAnnualReceipt(ctx context.Context, contactID string, year int) (*Receipt, error) {
+	if year == 0 {
+		return nil, &ValidationError{Msg: "year is required"}
+	}
+	var total int64
+	if err := s.db.QueryRow(ctx, `SELECT COALESCE(sum(oi.amount_cents - oi.non_deductible_cents),0)
+		FROM orders o JOIN order_items oi ON oi.order_id=o.id
+		WHERE o.contact_id=$1 AND o.status='completed' AND oi.kind='donation'
+		  AND extract(year FROM o.created_at)=$2`, contactID, year).Scan(&total); err != nil {
+		return nil, err
+	}
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO receipts (contact_id, kind, deductible_cents, period_year, issued_at)
+		VALUES ($1,'annual',$2,$3,now())
+		RETURNING id::text`, contactID, total, year).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	subj := fmt.Sprintf("Annual tax statement issued (%d)", year)
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{ContactID: contactID, Type: "receipt", Subject: &subj})
+	r, err := scanReceipt(s.db.QueryRow(ctx, `SELECT `+receiptCols+` FROM receipts r WHERE r.id=$1`, id))
+	return r, err
 }
 
 // GivingHistory returns a contact's orders (newest first) with items + payments.
@@ -637,6 +994,95 @@ func (s *Service) ListRecurring(ctx context.Context, contactID string) ([]Recurr
 		out = append(out, *p)
 	}
 	return out, nil
+}
+
+// UpdateRecurringPlan applies partial edits to a plan (amount change, pause,
+// resume, cancel, reschedule). Resuming a plan with no next_run_at schedules it
+// one interval out so the biller can pick it up.
+func (s *Service) UpdateRecurringPlan(ctx context.Context, id string, in RecurringUpdateInput) (*RecurringPlan, error) {
+	cur, err := s.getRecurring(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	sets := []string{"updated_at=now()"}
+	args := []any{}
+	add := func(frag string, v any) { args = append(args, v); sets = append(sets, fmt.Sprintf(frag, len(args))) }
+	if in.AmountCents != nil {
+		if *in.AmountCents <= 0 {
+			return nil, &ValidationError{Msg: "amount_cents must be positive"}
+		}
+		add("amount_cents=$%d", *in.AmountCents)
+	}
+	if in.Status != nil {
+		switch *in.Status {
+		case "active", "paused", "cancelled":
+		default:
+			return nil, &ValidationError{Msg: "status must be active, paused, or cancelled"}
+		}
+		add("status=$%d", *in.Status)
+		// Resuming a plan that lost its schedule → reschedule one interval out.
+		if *in.Status == "active" && cur.NextRunAt == nil && in.NextRunAt == nil {
+			freq := cur.Frequency
+			iv := cur.IntervalCount
+			if iv <= 0 {
+				iv = 1
+			}
+			add("next_run_at=$%d", advance(time.Now(), freq, iv))
+		}
+	}
+	if in.Frequency != nil {
+		add("frequency=$%d", *in.Frequency)
+	}
+	if in.IntervalCount != nil && *in.IntervalCount > 0 {
+		add("interval_count=$%d", *in.IntervalCount)
+	}
+	if in.FundID != nil {
+		add("fund_id=NULLIF($%d,'')::uuid", *in.FundID)
+	}
+	if in.CampaignID != nil {
+		add("campaign_id=NULLIF($%d,'')::uuid", *in.CampaignID)
+	}
+	if in.NextRunAt != nil {
+		add("next_run_at=$%d", *in.NextRunAt)
+	}
+	args = append(args, id)
+	q := fmt.Sprintf("UPDATE recurring_plans SET %s WHERE id=$%d", strings.Join(sets, ", "), len(args))
+	if _, err := s.db.Exec(ctx, q, args...); err != nil {
+		return nil, err
+	}
+	return s.getRecurring(ctx, id)
+}
+
+// ListAllRecurring returns every recurring plan (optionally filtered by status),
+// joined with the donor's display name, for the admin sustainer roster.
+func (s *Service) ListAllRecurring(ctx context.Context, status string) ([]RecurringPlanRow, error) {
+	where := ""
+	args := []any{}
+	if status != "" && status != "all" {
+		where = "WHERE rp.status=$1"
+		args = append(args, status)
+	}
+	rows, err := s.db.Query(ctx, `SELECT rp.id::text, rp.contact_id::text, rp.amount_cents, rp.currency,
+		rp.frequency, rp.interval_count, rp.fund_id::text, rp.campaign_id::text, rp.processor, rp.status,
+		rp.next_run_at, rp.installments_total, rp.installments_done, rp.failure_count,
+		COALESCE(c.display_name,'')
+		FROM recurring_plans rp JOIN contacts c ON c.id=rp.contact_id `+where+`
+		ORDER BY rp.status, rp.next_run_at NULLS LAST, rp.created_at DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RecurringPlanRow{}
+	for rows.Next() {
+		var r RecurringPlanRow
+		if err := rows.Scan(&r.ID, &r.ContactID, &r.AmountCents, &r.Currency, &r.Frequency, &r.IntervalCount,
+			&r.FundID, &r.CampaignID, &r.Processor, &r.Status, &r.NextRunAt,
+			&r.InstallmentsTotal, &r.InstallmentsDone, &r.FailureCount, &r.ContactName); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // ChargeDueRecurring processes active plans whose next_run_at has passed. Returns
@@ -842,10 +1288,17 @@ type DashboardStats struct {
 	RecurringMonthlyCents int64 `json:"recurring_monthly_cents"`
 	UpcomingEvents       int64 `json:"upcoming_events"`
 	TotalContacts        int64 `json:"total_contacts"`
+	// Range-based fields reflect the dashboard's selected time window (days>0),
+	// or all time when days<=0. Point-in-time fields above ignore the window.
+	RaisedRangeCents  int64 `json:"raised_range_cents"`
+	GiftsRange        int64 `json:"gifts_range"`
+	DonorsRange       int64 `json:"donors_range"`
+	AvgGiftRangeCents int64 `json:"avg_gift_range_cents"`
 }
 
 // Dashboard computes headline KPIs in a handful of cheap aggregate queries.
-func (s *Service) Dashboard(ctx context.Context) (*DashboardStats, error) {
+// days>0 scopes the range-based fields to that window; days<=0 means all time.
+func (s *Service) Dashboard(ctx context.Context, days int) (*DashboardStats, error) {
 	d := &DashboardStats{}
 	q := func(dst *int64, sql string) error { return s.db.QueryRow(ctx, sql).Scan(dst) }
 	if err := q(&d.RaisedYTDCents,
@@ -876,6 +1329,19 @@ func (s *Service) Dashboard(ctx context.Context) (*DashboardStats, error) {
 	}
 	if err := q(&d.TotalContacts, `SELECT count(*) FROM contacts WHERE deleted_at IS NULL`); err != nil {
 		return nil, err
+	}
+	// Range-based giving for the selected window (days<=0 = all time).
+	where := "status='completed'"
+	if days > 0 {
+		where += fmt.Sprintf(" AND received_at >= now() - interval '%d days'", days)
+	}
+	if err := s.db.QueryRow(ctx,
+		`SELECT COALESCE(sum(amount_cents),0), count(*), count(distinct contact_id) FROM payments WHERE `+where).
+		Scan(&d.RaisedRangeCents, &d.GiftsRange, &d.DonorsRange); err != nil {
+		return nil, err
+	}
+	if d.GiftsRange > 0 {
+		d.AvgGiftRangeCents = d.RaisedRangeCents / d.GiftsRange
 	}
 	return d, nil
 }

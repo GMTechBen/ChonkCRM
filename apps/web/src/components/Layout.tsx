@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, Mountain, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers, FileText, Gift,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { getTheme, toggleTheme } from "@/lib/theme";
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { CommandPalette } from "@/components/CommandPalette";
+import { AskPanel } from "@/components/AskPanel";
 
 type SubItem = { to: string; label: string };
 type NavItem = { to: string; label: string; icon: React.ComponentType<{ className?: string }>; children?: SubItem[] };
@@ -73,6 +74,14 @@ const groups: NavGroup[] = [
       { to: "/cases", label: "Cases", icon: Briefcase },
       { to: "/surveys", label: "Surveys", icon: ClipboardList },
       { to: "/store", label: "Store", icon: Store },
+      { to: "/gift-cards", label: "Gift Cards", icon: Gift },
+    ],
+  },
+  {
+    heading: "Community",
+    items: [
+      { to: "/content", label: "Content", icon: FileText },
+      { to: "/badges", label: "Badges", icon: Award },
     ],
   },
   {
@@ -160,13 +169,37 @@ function Brand() {
 export function Layout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const [theme, setTheme] = useState(getTheme());
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const initials = (me.data?.email ?? "?").slice(0, 2).toUpperCase();
 
+  // When viewing a single contact, scope the Ask panel to that record.
+  const loc = useLocation();
+  const scopedId = loc.pathname.match(/^\/contacts\/([0-9a-fA-F-]{36})$/)?.[1];
+  const scoped = useQuery({
+    queryKey: ["ask-scope", scopedId],
+    queryFn: () => api.contacts.get(scopedId!),
+    enabled: !!scopedId,
+  });
+  const askContext = scopedId && scoped.data ? { id: scopedId, name: scoped.data.display_name } : null;
+
+  // ⌘J / Ctrl-J toggles the docked AI assistant.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAskOpen((o) => !o);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="min-h-screen bg-background">
       <CommandPalette />
+      <AskPanel open={askOpen} onClose={() => setAskOpen(false)} context={askContext} />
 
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar md:flex">
@@ -203,7 +236,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <kbd className="ml-auto hidden rounded border bg-background px-1.5 font-mono text-[10px] sm:inline">⌘K</kbd>
           </button>
 
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAskOpen(true)}
+              className="gap-1.5 text-muted-foreground"
+            >
+              <Sparkles className="h-4 w-4 text-brand" />
+              <span className="hidden sm:inline">Ask AI</span>
+              <kbd className="ml-0.5 hidden rounded border bg-background px-1.5 font-mono text-[10px] sm:inline">⌘J</kbd>
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="rounded-full">

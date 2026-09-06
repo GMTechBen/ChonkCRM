@@ -13,6 +13,14 @@ import (
 
 func sec() []map[string][]string { return []map[string][]string{{"bearer": {}}} }
 
+// crmcoreCatalogErr maps catalog rename errors: not-found → 404, else → 422.
+func crmcoreCatalogErr(err error) error {
+	if errors.Is(err, crmcore.ErrNotFound) {
+		return huma.Error404NotFound("not found")
+	}
+	return huma.Error422UnprocessableEntity(err.Error())
+}
+
 func registerEngagement(api huma.API, d Deps) {
 	// ---- Tags ----
 	huma.Register(api, huma.Operation{
@@ -34,6 +42,28 @@ func registerEngagement(api huma.API, d Deps) {
 		if err != nil {
 			return nil, err
 		}
+		return &struct{ Body crmcore.Tag }{Body: *t}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-tag", Method: http.MethodPatch, Path: "/tags/{id}",
+		Summary: "Rename/recolor a tag", Tags: []string{"tags"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Label   string  `json:"label"`
+			Color   *string `json:"color,omitempty"`
+			UsedFor string  `json:"used_for,omitempty"`
+		}
+	}) (*struct{ Body crmcore.Tag }, error) {
+		if _, err := requirePermission(ctx, "contacts.write"); err != nil {
+			return nil, err
+		}
+		t, err := d.Core.UpdateTag(ctx, in.ID, in.Body.Label, in.Body.Color, in.Body.UsedFor)
+		if err != nil {
+			return nil, crmcoreCatalogErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "tags", t.ID, nil)
 		return &struct{ Body crmcore.Tag }{Body: *t}, nil
 	})
 
@@ -201,6 +231,29 @@ func registerEngagement(api huma.API, d Deps) {
 		if err != nil {
 			return nil, err
 		}
+		return &struct{ Body crmcore.RelationshipType }{Body: *rt}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-rel-type", Method: http.MethodPatch, Path: "/relationship-types/{id}",
+		Summary: "Rename a relationship type", Tags: []string{"relationships"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			NameAB   string `json:"name_a_b"`
+			NameBA   string `json:"name_b_a"`
+			IsActive *bool  `json:"is_active,omitempty"`
+		}
+	}) (*struct{ Body crmcore.RelationshipType }, error) {
+		if _, err := requirePermission(ctx, "contacts.write"); err != nil {
+			return nil, err
+		}
+		active := in.Body.IsActive == nil || *in.Body.IsActive
+		rt, err := d.Core.UpdateRelationshipType(ctx, in.ID, in.Body.NameAB, in.Body.NameBA, active)
+		if err != nil {
+			return nil, crmcoreCatalogErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "relationship_types", rt.ID, nil)
 		return &struct{ Body crmcore.RelationshipType }{Body: *rt}, nil
 	})
 

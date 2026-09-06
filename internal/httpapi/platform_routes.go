@@ -430,4 +430,63 @@ func registerPlatform(api huma.API, d Deps) {
 			}
 			return &struct{ Body []AutomationRule }{Body: out}, nil
 		})
+
+	huma.Register(api, huma.Operation{OperationID: "update-rule", Method: http.MethodPatch, Path: "/automation-rules/{id}",
+		Summary: "Update an automation rule", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				Name       string           `json:"name"`
+				Trigger    string           `json:"trigger"`
+				Conditions []map[string]any `json:"conditions,omitempty"`
+				Actions    []map[string]any `json:"actions,omitempty"`
+				IsActive   bool             `json:"is_active,omitempty"`
+			}
+		}) (*struct{ Body AutomationRule }, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			// conditions/actions are preserved when the caller omits them (e.g. a
+			// status toggle) via COALESCE against the passed NULL.
+			var cond, acts any
+			if in.Body.Conditions != nil {
+				cond = in.Body.Conditions
+			}
+			if in.Body.Actions != nil {
+				acts = in.Body.Actions
+			}
+			ct, err := d.DB.Exec(ctx, `UPDATE automation_rules SET name=$2, trigger=$3,
+				conditions=COALESCE($4,conditions), actions=COALESCE($5,actions), is_active=$6 WHERE id=$1`,
+				in.ID, in.Body.Name, in.Body.Trigger, cond, acts, in.Body.IsActive)
+			if err != nil {
+				return nil, err
+			}
+			if ct.RowsAffected() == 0 {
+				return nil, huma.Error404NotFound("not found")
+			}
+			_ = Audit(ctx, d.DB, "update", "automation_rules", in.ID, nil)
+			var r AutomationRule
+			_ = d.DB.QueryRow(ctx, `SELECT id::text, name, trigger, conditions, actions, is_active FROM automation_rules WHERE id=$1`, in.ID).
+				Scan(&r.ID, &r.Name, &r.Trigger, &r.Conditions, &r.Actions, &r.IsActive)
+			return &struct{ Body AutomationRule }{Body: r}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-rule", Method: http.MethodDelete, Path: "/automation-rules/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete an automation rule", Tags: []string{"platform"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "admin"); err != nil {
+				return nil, err
+			}
+			ct, err := d.DB.Exec(ctx, `DELETE FROM automation_rules WHERE id=$1`, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if ct.RowsAffected() == 0 {
+				return nil, huma.Error404NotFound("not found")
+			}
+			_ = Audit(ctx, d.DB, "delete", "automation_rules", in.ID, nil)
+			return nil, nil
+		})
 }

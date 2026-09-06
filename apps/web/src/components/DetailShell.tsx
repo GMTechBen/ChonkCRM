@@ -31,7 +31,7 @@ export function DetailShell({
         <div className="min-w-0">
           <div className="flex items-center gap-3">
             <h1 className="truncate text-2xl font-semibold tracking-tight">{loading ? "…" : title}</h1>
-            {badge && <Badge variant={badge.variant ?? "secondary"}>{badge.label}</Badge>}
+            {badge && <Badge variant={badge.variant ?? "secondary"} dot className="capitalize">{badge.label}</Badge>}
           </div>
           {subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}
         </div>

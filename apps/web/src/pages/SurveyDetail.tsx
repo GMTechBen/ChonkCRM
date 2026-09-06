@@ -3,7 +3,6 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Copy, Send, Trash2, Type, AlignLeft, CircleDot, CheckSquare, ChevronDownSquare, Users } from "lucide-react";
 import { api } from "@/lib/api";
-import { Layout } from "@/components/Layout";
 import { DetailShell } from "@/components/DetailShell";
 import { FormBuilder, type FormField } from "@/components/formbuilder/FormBuilder";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -70,13 +69,12 @@ export function SurveyDetail() {
   });
 
   const s = survey.data;
-  if (!s) return <Layout><div className="p-6 text-muted-foreground">Loading…</div></Layout>;
+  if (!s) return <DetailShell backTo="/surveys" backLabel="Surveys" title="Survey" loading><div /></DetailShell>;
   const publicUrl = `${location.origin}/s/${s.slug}`;
   const isPetition = s.kind === "petition";
 
   return (
-    <Layout>
-      <DetailShell
+    <DetailShell
         backTo="/surveys" backLabel="Surveys"
         title={s.title}
         subtitle={<div className="flex items-center gap-2"><Badge variant={s.status === "published" ? "success" : s.status === "draft" ? "warning" : "muted"} className="capitalize">{s.status}</Badge><span className="capitalize text-muted-foreground">{s.kind}</span><span className="text-muted-foreground">· {s.response_count} responses</span></div>}
@@ -133,7 +131,6 @@ export function SurveyDetail() {
           <TabsContent value="results"><ResultsTab surveyId={id} isPetition={isPetition} /></TabsContent>
         </Tabs>
       </DetailShell>
-    </Layout>
   );
 }
 

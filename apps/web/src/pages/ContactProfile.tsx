@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Pencil } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { AIPanel } from "@/components/AIPanel";
+import { CommunityPanel } from "@/components/CommunityPanel";
 import { ContactTasks } from "@/components/ContactTasks";
+import { ContactTimeline } from "@/components/ContactTimeline";
 import { ContactCases } from "@/components/ContactCases";
+import { ContactEditSheet } from "@/components/ContactEditSheet";
+import { ContactRelationships } from "@/components/ContactRelationships";
+import { ContactVolunteerProfile } from "@/components/ContactVolunteerProfile";
+import { ContactPreferences } from "@/components/ContactPreferences";
+import { ContactReceipts } from "@/components/ContactReceipts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +54,11 @@ export function ContactProfile() {
   const contact = useQuery({ queryKey: ["contact", id], queryFn: () => api.contacts.get(id) });
   const notes = useQuery({ queryKey: ["notes", id], queryFn: () => api.contacts.notes(id) });
   const acts = useQuery({ queryKey: ["acts", id], queryFn: () => api.contacts.activities(id) });
-  const rels = useQuery({ queryKey: ["rels", id], queryFn: () => api.contacts.relationships(id) });
+  const history = useQuery({ queryKey: ["history", id], queryFn: () => api.contacts.history(id) });
+  const emails = useQuery({ queryKey: ["emails", id], queryFn: () => api.contacts.emails(id) });
+  const sms = useQuery({ queryKey: ["sms", id], queryFn: () => api.contacts.sms(id) });
+  const regs = useQuery({ queryKey: ["regs", id], queryFn: () => api.events.forContact(id) });
+  const ctasks = useQuery({ queryKey: ["ctasks", id], queryFn: () => api.tasks.forContact(id) });
   const tags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
   const giving = useQuery({ queryKey: ["giving", id], queryFn: () => api.fundraising.giving(id) });
   const funds = useQuery({ queryKey: ["funds"], queryFn: api.fundraising.funds });
@@ -73,6 +84,7 @@ export function ContactProfile() {
   const [emailTpl, setEmailTpl] = useState("");
   const sendEmail = useMutation({ mutationFn: () => api.comms.sendEmail(id, emailTpl), onSuccess: () => toast.success("Email sent"), onError: (e) => toast.error(e instanceof Error ? e.message : "Failed") });
 
+  const [editOpen, setEditOpen] = useState(false);
   const [note, setNote] = useState("");
   const addNote = useMutation({ mutationFn: () => api.contacts.addNote(id, "", note), onSuccess: () => { setNote(""); qc.invalidateQueries({ queryKey: ["notes", id] }); } });
 
@@ -119,15 +131,21 @@ export function ContactProfile() {
                 <p className="text-sm capitalize text-muted-foreground">{c.kind}{c.lifecycle_stage ? ` · ${c.lifecycle_stage}` : ""}</p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-1">{tagLabels.map((t) => <Badge key={t} variant="muted">{t}</Badge>)}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1">{tagLabels.map((t) => <Badge key={t} variant="muted">{t}</Badge>)}</div>
+              <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit</Button>
+            </div>
           </div>
+          <ContactEditSheet contact={c} open={editOpen} onClose={() => setEditOpen(false)} />
 
           <div className="grid gap-6 lg:grid-cols-3">
             <section className="space-y-6 lg:col-span-1">
               <Panel title="Contact details">
                 <Detail label="Emails" values={(c.emails ?? []).map((e) => e.address)} />
                 <Detail label="Phones" values={(c.phones ?? []).map((p) => p.number_e164)} />
-                <Detail label="Addresses" values={(c.addresses ?? []).map((a) => [a.line1, a.city, a.postal_code].filter(Boolean).join(", "))} />
+                <Detail label="Addresses" values={(c.addresses ?? []).map((a) => [a.line1, a.line2, a.city, a.region, a.postal_code].filter(Boolean).join(", "))} />
+                {c.birth_date && <Detail label="Birth date" values={[new Date(c.birth_date).toLocaleDateString()]} />}
+                {c.is_deceased && <Detail label="Status" values={["Deceased"]} />}
                 <Detail label="Do not email" values={[c.do_not_email ? "Yes" : "No"]} />
               </Panel>
 
@@ -152,7 +170,7 @@ export function ContactProfile() {
                     {memberships.data.map((m) => (
                       <li key={m.id} className="flex items-center justify-between gap-2 text-sm">
                         <Link to={`/memberships/${m.id}`} className="flex items-center gap-2 hover:underline">
-                          {m.type_name} <Badge variant={memStatus[m.status] ?? "muted"}>{m.status}</Badge>
+                          {m.type_name} <Badge variant={memStatus[m.status] ?? "muted"} dot>{m.status}</Badge>
                         </Link>
                         <Button size="sm" variant="outline" onClick={() => renewM.mutate(m.id)}>Renew</Button>
                       </li>
@@ -199,6 +217,8 @@ export function ContactProfile() {
                 </div>
               </Panel>
 
+              <ContactVolunteerProfile contactId={id} />
+
               <Panel title="Send email">
                 <div className="flex gap-1">
                   <Select value={emailTpl} onValueChange={setEmailTpl}>
@@ -211,20 +231,15 @@ export function ContactProfile() {
 
               <AIPanel contactId={id} />
 
+              <CommunityPanel contactId={id} />
+
               <ContactTasks contactId={id} />
 
               <ContactCases contactId={id} />
 
-              <Panel title="Relationships">
-                {rels.data?.length ? (
-                  <ul className="space-y-1 text-sm">
-                    {rels.data.map((r) => (
-                      <li key={r.id}><span className="text-muted-foreground">{r.role}</span>{" "}
-                        <Link to={`/contacts/${r.other_contact_id}`} className="text-primary hover:underline">{r.other_name}</Link></li>
-                    ))}
-                  </ul>
-                ) : <p className="text-sm text-muted-foreground">None</p>}
-              </Panel>
+              <ContactPreferences contactId={id} />
+
+              <ContactRelationships contactId={id} />
             </section>
 
             <section className="space-y-6 lg:col-span-2">
@@ -269,13 +284,15 @@ export function ContactProfile() {
                       <Link key={o.id} to={`/orders/${o.id}`} className="flex items-center justify-between py-2 text-sm hover:bg-muted/40">
                         <span className="font-medium">{money(o.total_cents, o.currency)}</span>
                         <span className="text-muted-foreground">{o.payments?.[0]?.method ?? "—"}</span>
-                        <Badge variant={giftStatus[o.status] ?? "muted"}>{o.status.replace("_", " ")}</Badge>
+                        <Badge variant={giftStatus[o.status] ?? "muted"} dot>{o.status.replace("_", " ")}</Badge>
                         <span className="text-xs text-muted-foreground">{new Date(o.created_at).toLocaleDateString()}</span>
                       </Link>
                     ))}
                   </div>
                 ) : <p className="text-sm text-muted-foreground">No gifts yet</p>}
               </Panel>
+
+              <ContactReceipts contactId={id} />
 
               <Panel title="Activity timeline">
                 <div className="mb-3 flex gap-1">
@@ -287,17 +304,17 @@ export function ContactProfile() {
                     onKeyDown={(e) => e.key === "Enter" && logSubject && logActivity.mutate()} />
                   <Button disabled={!logSubject || logActivity.isPending} onClick={() => logActivity.mutate()}>Log</Button>
                 </div>
-                {acts.data?.length ? (
-                  <ol className="relative space-y-4 border-l pl-4">
-                    {acts.data.map((a) => (
-                      <li key={a.id}>
-                        <div className="absolute -left-1.5 mt-1 h-3 w-3 rounded-full bg-primary/60" />
-                        <p className="text-sm font-medium capitalize">{a.type}{a.subject ? ` · ${a.subject}` : ""}</p>
-                        <p className="text-xs text-muted-foreground">{new Date(a.occurred_at).toLocaleString()}</p>
-                      </li>
-                    ))}
-                  </ol>
-                ) : <p className="text-sm text-muted-foreground">No activity yet</p>}
+                <ContactTimeline
+                  gifts={giving.data ?? []}
+                  memberships={memberships.data ?? []}
+                  notes={notes.data ?? []}
+                  activities={acts.data ?? []}
+                  registrations={regs.data ?? []}
+                  emails={emails.data ?? []}
+                  sms={sms.data ?? []}
+                  tasks={ctasks.data ?? []}
+                  history={history.data ?? []}
+                />
               </Panel>
             </section>
           </div>

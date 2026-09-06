@@ -87,6 +87,26 @@ func registerPledges(api huma.API, d Deps) {
 			return &struct{ Body pledges.Pledge }{Body: *p}, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "update-pledge", Method: http.MethodPatch, Path: "/pledges/{id}",
+		Summary: "Update a pledge (status, notes, designation)", Tags: []string{"pledges"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body pledges.UpdateInput
+		}) (*struct{ Body pledges.Pledge }, error) {
+			if _, err := requirePermission(ctx, "pledges.write"); err != nil {
+				return nil, err
+			}
+			p, err := d.Pledges.Update(ctx, in.ID, in.Body)
+			if err != nil {
+				if errors.Is(err, pledges.ErrNotFound) {
+					return nil, huma.Error404NotFound("not found")
+				}
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			_ = Audit(ctx, d.DB, "update", "pledges", p.ID, nil)
+			return &struct{ Body pledges.Pledge }{Body: *p}, nil
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "pay-pledge-installment", Method: http.MethodPost,
 		Path: "/pledges/{id}/installments/{installmentId}/pay", DefaultStatus: http.StatusNoContent,
 		Summary: "Record payment of a pledge installment", Tags: []string{"pledges"}, Security: sec()},

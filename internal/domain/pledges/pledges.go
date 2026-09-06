@@ -5,6 +5,8 @@ package pledges
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -175,6 +177,48 @@ func (s *Service) Get(ctx context.Context, id string) (*Pledge, error) {
 		p.Schedule = append(p.Schedule, it)
 	}
 	return p, nil
+}
+
+// UpdateInput carries editable pledge fields (all optional).
+type UpdateInput struct {
+	Status     *string `json:"status,omitempty"` // planned|active|completed|cancelled
+	Notes      *string `json:"notes,omitempty"`
+	FundID     *string `json:"fund_id,omitempty"`
+	CampaignID *string `json:"campaign_id,omitempty"`
+}
+
+// Update applies partial edits to a pledge (status, notes, designation). The
+// installment schedule is not regenerated.
+func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (*Pledge, error) {
+	sets := []string{"updated_at=now()"}
+	args := []any{}
+	add := func(frag string, v any) { args = append(args, v); sets = append(sets, fmt.Sprintf(frag, len(args))) }
+	if in.Status != nil {
+		switch *in.Status {
+		case "planned", "active", "completed", "cancelled":
+		default:
+			return nil, errors.New("invalid status")
+		}
+		add("status=$%d", *in.Status)
+	}
+	if in.Notes != nil {
+		add("notes=$%d", *in.Notes)
+	}
+	if in.FundID != nil {
+		add("fund_id=NULLIF($%d,'')::uuid", *in.FundID)
+	}
+	if in.CampaignID != nil {
+		add("campaign_id=NULLIF($%d,'')::uuid", *in.CampaignID)
+	}
+	args = append(args, id)
+	ct, err := s.db.Exec(ctx, fmt.Sprintf("UPDATE pledges SET %s WHERE id=$%d", strings.Join(sets, ", "), len(args)), args...)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.Get(ctx, id)
 }
 
 // Pay marks an installment paid and records the gift through the order model.

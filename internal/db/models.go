@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccessGrant struct {
+	ID          pgtype.UUID        `json:"id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	Entitlement string             `json:"entitlement"`
+	Source      string             `json:"source"`
+	GrantedBy   pgtype.UUID        `json:"granted_by"`
+	Note        *string            `json:"note"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Activity struct {
 	ID           pgtype.UUID        `json:"id"`
 	ContactID    pgtype.UUID        `json:"contact_id"`
@@ -98,6 +109,22 @@ type AutomationSegmentState struct {
 	EnteredAt pgtype.Timestamptz `json:"entered_at"`
 }
 
+type Badge struct {
+	ID            pgtype.UUID        `json:"id"`
+	Slug          string             `json:"slug"`
+	Name          string             `json:"name"`
+	Description   string             `json:"description"`
+	Icon          string             `json:"icon"`
+	Category      string             `json:"category"`
+	Criteria      []byte             `json:"criteria"`
+	Tier          string             `json:"tier"`
+	Points        int32              `json:"points"`
+	PublicDefault bool               `json:"public_default"`
+	IsActive      bool               `json:"is_active"`
+	Sort          int32              `json:"sort"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type Campaign struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`
@@ -184,6 +211,19 @@ type CommunicationPreference struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CommunityProfile struct {
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	IsPublic    bool               `json:"is_public"`
+	PublicSlug  *string            `json:"public_slug"`
+	DisplayName string             `json:"display_name"`
+	Bio         string             `json:"bio"`
+	ShowBadges  bool               `json:"show_badges"`
+	ShowHours   bool               `json:"show_hours"`
+	ShowChapter bool               `json:"show_chapter"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Connector struct {
 	ID        pgtype.UUID        `json:"id"`
 	Name      string             `json:"name"`
@@ -212,11 +252,27 @@ type Constituent struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ConstituentDashboard struct {
+	ContactID pgtype.UUID        `json:"contact_id"`
+	Widgets   []byte             `json:"widgets"`
+	Accent    string             `json:"accent"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ConstituentIdentity struct {
 	ID            pgtype.UUID        `json:"id"`
 	ConstituentID pgtype.UUID        `json:"constituent_id"`
 	Provider      string             `json:"provider"`
 	Subject       string             `json:"subject"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type ConstituentRefreshToken struct {
+	ID            pgtype.UUID        `json:"id"`
+	ConstituentID pgtype.UUID        `json:"constituent_id"`
+	TokenHash     string             `json:"token_hash"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt     pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -244,6 +300,15 @@ type Contact struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
 	SearchTsv        interface{}        `json:"search_tsv"`
+}
+
+type ContactBadge struct {
+	ID        pgtype.UUID        `json:"id"`
+	ContactID pgtype.UUID        `json:"contact_id"`
+	BadgeID   pgtype.UUID        `json:"badge_id"`
+	AwardedAt pgtype.Timestamptz `json:"awarded_at"`
+	AwardedBy pgtype.UUID        `json:"awarded_by"`
+	Source    string             `json:"source"`
 }
 
 type ContactCertification struct {
@@ -274,6 +339,34 @@ type ContactSkill struct {
 	ContactID pgtype.UUID        `json:"contact_id"`
 	SkillID   pgtype.UUID        `json:"skill_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type ContentItem struct {
+	ID          pgtype.UUID        `json:"id"`
+	Slug        string             `json:"slug"`
+	Section     string             `json:"section"`
+	Title       string             `json:"title"`
+	Summary     string             `json:"summary"`
+	Body        []byte             `json:"body"`
+	HeroImageID pgtype.UUID        `json:"hero_image_id"`
+	Status      string             `json:"status"`
+	Audience    []string           `json:"audience"`
+	Sort        int32              `json:"sort"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	Custom      []byte             `json:"custom"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ContentSection struct {
+	Key         string             `json:"key"`
+	Label       string             `json:"label"`
+	Description string             `json:"description"`
+	Icon        string             `json:"icon"`
+	Sort        int32              `json:"sort"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type CustomFieldDef struct {

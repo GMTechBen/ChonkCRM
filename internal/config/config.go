@@ -35,8 +35,10 @@ type Config struct {
 
 	// Auth
 	AppBaseURL         string        // public base URL (for OAuth redirects)
+	PortalBaseURL      string        // constituent portal SPA base URL (for email links)
 	JWTSecret          string        // HS256 signing secret
 	JWTTTL             time.Duration // access token lifetime
+	ConstituentRefreshTTL time.Duration // constituent refresh-token lifetime
 	GoogleClientID     string
 	GoogleClientSecret string
 
@@ -83,8 +85,10 @@ func Load() (Config, error) {
 		MailFrom:      getenv("MAIL_FROM", "no-reply@opencrm.local"),
 		LogLevel:      getenv("LOG_LEVEL", "info"),
 		AppBaseURL:    getenv("APP_BASE_URL", "http://localhost:8080"),
+		PortalBaseURL: getenv("PORTAL_BASE_URL", "http://localhost:5174"),
 		JWTSecret:     getenv("AUTH_JWT_SECRET", "dev-insecure-change-me"),
 		JWTTTL:        getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
+		ConstituentRefreshTTL: getenvDuration("CONSTITUENT_REFRESH_TTL", 720*time.Hour), // 30 days
 		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
 		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),

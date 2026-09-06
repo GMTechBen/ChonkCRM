@@ -163,6 +163,56 @@ func (s *Service) Enroll(ctx context.Context, journeyID, contactID string) error
 	return err
 }
 
+// EnrollmentRow is a contact's enrollment status in a journey.
+type EnrollmentRow struct {
+	ContactID   string     `json:"contact_id"`
+	ContactName string     `json:"contact_name"`
+	Status      string     `json:"status"`
+	CurrentStep int        `json:"current_step"`
+	NextRunAt   *time.Time `json:"next_run_at,omitempty"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// Enrollments lists a journey's enrollments with contact names + progress.
+func (s *Service) Enrollments(ctx context.Context, journeyID string) ([]EnrollmentRow, error) {
+	rows, err := s.db.Query(ctx, `SELECT e.contact_id::text, COALESCE(c.display_name,''), e.status,
+		e.current_step, e.next_run_at, e.updated_at
+		FROM journey_enrollments e JOIN contacts c ON c.id=e.contact_id
+		WHERE e.journey_id=$1 ORDER BY e.updated_at DESC LIMIT 500`, journeyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EnrollmentRow{}
+	for rows.Next() {
+		var r EnrollmentRow
+		if err := rows.Scan(&r.ContactID, &r.ContactName, &r.Status, &r.CurrentStep, &r.NextRunAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Unenroll cancels a contact's active enrollment in a journey.
+func (s *Service) Unenroll(ctx context.Context, journeyID, contactID string) error {
+	_, err := s.db.Exec(ctx, `UPDATE journey_enrollments SET status='cancelled', updated_at=now()
+		WHERE journey_id=$1 AND contact_id=$2`, journeyID, contactID)
+	return err
+}
+
+// DeleteJourney removes a journey and its steps/enrollments (cascade).
+func (s *Service) DeleteJourney(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM journeys WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // EnrollByEvent enrolls a contact into every active journey triggered by an event.
 func (s *Service) EnrollByEvent(ctx context.Context, event, contactID string) error {
 	if contactID == "" {

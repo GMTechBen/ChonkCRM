@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent,
@@ -68,8 +68,20 @@ function SortableStep({ step, index, selected, summary, onSelect, onDelete }: {
 
 export function JourneyBuilder() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const journey = useQuery({ queryKey: ["journey", id], queryFn: () => api.comms.getJourney(id) });
+  const enrollments = useQuery({ queryKey: ["journey-enrollments", id], queryFn: () => api.comms.journeyEnrollments(id) });
+  const deleteJourney = useMutation({
+    mutationFn: () => api.comms.deleteJourney(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["journeys"] }); toast.success("Journey deleted"); navigate("/comms"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const unenroll = useMutation({
+    mutationFn: (contactId: string) => api.comms.unenroll(id, contactId),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["journey-enrollments", id] }); toast.success("Unenrolled"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
   const templatesQ = useQuery({ queryKey: ["templates"], queryFn: api.comms.templates });
   const tagsQ = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -112,6 +124,7 @@ export function JourneyBuilder() {
     <DetailShell backTo="/comms" backLabel="Communications" loading={journey.isLoading}
       title={j?.name ?? "Journey"}
       badge={j ? { label: j.trigger_event ? `on ${j.trigger_event}` : "manual", variant: "muted" } : undefined}
+      actions={<Button variant="destructive" size="sm" onClick={() => { if (confirm("Delete this journey and all its enrollments?")) deleteJourney.mutate(); }} disabled={deleteJourney.isPending}><Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete</Button>}
     >
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         {/* Flow canvas */}
@@ -159,6 +172,27 @@ export function JourneyBuilder() {
               <StepInspector key={selected.id} step={selected} templates={templates} tags={tags}
                 onSave={(kind, config) => updateStep.mutate({ sid: selected.id, kind, config })}
                 saving={updateStep.isPending} />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="h-fit lg:col-start-2">
+          <CardHeader className="p-4"><CardTitle className="text-sm">Enrollments ({enrollments.data?.length ?? 0})</CardTitle></CardHeader>
+          <CardContent className="p-4 pt-0">
+            {(enrollments.data?.length ?? 0) === 0 ? (
+              <p className="text-sm text-muted-foreground">No one enrolled yet.</p>
+            ) : (
+              <ul className="space-y-1.5 text-sm">
+                {enrollments.data!.slice(0, 30).map((e) => (
+                  <li key={e.contact_id} className="group flex items-center justify-between gap-2">
+                    <Link to={`/contacts/${e.contact_id}`} className="truncate text-primary hover:underline">{e.contact_name}</Link>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-xs text-muted-foreground">{e.status === "active" ? `step ${e.current_step + 1}` : e.status}</span>
+                      {e.status === "active" && <button onClick={() => unenroll.mutate(e.contact_id)} className="opacity-0 transition group-hover:opacity-100" title="Unenroll"><Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" /></button>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </CardContent>
         </Card>

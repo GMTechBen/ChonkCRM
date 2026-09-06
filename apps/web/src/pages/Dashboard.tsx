@@ -8,7 +8,17 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { DashboardGrid, nextSize } from "@/components/dashboard/DashboardGrid";
 import { AddWidgetDialog } from "@/components/dashboard/AddWidgetDialog";
-import { DEFAULT_LAYOUT, WIDGET_MAP, hasPerm } from "@/components/dashboard/registry";
+import { DEFAULT_LAYOUT, WIDGET_MAP, hasPerm, DashTimeframe } from "@/components/dashboard/registry";
+import { cn } from "@/lib/utils";
+
+const ytdDays = () => { const n = new Date(); return Math.max(1, Math.round((n.getTime() - new Date(n.getFullYear(), 0, 1).getTime()) / 86400000)); };
+const TIMEFRAMES = [
+  { key: "30", label: "30 days", days: 30, tf: "last 30 days" },
+  { key: "90", label: "90 days", days: 90, tf: "last 90 days" },
+  { key: "ytd", label: "YTD", days: ytdDays(), tf: "year to date" },
+  { key: "365", label: "12 months", days: 365, tf: "last 12 months" },
+  { key: "all", label: "All time", days: 0, tf: "all time" },
+];
 
 export function Dashboard() {
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -16,6 +26,8 @@ export function Dashboard() {
   const [editing, setEditing] = useState(false);
   const [widgets, setWidgets] = useState<DashWidget[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  const [tfKey, setTfKey] = useState("30");
+  const tf = TIMEFRAMES.find((t) => t.key === tfKey) ?? TIMEFRAMES[0];
   const initialized = useRef(false);
 
   const perms = me.data?.permissions ?? [];
@@ -63,7 +75,23 @@ export function Dashboard() {
           <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Customize</Button>
         )}
       />
-      <DashboardGrid widgets={widgets} editing={editing} onReorder={onReorder} onRemove={onRemove} onResize={onResize} onConfig={onConfig} />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Time frame</span>
+        <div className="flex rounded-lg border bg-card p-0.5 text-xs">
+          {TIMEFRAMES.map((t) => (
+            <button key={t.key} onClick={() => setTfKey(t.key)}
+              className={cn("rounded-md px-2.5 py-1 font-medium transition-colors", tfKey === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted-foreground">· period KPIs reflect this window; snapshot metrics (members, contacts) are current.</span>
+      </div>
+
+      <DashTimeframe.Provider value={{ days: tf.days, label: tf.tf }}>
+        <DashboardGrid widgets={widgets} editing={editing} onReorder={onReorder} onRemove={onRemove} onResize={onResize} onConfig={onConfig} />
+      </DashTimeframe.Provider>
       {widgets.length === 0 && (
         <div className="rounded-lg border border-dashed py-16 text-center text-muted-foreground">
           Your dashboard is empty. {editing ? "Add widgets to get started." : "Click Customize to add widgets."}

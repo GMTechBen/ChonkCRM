@@ -17,7 +17,9 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/config"
 	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
+	"gitlab.com/gmtech1/opencrm/internal/domain/community"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/content"
 	"gitlab.com/gmtech1/opencrm/internal/domain/admin"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/dashboards"
@@ -41,6 +43,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/eventbus"
 	aiadapter "gitlab.com/gmtech1/opencrm/internal/platform/adapters/ai"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
 	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
 	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
@@ -64,9 +67,12 @@ type Providers struct {
 	Fundraising  *fundraising.Service
 	Public       *publicgiving.Service
 	Constituent  *auth.ConstituentAuth
+	Community    *community.Service
+	Content      *content.Service
 	Membership   *membership.Service
 	Events       *events.Service
 	Commerce     *commerce.Service
+	GiftCards    *giftcards.Service
 	Volunteer    *volunteer.Service
 	Comms        *comms.Service
 	Grants       *grants.Service
@@ -156,10 +162,13 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Lists = lists.New(pool)
 	p.Fundraising = fundraising.NewService(pool, p.Pay, p.Core)
 	p.Public = publicgiving.New(pool, p.Fundraising, p.Contacts)
-	p.Constituent = auth.NewConstituentAuth(pool, issuer)
+	p.Constituent = auth.NewConstituentAuth(pool, issuer, p.Mail, cfg.PortalBaseURL, cfg.ConstituentRefreshTTL)
+	p.Community = community.New(pool)
+	p.Content = content.New(pool)
 	p.Membership = membership.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Events = events.New(pool, p.Fundraising, p.Core, p.Contacts)
 	p.Commerce = commerce.New(pool, p.Fundraising, p.Contacts)
+	p.GiftCards = giftcards.New(pool, p.Pay)
 	p.Volunteer = volunteer.New(pool, p.Core)
 	p.Comms = comms.New(pool, p.Mail, p.SMS, p.Core, issuer, cfg.AppBaseURL)
 	p.Grants = grants.New(pool)

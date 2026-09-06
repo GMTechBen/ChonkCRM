@@ -27,7 +27,7 @@ export function AIPanel({ contactId }: { contactId: string }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
         <CardTitle className="flex items-center gap-1.5 text-sm"><Sparkles className="h-4 w-4 text-primary" /> AI</CardTitle>
-        {s && <Badge variant={tierVariant[s.tier] ?? "muted"}>{s.tier} · {s.score}/100</Badge>}
+        {s && <Badge variant={tierVariant[s.tier] ?? "muted"} dot>{s.tier} · {s.score}/100</Badge>}
       </CardHeader>
       <CardContent>
         {s ? (

@@ -83,6 +83,10 @@ type DonateInput struct {
 	FundID     string `json:"fund_id,omitempty"`
 	Method     string `json:"method,omitempty"`
 	Token      string `json:"token,omitempty"`
+	// GiftCardCode applies a gift card to (part of) the gift; the route resolves it
+	// to GiftCardCreditCents before calling Donate.
+	GiftCardCode        string `json:"gift_card_code,omitempty"`
+	GiftCardCreditCents int64  `json:"-"`
 }
 
 // DonateResult confirms a public donation.
@@ -149,6 +153,30 @@ func (s *Service) GetPage(ctx context.Context, id string) (*DonationPage, error)
 }
 
 // UpdatePage saves the builder's changes to a donation page.
+// DeletePage removes a donation page.
+func (s *Service) DeletePage(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM donation_pages WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteP2P removes a peer-to-peer page.
+func (s *Service) DeleteP2P(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM p2p_pages WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Service) UpdatePage(ctx context.Context, p DonationPage) (*DonationPage, error) {
 	if p.Config == nil {
 		p.Config = map[string]any{}
@@ -207,6 +235,21 @@ func (s *Service) CreateP2P(ctx context.Context, slug, title string, story *stri
 		(slug, title, story, owner_contact_id, campaign_id, goal_cents)
 		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6) RETURNING id::text`,
 		slug, title, story, ownerContactID, campaignID, goalCents).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return s.P2PBySlug(ctx, slug)
+}
+
+// UpdateP2P edits a peer-to-peer page's title, story, goal, campaign, and active flag.
+func (s *Service) UpdateP2P(ctx context.Context, id, title string, story *string, campaignID string, goalCents int64, active bool) (*P2PPage, error) {
+	var slug string
+	err := s.db.QueryRow(ctx, `UPDATE p2p_pages SET title=$1, story=$2, campaign_id=NULLIF($3,'')::uuid,
+		goal_cents=$4, is_active=$5 WHERE id=$6 RETURNING slug`,
+		title, story, campaignID, goalCents, active, id).Scan(&slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +352,7 @@ func (s *Service) Donate(ctx context.Context, in DonateInput) (*DonateResult, er
 		ContactID: contactID, AmountCents: in.AmountCents, Method: method, Token: in.Token,
 		Source: "public", ChapterID: nz(in.ChapterID), FundID: nz(fundID),
 		CampaignID: nz(campaignID), DonationPageID: nz(pageID), P2PPageID: nz(p2pID),
-		SoftCreditContactID: nz(softCredit),
+		SoftCreditContactID: nz(softCredit), GiftCardCreditCents: in.GiftCardCreditCents,
 	}
 
 	res := &DonateResult{AmountCents: in.AmountCents, Recurring: in.Recurring}

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api, token } from "../lib/api";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../lib/api";
 
 export function Login() {
   const nav = useNavigate();
@@ -16,10 +16,8 @@ export function Login() {
     e.preventDefault();
     setError(null); setBusy(true);
     try {
-      const res = mode === "login"
-        ? await api.login(email, password)
-        : await api.register(email, password, first, last);
-      token.set(res.access_token);
+      if (mode === "login") await api.login(email, password);
+      else await api.register(email, password, first, last);
       nav("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
@@ -48,6 +46,9 @@ export function Login() {
         <button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")} className="w-full text-center text-sm text-blue-700 hover:underline">
           {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
         </button>
+        {mode === "login" && (
+          <Link to="/forgot" className="block text-center text-xs text-slate-500 hover:underline">Forgot password?</Link>
+        )}
       </form>
     </div>
   );

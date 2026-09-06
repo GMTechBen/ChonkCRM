@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, CircleAlert, CalendarDays, Clock } from "lucide-react";
+import { Plus, CircleAlert, CalendarDays, Clock, Trash2 } from "lucide-react";
 import { api, type Task } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
@@ -17,30 +17,52 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
+import { InlineSelect } from "@/components/InlineSelect";
 
 const priorityVariant: Record<string, "destructive" | "warning" | "muted"> = { high: "destructive", normal: "warning", low: "muted" };
+const PRIORITY_OPTIONS = [{ value: "low", label: "Low" }, { value: "normal", label: "Normal" }, { value: "high", label: "High" }];
 
-function TaskRow({ t, onDone }: { t: Task; onDone: (id: string) => void }) {
+function TaskRow({ t, onDone, onSetPriority, onDelete }: { t: Task; onDone: (id: string) => void; onSetPriority: (id: string, priority: string) => void; onDelete: (id: string) => void }) {
   const done = t.status !== "open";
   return (
-    <div className="flex items-center gap-3 py-2">
+    <div className="group flex items-center gap-3 py-2">
       <Checkbox checked={done} onCheckedChange={() => !done && onDone(t.id)} />
       <div className="min-w-0 flex-1">
         <p className={cn("text-sm font-medium", done && "text-muted-foreground line-through")}>{t.title}</p>
         {t.contact_id && <Link to={`/contacts/${t.contact_id}`} className="text-xs text-primary hover:underline">{t.contact_name}</Link>}
       </div>
-      {t.priority !== "normal" && <Badge variant={priorityVariant[t.priority]}>{t.priority}</Badge>}
+      <InlineSelect
+        value={t.priority}
+        options={PRIORITY_OPTIONS}
+        onSave={(v) => onSetPriority(t.id, v)}
+        renderValue={(v) => v && v !== "normal"
+          ? <Badge variant={priorityVariant[v] ?? "muted"} dot className="capitalize">{v}</Badge>
+          : <span className="text-xs text-muted-foreground">Normal</span>}
+      />
       {t.due_date && <span className="w-24 text-right text-xs text-muted-foreground">{new Date(t.due_date).toLocaleDateString()}</span>}
+      <button onClick={() => onDelete(t.id)} className="opacity-0 transition group-hover:opacity-100" title="Delete task">
+        <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+      </button>
     </div>
   );
 }
 
 export function Tasks() {
   const qc = useQueryClient();
+  const updateTaskPriority = useMutation({
+    mutationFn: ({ id, priority }: { id: string; priority: string }) => api.tasks.update(id, { priority }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
   const [scope, setScope] = useState("mine");
   const tasksQ = useQuery({ queryKey: ["tasks", scope], queryFn: () => api.tasks.list(scope === "mine" ? "mine=true" : "") });
   const counts = useQuery({ queryKey: ["task-counts"], queryFn: api.tasks.myCounts });
 
+  const del = useMutation({
+    mutationFn: (id: string) => api.tasks.delete(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tasks"] }); qc.invalidateQueries({ queryKey: ["task-counts"] }); toast.success("Task deleted"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
   const complete = useMutation({
     mutationFn: (id: string) => api.tasks.complete(id),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["tasks"] }); qc.invalidateQueries({ queryKey: ["task-counts"] }); },
@@ -74,7 +96,7 @@ export function Tasks() {
   const section = (title: string, items: Task[], icon?: React.ReactNode) => items.length > 0 && (
     <Card>
       <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm">{icon}{title} <span className="text-muted-foreground">({items.length})</span></CardTitle></CardHeader>
-      <CardContent className="divide-y">{items.map((t) => <TaskRow key={t.id} t={t} onDone={complete.mutate} />)}</CardContent>
+      <CardContent className="divide-y">{items.map((t) => <TaskRow key={t.id} t={t} onDone={complete.mutate} onSetPriority={(id, priority) => updateTaskPriority.mutate({ id, priority })} onDelete={del.mutate} />)}</CardContent>
     </Card>
   );
 

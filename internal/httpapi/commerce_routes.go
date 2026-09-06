@@ -8,8 +8,30 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 )
+
+// promoBody is the create/update payload for promo codes (avoids Huma treating
+// server-owned fields like id/used_count as required).
+type promoBody struct {
+	Code          string  `json:"code"`
+	Description   *string `json:"description,omitempty"`
+	DiscountType  string  `json:"discount_type,omitempty" enum:"percent,amount"`
+	DiscountValue int64   `json:"discount_value,omitempty"`
+	MaxUses       int     `json:"max_uses,omitempty"`
+	ActiveFrom    *string `json:"active_from,omitempty"`
+	ActiveTo      *string `json:"active_to,omitempty"`
+	IsActive      bool    `json:"is_active,omitempty"`
+}
+
+func (b promoBody) toModel() commerce.PromoCode {
+	return commerce.PromoCode{
+		Code: b.Code, Description: b.Description, DiscountType: b.DiscountType,
+		DiscountValue: b.DiscountValue, MaxUses: b.MaxUses,
+		ActiveFrom: b.ActiveFrom, ActiveTo: b.ActiveTo, IsActive: b.IsActive,
+	}
+}
 
 func registerCommerce(api huma.API, d Deps) {
 	huma.Register(api, huma.Operation{
@@ -39,20 +61,98 @@ func registerCommerce(api huma.API, d Deps) {
 	}, func(ctx context.Context, in *struct {
 		ID   string `path:"id" format:"uuid"`
 		Body struct {
-			Name       string  `json:"name,omitempty"`
-			SKU        *string `json:"sku,omitempty"`
-			PriceCents int64   `json:"price_cents"`
-			OnHand     int     `json:"on_hand,omitempty"`
+			Name           string  `json:"name,omitempty"`
+			SKU            *string `json:"sku,omitempty"`
+			PriceCents     int64   `json:"price_cents"`
+			CompareAtCents *int64  `json:"compare_at_cents,omitempty"`
+			OnHand         int     `json:"on_hand,omitempty"`
 		}
 	}) (*struct{ Body commerce.Variant }, error) {
 		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
 			return nil, err
 		}
-		v, err := d.Commerce.AddVariant(ctx, in.ID, in.Body.Name, in.Body.SKU, in.Body.PriceCents, in.Body.OnHand)
+		v, err := d.Commerce.AddVariant(ctx, in.ID, in.Body.Name, in.Body.SKU, in.Body.PriceCents, in.Body.CompareAtCents, in.Body.OnHand)
 		if err != nil {
 			return nil, err
 		}
 		return &struct{ Body commerce.Variant }{Body: *v}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-product", Method: http.MethodPatch, Path: "/products/{id}",
+		Summary: "Update a product", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name        string  `json:"name"`
+			Description *string `json:"description,omitempty"`
+			Kind        string  `json:"kind,omitempty" enum:"physical,digital,ticket"`
+			FundID      *string `json:"fund_id,omitempty"`
+			IsActive    bool    `json:"is_active,omitempty"`
+		}
+	}) (*struct{ Body commerce.Product }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Commerce.UpdateProduct(ctx, in.ID, in.Body.Name, in.Body.Description, in.Body.FundID, in.Body.Kind, in.Body.IsActive)
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		return &struct{ Body commerce.Product }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-variant", Method: http.MethodPatch, Path: "/variants/{id}",
+		Summary: "Update a variant's price/sale/stock", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Name           string  `json:"name"`
+			PriceCents     int64   `json:"price_cents"`
+			CompareAtCents *int64  `json:"compare_at_cents,omitempty"`
+			SKU            *string `json:"sku,omitempty"`
+			OnHand         int     `json:"on_hand,omitempty"`
+		}
+	}) (*struct{ Body struct{ OK bool `json:"ok"` } }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Commerce.UpdateVariant(ctx, in.ID, in.Body.Name, in.Body.PriceCents, in.Body.CompareAtCents, in.Body.SKU, in.Body.OnHand); err != nil {
+			return nil, commerceErr(err)
+		}
+		return &struct{ Body struct{ OK bool `json:"ok"` } }{Body: struct{ OK bool `json:"ok"` }{OK: true}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-product", Method: http.MethodDelete, Path: "/products/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a product", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Commerce.DeleteProduct(ctx, in.ID); err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "delete", "products", in.ID, nil)
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-variant", Method: http.MethodDelete, Path: "/variants/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a variant", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Commerce.DeleteVariant(ctx, in.ID); err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "delete", "product_variants", in.ID, nil)
+		return nil, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -83,6 +183,170 @@ func registerCommerce(api huma.API, d Deps) {
 			return nil, commerceErr(err)
 		}
 		return &struct{ Body commerce.Product }{Body: *p}, nil
+	})
+
+	// ---- Fulfillment & shipments ----
+	huma.Register(api, huma.Operation{
+		OperationID: "fulfillment-queue", Method: http.MethodGet, Path: "/fulfillments",
+		Summary: "Orders needing fulfillment", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		IncludeDone bool `query:"include_done"`
+	}) (*struct{ Body []commerce.FulfillmentRow }, error) {
+		if _, err := requirePermission(ctx, "commerce.read"); err != nil {
+			return nil, err
+		}
+		rows, err := d.Commerce.FulfillmentQueue(ctx, in.IncludeDone)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []commerce.FulfillmentRow }{Body: rows}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-fulfillment", Method: http.MethodGet, Path: "/orders/{id}/fulfillment",
+		Summary: "Get an order's fulfillment + shipments", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{ Body *commerce.Fulfillment }, error) {
+		if _, err := requirePermission(ctx, "commerce.read"); err != nil {
+			return nil, err
+		}
+		f, err := d.Commerce.FulfillmentForOrder(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body *commerce.Fulfillment }{Body: f}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "set-fulfillment-status", Method: http.MethodPatch, Path: "/orders/{id}/fulfillment",
+		Summary: "Set an order's fulfillment status", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Status string `json:"status" enum:"pending,shipped,delivered,cancelled"`
+		}
+	}) (*struct{ Body *commerce.Fulfillment }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		f, err := d.Commerce.SetFulfillmentStatus(ctx, in.ID, in.Body.Status)
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "fulfillments", in.ID, nil)
+		return &struct{ Body *commerce.Fulfillment }{Body: f}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "add-shipment", Method: http.MethodPost, Path: "/orders/{id}/shipments",
+		Summary: "Record a shipment (carrier + tracking)", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Carrier  string `json:"carrier,omitempty"`
+			Tracking string `json:"tracking,omitempty"`
+		}
+	}) (*struct{ Body *commerce.Fulfillment }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		f, err := d.Commerce.AddShipment(ctx, in.ID, in.Body.Carrier, in.Body.Tracking)
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "create", "shipments", in.ID, nil)
+		return &struct{ Body *commerce.Fulfillment }{Body: f}, nil
+	})
+
+	// ---- Promo codes ----
+	huma.Register(api, huma.Operation{
+		OperationID: "list-promo-codes", Method: http.MethodGet, Path: "/promo-codes",
+		Summary: "List promo codes", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []commerce.PromoCode }, error) {
+		if _, err := requirePermission(ctx, "commerce.read"); err != nil {
+			return nil, err
+		}
+		p, err := d.Commerce.ListPromoCodes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []commerce.PromoCode }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "create-promo-code", Method: http.MethodPost, Path: "/promo-codes",
+		Summary: "Create a promo code", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct{ Body promoBody }) (*struct{ Body commerce.PromoCode }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Commerce.CreatePromoCode(ctx, in.Body.toModel())
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "create", "promo_codes", p.ID, nil)
+		return &struct{ Body commerce.PromoCode }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-promo-code", Method: http.MethodPatch, Path: "/promo-codes/{id}",
+		Summary: "Update a promo code", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body promoBody
+	}) (*struct{ Body commerce.PromoCode }, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		p, err := d.Commerce.UpdatePromoCode(ctx, in.ID, in.Body.toModel())
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		_ = Audit(ctx, d.DB, "update", "promo_codes", p.ID, nil)
+		return &struct{ Body commerce.PromoCode }{Body: *p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-promo-code", Method: http.MethodDelete, Path: "/promo-codes/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a promo code", Tags: []string{"commerce"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Commerce.DeletePromoCode(ctx, in.ID); err != nil {
+			return nil, commerceErr(err)
+		}
+		return nil, nil
+	})
+
+	// Public promo preview (storefront shows the discount before purchase).
+	huma.Register(api, huma.Operation{
+		OperationID: "public-promo-preview", Method: http.MethodPost, Path: "/public/promo-preview",
+		Summary: "Validate a promo code and return the discount", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Code          string `json:"code"`
+			SubtotalCents int64  `json:"subtotal_cents"`
+		}
+	}) (*struct {
+		Body struct {
+			DiscountCents int64 `json:"discount_cents"`
+		}
+	}, error) {
+		d2, err := d.Commerce.PreviewPromo(ctx, in.Body.Code, in.Body.SubtotalCents)
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		out := &struct {
+			Body struct {
+				DiscountCents int64 `json:"discount_cents"`
+			}
+		}{}
+		out.Body.DiscountCents = d2
+		return out, nil
 	})
 
 	// ---- Cart + checkout (staff/authenticated) ----
@@ -192,13 +456,15 @@ func registerCommerce(api huma.API, d Deps) {
 		Summary: "Guest single-item purchase", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			VariantID string `json:"variant_id" format:"uuid"`
-			Quantity  int    `json:"quantity,omitempty"`
-			Email     string `json:"email" format:"email"`
-			FirstName string `json:"first_name,omitempty"`
-			LastName  string `json:"last_name,omitempty"`
-			Method    string `json:"method,omitempty"`
-			Token     string `json:"token,omitempty"`
+			VariantID    string `json:"variant_id" format:"uuid"`
+			Quantity     int    `json:"quantity,omitempty"`
+			Email        string `json:"email" format:"email"`
+			FirstName    string `json:"first_name,omitempty"`
+			LastName     string `json:"last_name,omitempty"`
+			Method       string `json:"method,omitempty"`
+			Token        string `json:"token,omitempty"`
+			GiftCardCode string `json:"gift_card_code,omitempty"`
+			PromoCode    string `json:"promo_code,omitempty"`
 		}
 	}) (*struct {
 		Body struct {
@@ -207,10 +473,34 @@ func registerCommerce(api huma.API, d Deps) {
 			TotalCents int64  `json:"total_cents"`
 		}
 	}, error) {
+		// Resolve an optional gift card to a credit that offsets the store charge.
+		var credit int64
+		if in.Body.GiftCardCode != "" && d.GiftCards != nil {
+			card, err := d.GiftCards.GetByCode(ctx, in.Body.GiftCardCode)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity("gift card not found")
+			}
+			if card.Status != "active" || !giftcards.Applicable(card, "store", "") {
+				return nil, huma.Error422UnprocessableEntity("gift card is not valid for the store")
+			}
+			qty := in.Body.Quantity
+			if qty <= 0 {
+				qty = 1
+			}
+			var price int64
+			_ = d.DB.QueryRow(ctx, `SELECT price_cents FROM product_variants WHERE id=$1`, in.Body.VariantID).Scan(&price)
+			credit = price * int64(qty)
+			if credit > card.BalanceCents {
+				credit = card.BalanceCents
+			}
+		}
 		o, err := d.Commerce.PublicBuy(ctx, in.Body.VariantID, in.Body.Quantity, in.Body.Email,
-			in.Body.FirstName, in.Body.LastName, in.Body.Method, in.Body.Token)
+			in.Body.FirstName, in.Body.LastName, in.Body.Method, in.Body.Token, credit, in.Body.PromoCode)
 		if err != nil {
 			return nil, commerceErr(err)
+		}
+		if credit > 0 {
+			_, _, _ = d.GiftCards.Redeem(ctx, in.Body.GiftCardCode, credit, "store", "", &o.ID, nil)
 		}
 		out := &struct {
 			Body struct {

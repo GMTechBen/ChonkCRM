@@ -45,6 +45,26 @@ func (s *Service) CreateTag(ctx context.Context, name, label string, parentID, c
 	return t, err
 }
 
+// UpdateTag renames/recolors a tag. Empty label is rejected.
+func (s *Service) UpdateTag(ctx context.Context, id, label string, color *string, usedFor string) (*Tag, error) {
+	if label == "" {
+		return nil, errors.New("label is required")
+	}
+	ct, err := s.db.Exec(ctx,
+		`UPDATE tags SET label=$1, color=$2, used_for=COALESCE(NULLIF($3,''), used_for) WHERE id=$4`,
+		label, color, usedFor, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	var t Tag
+	err = s.db.QueryRow(ctx, `SELECT id::text, name, label, parent_id::text, color, used_for FROM tags WHERE id=$1`, id).
+		Scan(&t.ID, &t.Name, &t.Label, &t.ParentID, &t.Color, &t.UsedFor)
+	return &t, err
+}
+
 // ListTags returns all active tags.
 func (s *Service) ListTags(ctx context.Context) ([]Tag, error) {
 	rows, err := s.db.Query(ctx,
@@ -239,6 +259,22 @@ func (s *Service) CreateRelationshipType(ctx context.Context, ab, ba string) (*R
 		`INSERT INTO relationship_types (name_a_b, name_b_a) VALUES ($1,$2) RETURNING id::text`,
 		ab, ba).Scan(&rt.ID)
 	return rt, err
+}
+
+// UpdateRelationshipType renames the directed label pair and toggles active.
+func (s *Service) UpdateRelationshipType(ctx context.Context, id, ab, ba string, active bool) (*RelationshipType, error) {
+	if ab == "" || ba == "" {
+		return nil, errors.New("both direction labels are required")
+	}
+	ct, err := s.db.Exec(ctx,
+		`UPDATE relationship_types SET name_a_b=$1, name_b_a=$2, is_active=$3 WHERE id=$4`, ab, ba, active, id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return &RelationshipType{ID: id, NameAB: ab, NameBA: ba, IsActive: active}, nil
 }
 
 // ListRelationshipTypes lists active types.

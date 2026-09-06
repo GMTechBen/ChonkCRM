@@ -14,7 +14,10 @@ import (
 
 	"gitlab.com/gmtech1/opencrm/internal/auth"
 	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
+	"gitlab.com/gmtech1/opencrm/internal/domain/community"
 	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/content"
 	"gitlab.com/gmtech1/opencrm/internal/domain/admin"
 	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
 	"gitlab.com/gmtech1/opencrm/internal/domain/dashboards"
@@ -53,9 +56,12 @@ type Deps struct {
 	Fundraising *fundraising.Service
 	Public      *publicgiving.Service
 	Constituent *auth.ConstituentAuth
+	Community   *community.Service
+	Content     *content.Service
 	Membership  *membership.Service
 	Events      *events.Service
 	Commerce    *commerce.Service
+	GiftCards   *giftcards.Service
 	Volunteer   *volunteer.Service
 	Comms       *comms.Service
 	Grants      *grants.Service
@@ -104,6 +110,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerMemberships(api, d)
 	registerEvents(api, d)
 	registerCommerce(api, d)
+	registerGiftCards(api, d)
 	registerVolunteer(api, d)
 	registerPlatform(api, d)
 	registerComms(api, d)
@@ -122,6 +129,9 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerAdmin(api, d)
 	registerPortal(api, d)
 	registerPublic(api, d)
+	registerAccess(api, d)
+	registerContent(api, d)
+	registerBadges(api, d)
 
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)

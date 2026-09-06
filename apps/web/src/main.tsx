@@ -12,6 +12,7 @@ import { Fundraising } from "./pages/Fundraising";
 import { Events } from "./pages/Events";
 import { EventDetail } from "./pages/EventDetail";
 import { Store } from "./pages/Store";
+import { GiftCards } from "./pages/GiftCards";
 import { Volunteers } from "./pages/Volunteers";
 import { Comms } from "./pages/Comms";
 import { GiftDetail } from "./pages/GiftDetail";
@@ -37,10 +38,18 @@ import { CommsAnalytics } from "./pages/CommsAnalytics";
 import { Surveys } from "./pages/Surveys";
 import { SurveyDetail } from "./pages/SurveyDetail";
 import { PublicSurvey } from "./pages/PublicSurvey";
+import { PublicDonate } from "./pages/PublicDonate";
+import { PublicEvent } from "./pages/PublicEvent";
+import { PublicJoin } from "./pages/PublicJoin";
+import { PublicStore } from "./pages/PublicStore";
 import { Chapters } from "./pages/Chapters";
+import { ChapterDetail } from "./pages/ChapterDetail";
+import { OpportunityDetail } from "./pages/OpportunityDetail";
 import { Automations } from "./pages/Automations";
 import { TierLadders } from "./pages/TierLadders";
 import { AskAI } from "./pages/AskAI";
+import { Content } from "./pages/Content";
+import { Badges } from "./pages/Badges";
 import { Settings } from "./pages/Settings";
 import { UserDetail } from "./pages/settings/UserDetail";
 import { RoleDetail } from "./pages/settings/RoleDetail";
@@ -67,6 +76,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/s/:slug" element={<PublicSurvey />} />
+          <Route path="/give/:slug" element={<PublicDonate />} />
+          <Route path="/e/:slug" element={<PublicEvent />} />
+          <Route path="/join" element={<PublicJoin />} />
+          <Route path="/shop" element={<PublicStore />} />
           <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/contacts" element={<RequireAuth><Contacts /></RequireAuth>} />
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
@@ -90,6 +103,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/surveys" element={<RequireAuth><Surveys /></RequireAuth>} />
           <Route path="/surveys/:id" element={<RequireAuth><SurveyDetail /></RequireAuth>} />
           <Route path="/chapters" element={<RequireAuth><Chapters /></RequireAuth>} />
+          <Route path="/chapters/:id" element={<RequireAuth><ChapterDetail /></RequireAuth>} />
+          <Route path="/opportunities/:id" element={<RequireAuth><OpportunityDetail /></RequireAuth>} />
           <Route path="/automations" element={<RequireAuth><Automations /></RequireAuth>} />
           <Route path="/donor-levels" element={<RequireAuth><TierLadders /></RequireAuth>} />
           <Route path="/memberships" element={<RequireAuth><Memberships /></RequireAuth>} />
@@ -100,9 +115,12 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/events" element={<RequireAuth><Events /></RequireAuth>} />
           <Route path="/events/:id" element={<RequireAuth><EventDetail /></RequireAuth>} />
           <Route path="/store" element={<RequireAuth><Store /></RequireAuth>} />
+          <Route path="/gift-cards" element={<RequireAuth><GiftCards /></RequireAuth>} />
           <Route path="/volunteers" element={<RequireAuth><Volunteers /></RequireAuth>} />
           <Route path="/comms" element={<RequireAuth><Comms /></RequireAuth>} />
           <Route path="/ask-ai" element={<RequireAuth><AskAI /></RequireAuth>} />
+          <Route path="/content" element={<RequireAuth><Content /></RequireAuth>} />
+          <Route path="/badges" element={<RequireAuth><Badges /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
           <Route path="/settings/users/:id" element={<RequireAuth><UserDetail /></RequireAuth>} />
           <Route path="/settings/roles/:id" element={<RequireAuth><RoleDetail /></RequireAuth>} />

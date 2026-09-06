@@ -118,4 +118,19 @@ func registerTasks(api huma.API, d Deps) {
 			}
 			return &struct{ Body tasks.Task }{Body: *t}, nil
 		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-task", Method: http.MethodDelete, Path: "/tasks/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a task", Tags: []string{"tasks"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "tasks.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Tasks.Delete(ctx, in.ID); err != nil {
+				return nil, taskErr(err)
+			}
+			_ = Audit(ctx, d.DB, "delete", "tasks", in.ID, nil)
+			return nil, nil
+		})
 }

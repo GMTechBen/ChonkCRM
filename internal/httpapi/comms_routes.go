@@ -286,6 +286,79 @@ func registerComms(api huma.API, d Deps) {
 			return out, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "suppression-list", Method: http.MethodGet, Path: "/reports/suppression-list",
+		Summary: "Contacts suppressed from email (do-not-email, unsub, bounce)", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []comms.SuppressionRow }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			r, err := d.Comms.SuppressionList(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []comms.SuppressionRow }{Body: r}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "journey-enrollments", Method: http.MethodGet, Path: "/journeys/{id}/enrollments",
+		Summary: "A journey's enrolled contacts + progress", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body []comms.EnrollmentRow }, error) {
+			if _, err := requirePermission(ctx, "comms.read"); err != nil {
+				return nil, err
+			}
+			e, err := d.Comms.Enrollments(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []comms.EnrollmentRow }{Body: e}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "unenroll-journey", Method: http.MethodDelete, Path: "/journeys/{id}/enrollments/{contactId}", DefaultStatus: http.StatusNoContent,
+		Summary: "Unenroll a contact from a journey", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID        string `path:"id" format:"uuid"`
+			ContactID string `path:"contactId" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.Unenroll(ctx, in.ID, in.ContactID); err != nil {
+				return nil, commsErr(err)
+			}
+			return nil, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "resubscribe-contact", Method: http.MethodPost, Path: "/contacts/{id}/resubscribe", DefaultStatus: http.StatusNoContent,
+		Summary: "Reverse email suppression for a contact", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.Resubscribe(ctx, in.ID); err != nil {
+				return nil, commsErr(err)
+			}
+			_ = Audit(ctx, d.DB, "resubscribe", "contacts", in.ID, nil)
+			return nil, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-journey", Method: http.MethodDelete, Path: "/journeys/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a journey", Tags: []string{"comms"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "comms.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Comms.DeleteJourney(ctx, in.ID); err != nil {
+				return nil, commsErr(err)
+			}
+			_ = Audit(ctx, d.DB, "delete", "journeys", in.ID, nil)
+			return nil, nil
+		})
+
 	// ---- Preferences + unsubscribe ----
 	huma.Register(api, huma.Operation{OperationID: "get-preferences", Method: http.MethodGet, Path: "/contacts/{id}/preferences",
 		Summary: "Get a contact's comm preferences", Tags: []string{"comms"}, Security: sec()},

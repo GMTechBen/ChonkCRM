@@ -4,6 +4,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus } from "lucide-react";
 import { api, type MsgTemplate } from "@/lib/api";
+import { FilterBar, applyFilters, type FilterField, type ActiveFilter } from "@/components/FilterBar";
+import { prettify } from "@/lib/status";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
@@ -47,6 +49,14 @@ export function Comms() {
     { accessorKey: "subject", header: "Subject", cell: ({ row }) => <span className="text-muted-foreground">{row.original.subject ?? "—"}</span> },
   ], []);
 
+  const [tplFilters, setTplFilters] = useState<ActiveFilter[]>([]);
+  const tplFilterFields = useMemo<FilterField<MsgTemplate>[]>(() => {
+    const channels = new Set<string>();
+    for (const t of templates.data ?? []) if (t.channel) channels.add(t.channel);
+    return [{ key: "channel", label: "Channel", options: [...channels].map((c) => ({ value: c, label: prettify(c) })), getValue: (t) => t.channel }];
+  }, [templates.data]);
+  const filteredTemplates = useMemo(() => applyFilters(templates.data ?? [], tplFilters, tplFilterFields), [templates.data, tplFilters, tplFilterFields]);
+
   return (
     <Layout>
       <PageHeader title="Communications" description="Templates & automated journeys" />
@@ -57,9 +67,10 @@ export function Comms() {
         </TabsList>
 
         <TabsContent value="templates">
+          <FilterBar fields={tplFilterFields} filters={tplFilters} onChange={setTplFilters} />
           <DataTable
             columns={tplCols}
-            data={templates.data ?? []}
+            data={filteredTemplates}
             loading={templates.isLoading}
             onRowClick={(t) => navigate(`/templates/${t.id}`)}
             searchPlaceholder="Search templates…"

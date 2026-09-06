@@ -8,7 +8,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/server ./apps/api/cmd/server \
  && CGO_ENABLED=0 go build -o /out/worker ./apps/worker/cmd/worker \
- && go install github.com/pressly/goose/v3/cmd/goose@latest \
+ && go install github.com/pressly/goose/v3/cmd/goose@v3.24.1 \
  && cp "$(go env GOPATH)/bin/goose" /out/goose
 
 FROM alpine:3.20

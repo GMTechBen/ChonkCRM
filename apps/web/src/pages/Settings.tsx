@@ -6,8 +6,9 @@ import { Plus, Trash2, Copy, Save } from "lucide-react";
 import {
   api, type AdminUser, type AdminRole, type AdminTeam, type AdminConnector,
   type CustomField, type ApiKey, type Webhook, type AutomationRule,
-  type OrgSettings,
+  type OrgSettings, type Tag, type RelType, type VolNamed,
 } from "@/lib/api";
+import { Pencil, Check, X } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
@@ -24,7 +25,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/sonner";
 
-const TABS = ["users", "roles", "teams", "apikeys", "webhooks", "automation", "connectors", "fields", "organization"];
+const TABS = ["users", "roles", "teams", "apikeys", "webhooks", "automation", "connectors", "fields", "catalogs", "organization"];
 
 export function Settings() {
   const [params, setParams] = useSearchParams();
@@ -42,6 +43,7 @@ export function Settings() {
           <TabsTrigger value="automation">Automation</TabsTrigger>
           <TabsTrigger value="connectors">Connectors</TabsTrigger>
           <TabsTrigger value="fields">Custom Fields</TabsTrigger>
+          <TabsTrigger value="catalogs">Catalogs</TabsTrigger>
           <TabsTrigger value="organization">Organization</TabsTrigger>
         </TabsList>
         <TabsContent value="users"><UsersTab /></TabsContent>
@@ -52,6 +54,7 @@ export function Settings() {
         <TabsContent value="automation"><AutomationTab /></TabsContent>
         <TabsContent value="connectors"><ConnectorsTab /></TabsContent>
         <TabsContent value="fields"><CustomFieldsTab /></TabsContent>
+        <TabsContent value="catalogs"><CatalogsTab /></TabsContent>
         <TabsContent value="organization"><OrganizationTab /></TabsContent>
       </Tabs>
     </Layout>
@@ -298,12 +301,29 @@ function WebhooksTab() {
 
 function AutomationTab() {
   const nav = useNavigate();
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-rules"], queryFn: api.admin.rules });
+  const toggle = useMutation({
+    mutationFn: (r: AutomationRule) => api.admin.updateRule(r.id, { name: r.name, trigger: r.trigger, is_active: !r.is_active }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin-rules"] }); toast.success("Rule updated"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api.admin.deleteRule(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin-rules"] }); toast.success("Rule deleted"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
   const cols = useMemo<ColumnDef<AutomationRule, unknown>[]>(() => [
     { accessorKey: "name", header: "Rule", cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
     { accessorKey: "trigger", header: "Trigger", cell: ({ row }) => <Badge variant="muted">{row.original.trigger}</Badge> },
     { accessorKey: "is_active", header: "Status", cell: ({ row }) => <Badge variant={row.original.is_active ? "success" : "muted"}>{row.original.is_active ? "active" : "off"}</Badge> },
-  ], []);
+    { id: "actions", header: "", cell: ({ row }) => (
+      <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+        <Button size="sm" variant="ghost" disabled={toggle.isPending} onClick={() => toggle.mutate(row.original)}>{row.original.is_active ? "Disable" : "Enable"}</Button>
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={del.isPending} onClick={() => { if (confirm(`Delete rule "${row.original.name}"?`)) del.mutate(row.original.id); }}>Delete</Button>
+      </div>
+    ) },
+  ], [toggle, del]);
   return <DataTable columns={cols} data={q.data ?? []} loading={q.isLoading} searchPlaceholder="Search rules…" emptyMessage="No automation rules yet." tableKey="settings-rules"
     onRowClick={() => nav("/automations")}
     toolbar={<Button className="ml-auto" onClick={() => nav("/automations")}><Plus className="h-4 w-4" /> Open builder</Button>} />;
@@ -491,5 +511,198 @@ function OrganizationTab() {
         </Card>
       </div>
     </div>
+  );
+}
+
+// ---------- Catalogs ----------
+// Rename-friendly taxonomy editor for tags, skills, certifications, volunteer
+// roles, and relationship types. Each row is inline-editable; add via the footer.
+function CatalogsTab() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <TagCatalog />
+      <RelTypeCatalog />
+      <NamedCatalog title="Skills" description="Volunteer skills"
+        queryKey="cat-skills" list={api.volunteer.skills}
+        onCreate={(name) => api.volunteer.createSkill(name)}
+        onRename={(id, name) => api.volunteer.updateSkill(id, name)}
+        onDelete={(id) => api.volunteer.deleteSkill(id)} />
+      <NamedCatalog title="Certifications" description="Volunteer certifications"
+        queryKey="cat-certs" list={api.volunteer.certs}
+        onCreate={(name) => api.volunteer.createCert(name, 0)}
+        onRename={(id, name) => api.volunteer.updateCert(id, name)} />
+      <NamedCatalog title="Volunteer roles" description="Roles for event assignments"
+        queryKey="cat-vol-roles" list={api.volunteer.roles}
+        onCreate={(name) => api.volunteer.createRole(name)}
+        onRename={(id, name) => api.volunteer.updateRole(id, name)}
+        onDelete={(id) => api.volunteer.deleteRole(id)} />
+    </div>
+  );
+}
+
+// NamedCatalog renders a single-name catalog with inline rename + add.
+function NamedCatalog({ title, description, queryKey, list, onCreate, onRename, onDelete }: {
+  title: string; description: string; queryKey: string;
+  list: () => Promise<VolNamed[]>;
+  onCreate: (name: string) => Promise<unknown>;
+  onRename: (id: string, name: string) => Promise<unknown>;
+  onDelete?: (id: string) => Promise<unknown>;
+}) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: [queryKey], queryFn: list });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState("");
+  const inv = () => qc.invalidateQueries({ queryKey: [queryKey] });
+  const rename = useMutation({
+    mutationFn: (v: { id: string; name: string }) => onRename(v.id, v.name),
+    onSuccess: () => { setEditing(null); inv(); toast.success("Renamed"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => onDelete!(id),
+    onSuccess: () => { inv(); toast.success("Deleted"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const create = useMutation({
+    mutationFn: (name: string) => onCreate(name),
+    onSuccess: () => { setAdding(""); inv(); toast.success("Added"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {(q.data ?? []).map((it) => (
+            <li key={it.id} className="flex items-center gap-2 py-2">
+              {editing === it.id ? (
+                <>
+                  <Input value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8" autoFocus
+                    onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) rename.mutate({ id: it.id, name: draft.trim() }); if (e.key === "Escape") setEditing(null); }} />
+                  <Button size="icon" variant="ghost" className="h-8 w-8" disabled={!draft.trim() || rename.isPending} onClick={() => rename.mutate({ id: it.id, name: draft.trim() })}><Check className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(null)}><X className="h-4 w-4" /></Button>
+                </>
+              ) : (
+                <>
+                  <span className="flex-1 text-sm">{it.name}</span>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" onClick={() => { setEditing(it.id); setDraft(it.name); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                  {onDelete && <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive" disabled={del.isPending} onClick={() => { if (confirm(`Delete "${it.name}"?`)) del.mutate(it.id); }}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                </>
+              )}
+            </li>
+          ))}
+          {q.data && q.data.length === 0 && <li className="py-2 text-sm text-muted-foreground">None yet</li>}
+        </ul>
+        <div className="mt-3 flex gap-2">
+          <Input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder={`New ${title.toLowerCase().replace(/s$/, "")}`} className="h-8"
+            onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) create.mutate(adding.trim()); }} />
+          <Button size="sm" disabled={!adding.trim() || create.isPending} onClick={() => create.mutate(adding.trim())}><Plus className="h-4 w-4" /> Add</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TagCatalog() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["cat-tags"], queryFn: api.tags.list });
+  const [editing, setEditing] = useState<Tag | null>(null);
+  const [addLabel, setAddLabel] = useState("");
+  const inv = () => qc.invalidateQueries({ queryKey: ["cat-tags"] });
+  const create = useMutation({
+    mutationFn: () => api.tags.create({ name: addLabel.trim().toLowerCase().replace(/\s+/g, "-"), label: addLabel.trim() }),
+    onSuccess: () => { setAddLabel(""); inv(); qc.invalidateQueries({ queryKey: ["tags"] }); toast.success("Tag added"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const rename = useMutation({
+    mutationFn: (t: Tag) => api.tags.update(t.id, { label: t.label, color: t.color, used_for: t.used_for }),
+    onSuccess: () => { setEditing(null); inv(); qc.invalidateQueries({ queryKey: ["tags"] }); toast.success("Tag updated"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Tags</CardTitle><CardDescription>Labels applied across records</CardDescription></CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {(q.data ?? []).map((t) => (
+            <li key={t.id} className="flex items-center gap-2 py-2">
+              {editing?.id === t.id ? (
+                <>
+                  <input type="color" value={editing.color ?? "#8b5cf6"} onChange={(e) => setEditing({ ...editing, color: e.target.value })} className="h-8 w-8 shrink-0 rounded border" />
+                  <Input value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} className="h-8" autoFocus
+                    onKeyDown={(e) => { if (e.key === "Enter" && editing.label.trim()) rename.mutate(editing); if (e.key === "Escape") setEditing(null); }} />
+                  <Button size="icon" variant="ghost" className="h-8 w-8" disabled={rename.isPending} onClick={() => rename.mutate(editing)}><Check className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(null)}><X className="h-4 w-4" /></Button>
+                </>
+              ) : (
+                <>
+                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color ?? "#8b5cf6" }} />
+                  <span className="flex-1 text-sm">{t.label}</span>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" onClick={() => setEditing(t)}><Pencil className="h-3.5 w-3.5" /></Button>
+                </>
+              )}
+            </li>
+          ))}
+          {q.data && q.data.length === 0 && <li className="py-2 text-sm text-muted-foreground">None yet</li>}
+        </ul>
+        <div className="mt-3 flex gap-2">
+          <Input value={addLabel} onChange={(e) => setAddLabel(e.target.value)} placeholder="New tag" className="h-8"
+            onKeyDown={(e) => { if (e.key === "Enter" && addLabel.trim()) create.mutate(); }} />
+          <Button size="sm" disabled={!addLabel.trim() || create.isPending} onClick={() => create.mutate()}><Plus className="h-4 w-4" /> Add</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RelTypeCatalog() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["cat-reltypes"], queryFn: api.relationshipTypes.list });
+  const [editing, setEditing] = useState<RelType | null>(null);
+  const [ab, setAb] = useState("");
+  const [ba, setBa] = useState("");
+  const inv = () => qc.invalidateQueries({ queryKey: ["cat-reltypes"] });
+  const create = useMutation({
+    mutationFn: () => api.relationshipTypes.create({ name_a_b: ab.trim(), name_b_a: ba.trim() }),
+    onSuccess: () => { setAb(""); setBa(""); inv(); toast.success("Relationship type added"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const rename = useMutation({
+    mutationFn: (t: RelType) => api.relationshipTypes.update(t.id, { name_a_b: t.name_a_b, name_b_a: t.name_b_a, is_active: t.is_active }),
+    onSuccess: () => { setEditing(null); inv(); toast.success("Updated"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Relationship types</CardTitle><CardDescription>Directed label pairs (A→B / B→A)</CardDescription></CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {(q.data ?? []).map((t) => (
+            <li key={t.id} className="flex items-center gap-2 py-2">
+              {editing?.id === t.id ? (
+                <>
+                  <Input value={editing.name_a_b} onChange={(e) => setEditing({ ...editing, name_a_b: e.target.value })} className="h-8" placeholder="Parent of" />
+                  <Input value={editing.name_b_a} onChange={(e) => setEditing({ ...editing, name_b_a: e.target.value })} className="h-8" placeholder="Child of" />
+                  <Button size="icon" variant="ghost" className="h-8 w-8" disabled={rename.isPending} onClick={() => rename.mutate(editing)}><Check className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(null)}><X className="h-4 w-4" /></Button>
+                </>
+              ) : (
+                <>
+                  <span className="flex-1 text-sm">{t.name_a_b} <span className="text-muted-foreground">/ {t.name_b_a}</span></span>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" onClick={() => setEditing(t)}><Pencil className="h-3.5 w-3.5" /></Button>
+                </>
+              )}
+            </li>
+          ))}
+          {q.data && q.data.length === 0 && <li className="py-2 text-sm text-muted-foreground">None yet</li>}
+        </ul>
+        <div className="mt-3 flex gap-2">
+          <Input value={ab} onChange={(e) => setAb(e.target.value)} placeholder="A→B (e.g. Parent of)" className="h-8" />
+          <Input value={ba} onChange={(e) => setBa(e.target.value)} placeholder="B→A (e.g. Child of)" className="h-8" />
+          <Button size="sm" disabled={!ab.trim() || !ba.trim() || create.isPending} onClick={() => create.mutate()}><Plus className="h-4 w-4" /></Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

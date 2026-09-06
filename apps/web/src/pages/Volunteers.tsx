@@ -93,9 +93,11 @@ export function Volunteers() {
             </div>
             <ul className="divide-y text-sm">
               {opps.data?.map((o) => (
-                <li key={o.id} className="flex items-center justify-between py-2">
-                  <span className="font-medium">{o.title}</span>
-                  <Badge variant="muted">{o.type}{o.needed_count > 0 ? ` · needs ${o.needed_count}` : ""}</Badge>
+                <li key={o.id}>
+                  <Link to={`/opportunities/${o.id}`} className="flex items-center justify-between py-2 hover:text-primary">
+                    <span className="font-medium">{o.title}</span>
+                    <Badge variant="muted">{o.type}{o.needed_count > 0 ? ` · needs ${o.needed_count}` : ""}</Badge>
+                  </Link>
                 </li>
               ))}
               {opps.data && opps.data.length === 0 && <li className="py-4 text-center text-muted-foreground">No opportunities yet</li>}

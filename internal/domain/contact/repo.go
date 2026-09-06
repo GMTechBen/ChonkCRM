@@ -21,14 +21,15 @@ type Repo struct{ db *pgxpool.Pool }
 func NewRepo(db *pgxpool.Pool) *Repo { return &Repo{db: db} }
 
 const contactCols = `id::text, kind, first_name, last_name, org_name, display_name,
-	lifecycle_stage, source, is_minor, do_not_email, do_not_phone, do_not_sms,
+	lifecycle_stage, source, to_char(birth_date,'YYYY-MM-DD'), is_minor, is_deceased,
+	do_not_email, do_not_phone, do_not_sms,
 	preferred_channel, primary_chapter_id::text, custom, created_at, updated_at`
 
 func scanContact(row pgx.Row) (*Contact, error) {
 	var c Contact
 	var customRaw []byte
 	if err := row.Scan(&c.ID, &c.Kind, &c.FirstName, &c.LastName, &c.OrgName, &c.DisplayName,
-		&c.LifecycleStage, &c.Source, &c.IsMinor, &c.DoNotEmail, &c.DoNotPhone, &c.DoNotSMS,
+		&c.LifecycleStage, &c.Source, &c.BirthDate, &c.IsMinor, &c.IsDeceased, &c.DoNotEmail, &c.DoNotPhone, &c.DoNotSMS,
 		&c.PreferredChannel, &c.PrimaryChapterID, &customRaw, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, err
 	}
@@ -50,12 +51,13 @@ func (r *Repo) Create(ctx context.Context, in Input, displayName string, custom 
 	customJSON, _ := json.Marshal(orEmpty(custom))
 	var id string
 	err = tx.QueryRow(ctx, `INSERT INTO contacts
-		(kind, first_name, last_name, org_name, display_name, lifecycle_stage, source,
+		(kind, first_name, last_name, org_name, display_name, lifecycle_stage, source, birth_date, is_deceased,
 		 preferred_channel, primary_chapter_id, do_not_email, do_not_phone, do_not_sms, custom)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')::uuid,$10,$11,$12,$13)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::date,$9,$10,NULLIF($11,'')::uuid,$12,$13,$14,$15)
 		RETURNING id::text`,
 		nz(in.Kind, "person"), in.FirstName, in.LastName, in.OrgName, displayName,
-		in.LifecycleStage, in.Source, in.PreferredChannel, deref(in.PrimaryChapterID),
+		in.LifecycleStage, in.Source, deref(in.BirthDate), derefBool(in.IsDeceased),
+		in.PreferredChannel, deref(in.PrimaryChapterID),
 		derefBool(in.DoNotEmail), derefBool(in.DoNotPhone), derefBool(in.DoNotSMS), customJSON).Scan(&id)
 	if err != nil {
 		return nil, err
@@ -202,6 +204,17 @@ func (r *Repo) Update(ctx context.Context, id string, in Input, displayName *str
 	}
 	if in.Source != nil {
 		add("source", *in.Source)
+	}
+	if in.BirthDate != nil {
+		if *in.BirthDate == "" {
+			sets = append(sets, "birth_date = NULL")
+		} else {
+			args = append(args, *in.BirthDate)
+			sets = append(sets, fmt.Sprintf("birth_date = $%d::date", len(args)))
+		}
+	}
+	if in.IsDeceased != nil {
+		add("is_deceased", *in.IsDeceased)
 	}
 	if in.PreferredChannel != nil {
 		add("preferred_channel", *in.PreferredChannel)

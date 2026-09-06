@@ -5,6 +5,8 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import { Login } from "./pages/Login";
 import { Account } from "./pages/Account";
+import { PublicProfile } from "./pages/PublicProfile";
+import { VerifyEmail, ForgotPassword, ResetPassword } from "./pages/AuthFlows";
 import { token } from "./lib/api";
 
 const queryClient = new QueryClient();
@@ -19,6 +21,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/verify" element={<VerifyEmail />} />
+          <Route path="/forgot" element={<ForgotPassword />} />
+          <Route path="/reset" element={<ResetPassword />} />
+          <Route path="/u/:slug" element={<PublicProfile />} />
           <Route path="/" element={<RequireAuth><Account /></RequireAuth>} />
         </Routes>
       </BrowserRouter>

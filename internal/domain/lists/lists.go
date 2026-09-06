@@ -93,6 +93,38 @@ func (s *Service) All(ctx context.Context) ([]List, error) {
 	return lists, nil
 }
 
+// Update edits a list's name/description/filter/chapter. Kind is immutable
+// (switching static↔smart changes membership semantics). Returns the refreshed
+// list with a live count.
+func (s *Service) Update(ctx context.Context, id, name string, desc *string, filter map[string]any, chapterID *string) (*List, error) {
+	if name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	if filter == nil {
+		filter = map[string]any{}
+	}
+	ct, err := s.db.Exec(ctx,
+		`UPDATE lists SET name=$1, description=$2, filter=$3, chapter_id=NULLIF($4,'')::uuid, updated_at=now() WHERE id=$5`,
+		name, desc, filter, derefStr(chapterID), id)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	l, err := s.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if n, cerr := s.count(ctx, l); cerr == nil {
+		l.Count = n
+	}
+	return l, nil
+}
+
+// Get returns a single list (without count).
+func (s *Service) Get(ctx context.Context, id string) (*List, error) { return s.get(ctx, id) }
+
 func (s *Service) get(ctx context.Context, id string) (*List, error) {
 	var l List
 	err := s.db.QueryRow(ctx,

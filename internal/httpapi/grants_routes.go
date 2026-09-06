@@ -110,4 +110,19 @@ func registerGrants(api huma.API, d Deps) {
 			}
 			return &struct{ Body grants.Grant }{Body: *g}, nil
 		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-grant", Method: http.MethodDelete, Path: "/grants/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a grant", Tags: []string{"grants"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "grants.write"); err != nil {
+				return nil, err
+			}
+			if err := d.Grants.Delete(ctx, in.ID); err != nil {
+				return nil, grantErr(err)
+			}
+			_ = Audit(ctx, d.DB, "delete", "grants", in.ID, nil)
+			return nil, nil
+		})
 }

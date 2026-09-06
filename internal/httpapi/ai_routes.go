@@ -158,7 +158,8 @@ func registerAI(api huma.API, d Deps) {
 		Summary: "Ask a natural-language question about your CRM", Tags: []string{"ai"}, Security: sec()},
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Question string `json:"question"`
+				Question  string `json:"question"`
+				ContactID string `json:"contact_id,omitempty" doc:"Optional: scope the answer to a contact the user is viewing"`
 			}
 		}) (*struct{ Body ai.AskResult }, error) {
 			if _, err := requirePermission(ctx, "ai.read"); err != nil {
@@ -167,7 +168,7 @@ func registerAI(api huma.API, d Deps) {
 			if err := d.aiEnabled(); err != nil {
 				return nil, err
 			}
-			res, err := d.AI.Ask(ctx, in.Body.Question)
+			res, err := d.AI.Ask(ctx, in.Body.Question, in.Body.ContactID)
 			if err != nil {
 				return nil, err
 			}

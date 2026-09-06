@@ -1,92 +1,291 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, money, token } from "../lib/api";
+import { api, type DashboardConfig, type ProfileSettings, type CommPref } from "../lib/api";
+import { ACCENTS, accentVars } from "../lib/theme";
+import { Widget, WIDGET_CATALOG, type WidgetData } from "../components/widgets";
 
 export function Account() {
   const nav = useNavigate();
+  const qc = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  const giving = useQuery({ queryKey: ["giving"], queryFn: api.giving });
-  const memberships = useQuery({ queryKey: ["memberships"], queryFn: api.memberships });
-  const registrations = useQuery({ queryKey: ["registrations"], queryFn: api.registrations });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: api.stats });
+  const dash = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard });
+  const content = useQuery({ queryKey: ["content"], queryFn: () => api.content() });
+  const sections = useQuery({ queryKey: ["content-sections"], queryFn: api.contentSections });
+  const profile = useQuery({ queryKey: ["profile"], queryFn: api.profile });
+  const giftCards = useQuery({ queryKey: ["portal-gift-cards"], queryFn: api.giftCards });
+
+  const [cfg, setCfg] = useState<DashboardConfig>({ widgets: [], accent: "evergreen" });
+  const [customizing, setCustomizing] = useState(false);
+  useEffect(() => { if (dash.data) setCfg(dash.data); }, [dash.data]);
+
+  const save = useMutation({
+    mutationFn: (c: DashboardConfig) => api.saveDashboard(c),
+    onSuccess: (c) => { setCfg(c); qc.invalidateQueries({ queryKey: ["dashboard"] }); setCustomizing(false); },
+  });
+
+  const data: WidgetData | null = useMemo(() => {
+    if (!stats.data) return null;
+    return { stats: stats.data, content: content.data ?? [], sections: sections.data ?? [] };
+  }, [stats.data, content.data, sections.data]);
+
+  const active = cfg.widgets.length ? cfg.widgets : WIDGET_CATALOG.map((w) => w.key);
+  const inactive = WIDGET_CATALOG.filter((w) => !active.includes(w.key));
+
+  const move = (i: number, dir: -1 | 1) => {
+    const next = [...active];
+    const j = i + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    setCfg({ ...cfg, widgets: next });
+  };
+  const remove = (key: string) => setCfg({ ...cfg, widgets: active.filter((k) => k !== key) });
+  const add = (key: string) => setCfg({ ...cfg, widgets: [...active, key] });
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-        <h1 className="text-lg font-semibold text-slate-900">My Account</h1>
-        <button onClick={() => { token.clear(); nav("/login"); }}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Sign out</button>
-      </header>
-
-      <main className="mx-auto max-w-3xl space-y-6 p-6">
-        {me.data && (
-          <div className="rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-            <p className="text-sm text-slate-500">Welcome back,</p>
-            <p className="text-2xl font-semibold text-slate-900">{me.data.name}</p>
-            <p className="text-sm text-slate-500">{me.data.email}</p>
-            {me.data.entitlements.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1">
-                {me.data.entitlements.map((e) => (
-                  <span key={e} className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">{e}</span>
-                ))}
+    <div className="min-h-screen" style={accentVars(cfg.accent)}>
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        {/* Hero */}
+        <div className="card overflow-hidden">
+          <div className="accent-grad px-6 py-8 text-white">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 text-3xl backdrop-blur">🚵</div>
+                <div>
+                  <p className="text-sm text-white/70">Welcome back,</p>
+                  <h1 className="text-2xl font-bold">{me.data?.name ?? "…"}</h1>
+                  {stats.data && (
+                    <div className="mt-1 flex items-center gap-2 text-sm">
+                      <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-semibold backdrop-blur">{stats.data.level}</span>
+                      <span className="text-white/80">{stats.data.points} pts</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
+              <div className="flex items-center gap-2">
+                <button onClick={() => setCustomizing((v) => !v)}
+                  className="rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
+                  {customizing ? "Done" : "✨ Customize"}
+                </button>
+                <button onClick={() => { api.logout(); nav("/login"); }}
+                  className="rounded-lg bg-white/10 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/20">Sign out</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Customize panel */}
+        {customizing && (
+          <CustomizePanel
+            cfg={cfg} setCfg={setCfg} active={active} inactive={inactive}
+            move={move} remove={remove} add={add}
+            onSave={() => save.mutate(cfg)} saving={save.isPending}
+          />
+        )}
+
+        {/* Widget grid */}
+        {data && (
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {active.map((key) => <Widget key={key} id={key} data={data} />)}
           </div>
         )}
 
-        <Card title="Memberships">
-          {memberships.data?.length ? (
-            <ul className="space-y-2 text-sm">
-              {memberships.data.map((m) => (
-                <li key={m.id} className="flex justify-between">
-                  <span className="text-slate-800">{m.type_name}</span>
-                  <span className="text-slate-500">{m.status}{m.end_date ? ` · renews ${m.end_date.slice(0, 10)}` : ""}</span>
+        {/* Gift cards */}
+        {(giftCards.data?.length ?? 0) > 0 && (
+          <div className="card mt-5 p-5">
+            <h2 className="text-sm font-semibold text-slate-900">🎁 Your gift cards</h2>
+            <ul className="mt-3 space-y-2">
+              {giftCards.data!.map((g) => (
+                <li key={g.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
+                  <div>
+                    <p className="font-mono text-xs text-slate-500">{g.code}</p>
+                    <p className="text-xs text-slate-400">Good for {g.scope === "any" ? "anything" : g.scope}{g.expires_at ? ` · expires ${new Date(g.expires_at).toLocaleDateString()}` : ""}</p>
+                  </div>
+                  <span className="text-lg font-semibold tabular-nums text-slate-900">${(g.balance_cents / 100).toFixed(2)}</span>
                 </li>
               ))}
             </ul>
-          ) : <Empty>No memberships yet</Empty>}
-        </Card>
+          </div>
+        )}
 
-        <Card title="Giving history">
-          {giving.data?.length ? (
-            <table className="w-full text-sm">
-              <tbody>
-                {giving.data.map((o) => (
-                  <tr key={o.id} className="border-b border-slate-100">
-                    <td className="py-1.5 text-slate-800">{money(o.total_cents, o.currency)}</td>
-                    <td className="py-1.5 text-slate-500">{o.status}</td>
-                    <td className="py-1.5 text-right text-xs text-slate-400">{new Date(o.created_at).toLocaleDateString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <Empty>No gifts yet</Empty>}
-        </Card>
+        <PreferencesCard />
 
-        <Card title="Event registrations">
-          {registrations.data?.length ? (
-            <ul className="space-y-1 text-sm">
-              {registrations.data.map((r) => (
-                <li key={r.id} className="flex justify-between">
-                  <span className="text-slate-800">{r.contact_name}</span>
-                  <span className="text-slate-500">{r.status}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <Empty>No registrations yet</Empty>}
-        </Card>
-      </main>
+        {/* Public profile settings (collapsible under customize) */}
+        {customizing && profile.data && <ProfileCard initial={profile.data} />}
+
+        <p className="mt-8 text-center text-xs text-slate-400">Chonk Cat Collective · Community</p>
+      </div>
     </div>
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function CustomizePanel(props: {
+  cfg: DashboardConfig; setCfg: (c: DashboardConfig) => void;
+  active: string[]; inactive: { key: string; label: string; emoji: string }[];
+  move: (i: number, d: -1 | 1) => void; remove: (k: string) => void; add: (k: string) => void;
+  onSave: () => void; saving: boolean;
+}) {
+  const { cfg, setCfg, active, inactive, move, remove, add, onSave, saving } = props;
+  const labelOf = (k: string) => WIDGET_CATALOG.find((w) => w.key === k);
   return (
-    <div className="rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-      <h2 className="mb-3 text-sm font-semibold text-slate-900">{title}</h2>
-      {children}
+    <div className="card mt-5 p-5">
+      <h2 className="text-sm font-semibold text-slate-900">Make it yours</h2>
+
+      {/* Accent picker */}
+      <p className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-400">Accent color</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {ACCENTS.map((a) => (
+          <button key={a.key} title={a.label} onClick={() => setCfg({ ...cfg, accent: a.key })}
+            className={`h-8 w-8 rounded-full ring-2 ring-offset-2 transition ${cfg.accent === a.key ? "ring-slate-900" : "ring-transparent"}`}
+            style={{ backgroundColor: a.base }} />
+        ))}
+      </div>
+
+      {/* Widget stack ordering */}
+      <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-400">Your widgets (drag order with arrows)</p>
+      <div className="mt-2 space-y-1.5">
+        {active.map((key, i) => (
+          <div key={key} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <span>{labelOf(key)?.emoji}</span>
+            <span className="flex-1 text-sm text-slate-700">{labelOf(key)?.label ?? key}</span>
+            <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded px-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-30">↑</button>
+            <button onClick={() => move(i, 1)} disabled={i === active.length - 1} className="rounded px-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-30">↓</button>
+            <button onClick={() => remove(key)} className="rounded px-1.5 text-red-400 hover:text-red-600">✕</button>
+          </div>
+        ))}
+      </div>
+
+      {inactive.length > 0 && (
+        <>
+          <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-400">Add a widget</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {inactive.map((w) => (
+              <button key={w.key} onClick={() => add(w.key)}
+                className="rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600 hover:border-slate-400">
+                + {w.emoji} {w.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <button onClick={onSave} disabled={saving}
+        className="accent-bg mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
+        {saving ? "Saving…" : "Save layout"}
+      </button>
     </div>
   );
 }
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-slate-400">{children}</p>;
+
+function ProfileCard({ initial }: { initial: ProfileSettings }) {
+  const qc = useQueryClient();
+  const [p, setP] = useState<ProfileSettings>(initial);
+  const save = useMutation({
+    mutationFn: (next: ProfileSettings) => api.updateProfile(next),
+    onSuccess: (saved) => { setP(saved); qc.invalidateQueries({ queryKey: ["profile"] }); },
+  });
+  const set = (patch: Partial<ProfileSettings>) => setP({ ...p, ...patch });
+  const shareUrl = p.public_slug ? `${location.origin}/u/${p.public_slug}` : "";
+
+  return (
+    <div className="card mt-4 p-5">
+      <h2 className="text-sm font-semibold text-slate-900">🌐 Public profile</h2>
+      <p className="text-xs text-slate-500">Share your Chonk participation — only achievements you choose are shown, never personal or giving details.</p>
+
+      <label className="mt-3 flex items-center gap-2 text-sm text-slate-800">
+        <input type="checkbox" checked={p.is_public} onChange={(e) => set({ is_public: e.target.checked })} />
+        Make my profile public & shareable
+      </label>
+
+      {p.is_public && (
+        <div className="mt-3 space-y-3">
+          <input value={p.display_name ?? ""} onChange={(e) => set({ display_name: e.target.value })}
+            placeholder="Public display name" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+          <textarea value={p.bio ?? ""} onChange={(e) => set({ bio: e.target.value })} rows={2}
+            placeholder="A short bio" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+          <div className="flex flex-wrap gap-4 text-sm text-slate-700">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.show_badges} onChange={(e) => set({ show_badges: e.target.checked })} /> Badges</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.show_hours} onChange={(e) => set({ show_hours: e.target.checked })} /> Hours</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.show_chapter} onChange={(e) => set({ show_chapter: e.target.checked })} /> Chapter</label>
+          </div>
+          {shareUrl && <ShareRow url={shareUrl} />}
+        </div>
+      )}
+
+      <button onClick={() => save.mutate(p)} disabled={save.isPending}
+        className="accent-bg mt-4 rounded-lg px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
+        {save.isPending ? "Saving…" : "Save profile"}
+      </button>
+      {save.isSuccess && <span className="ml-3 text-xs accent-text">Saved ✓</span>}
+    </div>
+  );
+}
+
+export function ShareRow({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const text = encodeURIComponent("Check out my Chonk trail community profile!");
+  const enc = encodeURIComponent(url);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
+        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-slate-400">
+        {copied ? "Copied ✓" : "🔗 Copy link"}
+      </button>
+      <a target="_blank" rel="noreferrer" href={`https://twitter.com/intent/tweet?text=${text}&url=${enc}`}
+        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-slate-400">Share on X</a>
+      <a target="_blank" rel="noreferrer" href={`https://www.facebook.com/sharer/sharer.php?u=${enc}`}
+        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-slate-400">Facebook</a>
+    </div>
+  );
+}
+
+const PREF_TOPICS: { key: string; label: string }[] = [
+  { key: "all", label: "All communications" },
+  { key: "newsletter", label: "Newsletter" },
+  { key: "events", label: "Events & rides" },
+  { key: "fundraising", label: "Fundraising appeals" },
+  { key: "volunteer", label: "Volunteer opportunities" },
+];
+const PREF_CHANNELS = ["email", "sms"] as const;
+const prefOn = (prefs: CommPref[], topic: string, channel: string) => {
+  const row = prefs.find((p) => p.topic === topic && p.channel === channel);
+  return row ? row.subscribed : true;
+};
+
+function PreferencesCard() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["portal-prefs"], queryFn: api.preferences });
+  const prefs = q.data ?? [];
+  const set = useMutation({
+    mutationFn: (v: { topic: string; channel: string; subscribed: boolean }) => api.setPreference(v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["portal-prefs"] }),
+  });
+  return (
+    <div className="card mt-5 p-5">
+      <h2 className="text-sm font-semibold text-slate-900">✉️ Communication preferences</h2>
+      <p className="mt-1 text-xs text-slate-400">Choose what we send and how. Turning off “All communications” stops that channel entirely.</p>
+      <table className="mt-3 w-full text-sm">
+        <thead>
+          <tr className="text-xs uppercase tracking-wide text-slate-400">
+            <th className="pb-2 text-left font-medium">Topic</th>
+            {PREF_CHANNELS.map((c) => <th key={c} className="pb-2 text-center font-medium capitalize">{c}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {PREF_TOPICS.map((t) => (
+            <tr key={t.key} className="border-t border-slate-100">
+              <td className="py-2 text-slate-700">{t.label}</td>
+              {PREF_CHANNELS.map((c) => (
+                <td key={c} className="py-2 text-center">
+                  <input type="checkbox" checked={prefOn(prefs, t.key, c)} disabled={set.isPending}
+                    onChange={(e) => set.mutate({ topic: t.key, channel: c, subscribed: e.target.checked })} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }

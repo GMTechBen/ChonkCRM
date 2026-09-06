@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -82,11 +83,26 @@ const k = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}k` : `$${Math.rou
 const mm = (month: string) => month.slice(5);
 
 // ---- KPI widgets (fixed, ignore config) ----
-function useDash() { return useQuery({ queryKey: ["dashboard"], queryFn: api.reports.dashboard }); }
+// Global dashboard time window, provided by the Dashboard page. `days<=0` = all time.
+export const DashTimeframe = createContext<{ days: number; label: string }>({ days: 30, label: "last 30 days" });
+
+function useDash() {
+  const { days } = useContext(DashTimeframe);
+  return useQuery({ queryKey: ["dashboard", days], queryFn: () => api.reports.dashboard(days) });
+}
 function kpi(label: string, icon: WidgetDef["icon"], accent: string, use: () => string): React.FC<WP> {
   return function W() { return <KpiCard label={label} value={use()} icon={icon} accent={accent} />; };
 }
 const dashVal = (pick: (d: DashboardStats) => string) => () => { const q = useDash(); return q.data ? pick(q.data) : "…"; };
+
+// Range-aware KPI: label + value both reflect the selected time window.
+function rangeKpi(label: string, icon: WidgetDef["icon"], accent: string, pick: (d: DashboardStats) => string): React.FC<WP> {
+  return function W() {
+    const { label: tf } = useContext(DashTimeframe);
+    const q = useDash();
+    return <KpiCard label={`${label} · ${tf}`} value={q.data ? pick(q.data) : "…"} icon={icon} accent={accent} />;
+  };
+}
 
 // ---- config-aware chart/list widgets ----
 const trendSettings: SettingDef[] = [
@@ -213,8 +229,10 @@ function GrantDeadlinesW({ config }: WP) {
 // ---- registry ----
 export const WIDGETS: WidgetDef[] = [
   { type: "kpi_raised_ytd", title: "Raised YTD", category: "Fundraising", icon: DollarSign, w: 1, h: 1, perm: "donations.read", Component: kpi("Raised YTD", DollarSign, "text-emerald-600", dashVal((d) => money(d.raised_ytd_cents))) },
-  { type: "kpi_raised_30d", title: "Raised (30 days)", category: "Fundraising", icon: TrendingUp, w: 1, h: 1, perm: "donations.read", Component: kpi("Last 30 days", TrendingUp, "text-emerald-600", dashVal((d) => money(d.raised_30d_cents))) },
-  { type: "kpi_donors_30d", title: "New donors (30d)", category: "Fundraising", icon: Users, w: 1, h: 1, perm: "donations.read", Component: kpi("New donors (30d)", Users, "text-primary", dashVal((d) => String(d.donors_30d))) },
+  { type: "kpi_raised_30d", title: "Raised (period)", category: "Fundraising", icon: TrendingUp, w: 1, h: 1, perm: "donations.read", Component: rangeKpi("Raised", TrendingUp, "text-emerald-600", (d) => money(d.raised_range_cents)) },
+  { type: "kpi_donors_30d", title: "Donors (period)", category: "Fundraising", icon: Users, w: 1, h: 1, perm: "donations.read", Component: rangeKpi("Donors", Users, "text-primary", (d) => String(d.donors_range)) },
+  { type: "kpi_gifts_range", title: "Gifts (period)", category: "Fundraising", icon: HandCoins, w: 1, h: 1, perm: "donations.read", Component: rangeKpi("Gifts", HandCoins, "text-blue-600", (d) => String(d.gifts_range)) },
+  { type: "kpi_avg_gift_range", title: "Avg gift (period)", category: "Fundraising", icon: DollarSign, w: 1, h: 1, perm: "donations.read", Component: rangeKpi("Avg gift", DollarSign, "text-emerald-600", (d) => money(d.avg_gift_range_cents)) },
   { type: "kpi_recurring", title: "Recurring / month", category: "Fundraising", icon: Repeat, w: 1, h: 1, perm: "donations.read", Component: kpi("Recurring / mo", Repeat, "text-blue-600", dashVal((d) => money(d.recurring_monthly_cents))) },
   { type: "kpi_active_members", title: "Active members", category: "People", icon: IdCard, w: 1, h: 1, Component: kpi("Active members", IdCard, "text-primary", dashVal((d) => String(d.active_members))) },
   { type: "kpi_contacts", title: "Total contacts", category: "People", icon: Users, w: 1, h: 1, Component: kpi("Total contacts", Users, "text-primary", dashVal((d) => String(d.total_contacts))) },

@@ -38,12 +38,13 @@ func New(db *pgxpool.Pool, fr *fundraising.Service, contacts *contact.Service) *
 
 // Variant is a purchasable SKU.
 type Variant struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	SKU         *string `json:"sku,omitempty"`
-	PriceCents  int64  `json:"price_cents"`
-	Currency    string `json:"currency"`
-	OnHand      int    `json:"on_hand"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	SKU            *string `json:"sku,omitempty"`
+	PriceCents     int64   `json:"price_cents"`
+	CompareAtCents *int64  `json:"compare_at_cents,omitempty"` // "was" price for a sale/strikethrough
+	Currency       string  `json:"currency"`
+	OnHand         int     `json:"on_hand"`
 }
 
 // Product is a storefront item.
@@ -78,8 +79,8 @@ func (s *Service) CreateProduct(ctx context.Context, slug, name, kind string, fu
 	return s.GetProduct(ctx, id)
 }
 
-// AddVariant adds a SKU with initial inventory.
-func (s *Service) AddVariant(ctx context.Context, productID, name string, sku *string, priceCents int64, onHand int) (*Variant, error) {
+// AddVariant adds a SKU with initial inventory (optional sale/compare-at price).
+func (s *Service) AddVariant(ctx context.Context, productID, name string, sku *string, priceCents int64, compareAt *int64, onHand int) (*Variant, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -87,8 +88,8 @@ func (s *Service) AddVariant(ctx context.Context, productID, name string, sku *s
 	defer tx.Rollback(ctx)
 	var id string
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO product_variants (product_id, name, sku, price_cents) VALUES ($1,$2,NULLIF($3,''),$4) RETURNING id::text`,
-		productID, name, deref(sku), priceCents).Scan(&id); err != nil {
+		`INSERT INTO product_variants (product_id, name, sku, price_cents, compare_at_cents) VALUES ($1,$2,NULLIF($3,''),$4,$5) RETURNING id::text`,
+		productID, name, deref(sku), priceCents, compareAt).Scan(&id); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO inventory (variant_id, on_hand) VALUES ($1,$2)`, id, onHand); err != nil {
@@ -97,7 +98,73 @@ func (s *Service) AddVariant(ctx context.Context, productID, name string, sku *s
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	return &Variant{ID: id, Name: name, SKU: sku, PriceCents: priceCents, Currency: "USD", OnHand: onHand}, nil
+	return &Variant{ID: id, Name: name, SKU: sku, PriceCents: priceCents, CompareAtCents: compareAt, Currency: "USD", OnHand: onHand}, nil
+}
+
+// UpdateProduct edits a product's core fields.
+// DeleteProduct removes a product and its variants (cascade).
+func (s *Service) DeleteProduct(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM products WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteVariant removes a single product variant.
+func (s *Service) DeleteVariant(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM product_variants WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) UpdateProduct(ctx context.Context, id, name string, description, fundID *string, kind string, isActive bool) (*Product, error) {
+	if name == "" {
+		return nil, &ValidationError{Msg: "name is required"}
+	}
+	tag, err := s.db.Exec(ctx,
+		`UPDATE products SET name=$2, description=$3, fund_id=NULLIF($4,'')::uuid,
+		 kind=COALESCE(NULLIF($5,''),kind), is_active=$6, updated_at=now() WHERE id=$1`,
+		id, name, description, deref(fundID), kind, isActive)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetProduct(ctx, id)
+}
+
+// UpdateVariant edits a variant's price, sale price, SKU, and stock.
+func (s *Service) UpdateVariant(ctx context.Context, id, name string, priceCents int64, compareAt *int64, sku *string, onHand int) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx,
+		`UPDATE product_variants SET name=$2, price_cents=$3, compare_at_cents=$4, sku=NULLIF($5,'') WHERE id=$1`,
+		id, name, priceCents, compareAt, deref(sku))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO inventory (variant_id, on_hand) VALUES ($1,$2)
+		 ON CONFLICT (variant_id) DO UPDATE SET on_hand=EXCLUDED.on_hand, updated_at=now()`, id, onHand); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ListProducts returns products (optionally only active/public).
@@ -170,7 +237,7 @@ func (s *Service) GetProductBySlug(ctx context.Context, slug string) (*Product, 
 }
 
 func (s *Service) variants(ctx context.Context, productID string) ([]Variant, error) {
-	rows, err := s.db.Query(ctx, `SELECT v.id::text, v.name, v.sku, v.price_cents, v.currency,
+	rows, err := s.db.Query(ctx, `SELECT v.id::text, v.name, v.sku, v.price_cents, v.compare_at_cents, v.currency,
 		COALESCE(i.on_hand,0) FROM product_variants v LEFT JOIN inventory i ON i.variant_id=v.id
 		WHERE v.product_id=$1 AND v.is_active ORDER BY v.weight, v.price_cents`, productID)
 	if err != nil {
@@ -180,7 +247,7 @@ func (s *Service) variants(ctx context.Context, productID string) ([]Variant, er
 	out := []Variant{}
 	for rows.Next() {
 		var v Variant
-		if err := rows.Scan(&v.ID, &v.Name, &v.SKU, &v.PriceCents, &v.Currency, &v.OnHand); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.SKU, &v.PriceCents, &v.CompareAtCents, &v.Currency, &v.OnHand); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -303,7 +370,7 @@ func (s *Service) Checkout(ctx context.Context, token, contactID, method, payTok
 }
 
 // PublicBuy is a guest single-variant purchase (embed buy-button).
-func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, email, first, last, method, payToken string) (*fundraising.Order, error) {
+func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, email, first, last, method, payToken string, giftCreditCents int64, promoCode string) (*fundraising.Order, error) {
 	if email == "" {
 		return nil, &ValidationError{Msg: "email is required"}
 	}
@@ -325,6 +392,21 @@ func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, emai
 	if err := s.checkStock(ctx, variantID, qty); err != nil {
 		return nil, err
 	}
+	// Apply a promo code by reducing the effective unit price proportionally.
+	var promoID string
+	if promoCode != "" {
+		discount, pid, derr := s.discountFor(ctx, promoCode, price*int64(qty))
+		if derr != nil {
+			return nil, derr
+		}
+		promoID = pid
+		if discount > 0 {
+			price -= discount / int64(qty)
+			if price < 0 {
+				price = 0
+			}
+		}
+	}
 	contactID, err := s.contacts.FindOrCreateByEmail(ctx, email, first, last, "")
 	if err != nil {
 		return nil, err
@@ -336,6 +418,7 @@ func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, emai
 	vt := "product_variant"
 	order, err := s.fr.PlaceOrder(ctx, fundraising.PlaceOrderInput{
 		ContactID: contactID, Method: m, Token: payToken, Source: "store",
+		GiftCardCreditCents: giftCreditCents,
 		Items: []fundraising.LineItem{{
 			Kind: "product", Label: name, AmountCents: price, Quantity: qty,
 			FundID: fundID, EntityType: &vt, EntityID: &variantID,
@@ -349,6 +432,9 @@ func (s *Service) PublicBuy(ctx context.Context, variantID string, qty int, emai
 	}
 	if _, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, order.ID); err != nil {
 		return nil, err
+	}
+	if promoID != "" {
+		_, _ = s.db.Exec(ctx, `UPDATE promo_codes SET used_count = used_count + 1 WHERE id=$1`, promoID)
 	}
 	return order, nil
 }

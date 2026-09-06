@@ -15,7 +15,9 @@ type Contact struct {
 	DisplayName      string         `json:"display_name"`
 	LifecycleStage   *string        `json:"lifecycle_stage,omitempty"`
 	Source           *string        `json:"source,omitempty"`
+	BirthDate        *string        `json:"birth_date,omitempty"`
 	IsMinor          bool           `json:"is_minor"`
+	IsDeceased       bool           `json:"is_deceased"`
 	DoNotEmail       bool           `json:"do_not_email"`
 	DoNotPhone       bool           `json:"do_not_phone"`
 	DoNotSMS         bool           `json:"do_not_sms"`
@@ -72,6 +74,8 @@ type Input struct {
 	DisplayName      *string        `json:"display_name,omitempty"`
 	LifecycleStage   *string        `json:"lifecycle_stage,omitempty"`
 	Source           *string        `json:"source,omitempty"`
+	BirthDate        *string        `json:"birth_date,omitempty"`
+	IsDeceased       *bool          `json:"is_deceased,omitempty"`
 	PreferredChannel *string        `json:"preferred_channel,omitempty"`
 	PrimaryChapterID *string        `json:"primary_chapter_id,omitempty"`
 	DoNotEmail       *bool          `json:"do_not_email,omitempty"`

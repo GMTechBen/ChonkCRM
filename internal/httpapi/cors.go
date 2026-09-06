@@ -18,7 +18,7 @@ func corsMiddleware(origins []string, next http.Handler) http.Handler {
 		if len(r.URL.Path) >= 8 && r.URL.Path[:8] == "/public/" {
 			h.Set("Access-Control-Allow-Origin", "*")
 			h.Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-			h.Set("Access-Control-Allow-Headers", "Content-Type")
+			h.Set("Access-Control-Allow-Headers", "Authorization,Content-Type")
 			h.Set("Access-Control-Max-Age", "600")
 		} else if origin != "" && allowed[origin] {
 			h.Set("Access-Control-Allow-Origin", origin)

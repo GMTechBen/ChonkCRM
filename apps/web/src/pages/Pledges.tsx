@@ -4,12 +4,15 @@ import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus, HandCoins, CircleDollarSign, Clock, CalendarClock } from "lucide-react";
 import { api, money, type Pledge } from "@/lib/api";
+import { FilterBar, applyFilters, type FilterField, type ActiveFilter } from "@/components/FilterBar";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
 import { KpiTile } from "@/components/KpiTile";
 import { ContactPicker } from "@/components/ContactPicker";
 import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { initials, prettify } from "@/lib/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,15 +42,31 @@ export function Pledges() {
   });
 
   const cols = useMemo<ColumnDef<Pledge, unknown>[]>(() => [
-    { accessorKey: "contact_name", header: "Donor", cell: ({ row }) => <span className="font-medium">{row.original.contact_name}</span> },
-    { accessorKey: "amount_cents", header: "Pledged", cell: ({ row }) => money(row.original.amount_cents) },
+    {
+      accessorKey: "contact_name", header: "Donor",
+      cell: ({ row }) => (
+        <div className="flex items-center gap-2.5">
+          <Avatar className="h-7 w-7"><AvatarFallback className="text-[10px] font-medium">{initials(row.original.contact_name)}</AvatarFallback></Avatar>
+          <span className="font-medium">{row.original.contact_name}</span>
+        </div>
+      ),
+    },
+    { accessorKey: "amount_cents", header: "Pledged", cell: ({ row }) => <span className="tabular-nums">{money(row.original.amount_cents)}</span> },
     { id: "progress", header: "Progress", cell: ({ row }) => {
         const p = row.original; const pct = p.amount_cents > 0 ? Math.round((p.paid_cents / p.amount_cents) * 100) : 0;
         return <div className="flex items-center gap-2"><div className="h-2 w-24 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} /></div><span className="text-xs text-muted-foreground">{pct}%</span></div>;
       } },
     { accessorKey: "installments", header: "Schedule", cell: ({ row }) => <span className="text-muted-foreground">{row.original.installments}× {row.original.frequency}</span> },
-    { accessorKey: "status", header: "Status", cell: ({ row }) => <Badge variant={statusVariant[row.original.status] ?? "muted"}>{row.original.status}</Badge> },
+    { accessorKey: "status", header: "Status", cell: ({ row }) => <Badge variant={statusVariant[row.original.status] ?? "muted"} dot>{prettify(row.original.status)}</Badge> },
   ], []);
+
+  const [filters, setFilters] = useState<ActiveFilter[]>([]);
+  const filterFields = useMemo<FilterField<Pledge>[]>(() => {
+    const statuses = new Set<string>();
+    for (const p of pledges.data ?? []) if (p.status) statuses.add(p.status);
+    return [{ key: "status", label: "Status", options: [...statuses].map((s) => ({ value: s, label: prettify(s) })), getValue: (p) => p.status }];
+  }, [pledges.data]);
+  const filteredPledges = useMemo(() => applyFilters(pledges.data ?? [], filters, filterFields), [pledges.data, filters, filterFields]);
 
   return (
     <Layout>
@@ -84,7 +103,9 @@ export function Pledges() {
         <KpiTile label="Due this month" value={stats.data ? money(stats.data.due_this_month_cents) : "…"} icon={CalendarClock} accent="text-blue-600" />
       </div>
 
-      <DataTable columns={cols} tableKey="pledges" data={pledges.data ?? []} loading={pledges.isLoading}
+      <FilterBar fields={filterFields} filters={filters} onChange={setFilters} />
+
+      <DataTable columns={cols} tableKey="pledges" data={filteredPledges} loading={pledges.isLoading}
         onRowClick={(p) => navigate(`/pledges/${p.id}`)} searchPlaceholder="Search pledges…" emptyMessage="No pledges yet." />
     </Layout>
   );

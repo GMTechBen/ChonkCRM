@@ -138,6 +138,18 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (*Grant, erro
 	return s.Get(ctx, id)
 }
 
+// Delete removes a grant.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM grants WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // StatusCount is grants + pipeline value in a status.
 type StatusCount struct {
 	Status string `json:"status"`

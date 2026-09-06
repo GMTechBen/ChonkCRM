@@ -6,8 +6,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"gitlab.com/gmtech1/opencrm/internal/domain/community"
 	"gitlab.com/gmtech1/opencrm/internal/domain/events"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 )
 
@@ -85,6 +87,81 @@ func registerPortal(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "portal-stats", Method: http.MethodGet, Path: "/portal/stats",
+		Summary: "My community dashboard stats", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body community.CommunityStats }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		st, err := d.Community.Stats(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.CommunityStats }{Body: st}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-get-dashboard", Method: http.MethodGet, Path: "/portal/dashboard",
+		Summary: "My dashboard layout (widgets + accent)", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body community.DashboardConfig }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := d.Community.GetDashboard(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.DashboardConfig }{Body: cfg}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-save-dashboard", Method: http.MethodPut, Path: "/portal/dashboard",
+		Summary: "Save my dashboard layout", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct{ Body community.DashboardConfig }) (*struct{ Body community.DashboardConfig }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := d.Community.SaveDashboard(ctx, contactID, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.DashboardConfig }{Body: cfg}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-get-profile", Method: http.MethodGet, Path: "/portal/profile",
+		Summary: "My public-profile settings", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body community.ProfileSettings }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, err := d.Community.GetMyProfile(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.ProfileSettings }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-update-profile", Method: http.MethodPut, Path: "/portal/profile",
+		Summary: "Update my public-profile settings", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct{ Body community.ProfileSettings }) (*struct{ Body community.ProfileSettings }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, err := d.Community.UpsertMyProfile(ctx, contactID, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body community.ProfileSettings }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "portal-giving", Method: http.MethodGet, Path: "/portal/giving",
 		Summary: "My giving history", Tags: []string{"portal"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []fundraising.Order }, error) {
@@ -100,6 +177,21 @@ func registerPortal(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "portal-gift-cards", Method: http.MethodGet, Path: "/portal/gift-cards",
+		Summary: "My gift cards", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []giftcards.GiftCard }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cs, err := d.GiftCards.ForRecipient(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []giftcards.GiftCard }{Body: cs}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "portal-memberships", Method: http.MethodGet, Path: "/portal/memberships",
 		Summary: "My memberships", Tags: []string{"portal"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []membership.Membership }, error) {
@@ -112,6 +204,38 @@ func registerPortal(api huma.API, d Deps) {
 			return nil, err
 		}
 		return &struct{ Body []membership.Membership }{Body: m}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-get-preferences", Method: http.MethodGet, Path: "/portal/preferences",
+		Summary: "My communication preferences", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []map[string]any }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, err := d.Comms.Preferences(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []map[string]any }{Body: p}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-set-preference", Method: http.MethodPost, Path: "/portal/preferences", DefaultStatus: http.StatusNoContent,
+		Summary: "Update one of my communication preferences", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Topic      string `json:"topic,omitempty"`
+			Channel    string `json:"channel,omitempty"`
+			Subscribed bool   `json:"subscribed"`
+		}
+	}) (*struct{}, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return nil, d.Comms.SetPreference(ctx, contactID, in.Body.Topic, in.Body.Channel, in.Body.Subscribed)
 	})
 
 	huma.Register(api, huma.Operation{

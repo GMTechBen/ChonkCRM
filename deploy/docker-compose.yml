@@ -58,8 +58,9 @@ services:
       PORT: "8080"
       DATABASE_URL: postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable
       SMTP_ADDR: mailhog:1025
+      PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:5174}
       BLOB_LOCAL_DIR: /data/blobs
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:9823}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:9823,http://localhost:5174}
       # AI layer — any OpenAI-compatible endpoint. Empty by default (AI disabled).
       # Set via a gitignored .env file (see deploy/ai.env.example) or the shell.
       # AuthScheme is "Bearer" for most providers, "Api-Key" for GMTech.
