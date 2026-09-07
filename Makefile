@@ -15,7 +15,7 @@ else
 GORUN := $(DOCKER_GO)
 endif
 
-.PHONY: help up down logs ps tidy build test test-integration test-all test-web test-portal test-js test-everything lint sqlc generate migrate-up migrate-down seed fmt
+.PHONY: help up down logs ps tidy build test test-integration test-all test-web test-portal test-js test-e2e test-everything lint sqlc generate migrate-up migrate-down seed fmt
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -60,7 +60,10 @@ test-portal: ## Run the portal (apps/portal) Vitest suite
 
 test-js: test-web test-portal ## Run both frontend Vitest suites
 
-test-everything: test-all test-js ## Run every suite: Go unit + integration + JS
+test-e2e: ## Run Playwright E2E (auto-starts dev servers; needs the API up)
+	cd e2e && npm test
+
+test-everything: test-all test-js test-e2e ## Run every suite: Go unit + integration + JS + E2E
 
 fmt: ## Format Go code
 	$(GORUN) gofmt -w .
