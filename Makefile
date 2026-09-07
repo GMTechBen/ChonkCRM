@@ -15,7 +15,7 @@ else
 GORUN := $(DOCKER_GO)
 endif
 
-.PHONY: help up down logs ps tidy build test test-integration test-all lint sqlc generate migrate-up migrate-down seed fmt
+.PHONY: help up down logs ps tidy build test test-integration test-all test-web test-portal test-js test-everything lint sqlc generate migrate-up migrate-down seed fmt
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -50,7 +50,17 @@ test: ## Run unit tests (DB-less; the CI path)
 test-integration: ## Run DB integration tests (needs the stack up: make up)
 	$(DOCKER_GO) sh -c "OPENCRM_TEST_DSN='$(TEST_DSN)' go test -tags=integration ./..."
 
-test-all: test test-integration ## Run unit + integration tests
+test-all: test test-integration ## Run Go unit + integration tests
+
+test-web: ## Run the admin UI (apps/web) Vitest suite
+	cd apps/web && npm test
+
+test-portal: ## Run the portal (apps/portal) Vitest suite
+	cd apps/portal && npm test
+
+test-js: test-web test-portal ## Run both frontend Vitest suites
+
+test-everything: test-all test-js ## Run every suite: Go unit + integration + JS
 
 fmt: ## Format Go code
 	$(GORUN) gofmt -w .
