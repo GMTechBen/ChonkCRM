@@ -5,7 +5,9 @@
 COMPOSE      := docker compose -f deploy/docker-compose.yml
 GO_IMAGE     := golang:1.25-alpine
 DB_URL       ?= postgres://opencrm:opencrm@localhost:5455/opencrm?sslmode=disable
-DOCKER_GO    := docker run --rm -v $(CURDIR):/src -w /src -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
+# From inside the test container the running Postgres is reached via the docker host.
+TEST_DSN     ?= postgres://opencrm:opencrm@host.docker.internal:5455/opencrm?sslmode=disable
+DOCKER_GO    := docker run --rm -v $(CURDIR):/src -w /src -v opencrm-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
 
 ifdef NATIVE
 GORUN :=
@@ -13,7 +15,7 @@ else
 GORUN := $(DOCKER_GO)
 endif
 
-.PHONY: help up down logs ps tidy build test lint sqlc generate migrate-up migrate-down seed fmt
+.PHONY: help up down logs ps tidy build test test-integration test-all lint sqlc generate migrate-up migrate-down seed fmt
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -42,8 +44,13 @@ tidy: ## go mod tidy (writes go.sum)
 build: ## Compile all binaries
 	$(GORUN) go build ./...
 
-test: ## Run tests
+test: ## Run unit tests (DB-less; the CI path)
 	$(GORUN) go test ./...
+
+test-integration: ## Run DB integration tests (needs the stack up: make up)
+	$(DOCKER_GO) sh -c "OPENCRM_TEST_DSN='$(TEST_DSN)' go test -tags=integration ./..."
+
+test-all: test test-integration ## Run unit + integration tests
 
 fmt: ## Format Go code
 	$(GORUN) gofmt -w .
