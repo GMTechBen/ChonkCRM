@@ -1,16 +1,35 @@
-# GitLab CI for OpenCRM. Lint, generate-check, test, and build on every push.
-stages: [check, test, build]
+# GitLab CI for OpenCRM. On every push:
+#   check       — go vet, sqlc freshness, go build
+#   test        — go unit tests; web + portal typecheck + Vitest (all DB-less)
+#   integration — go integration tests against an ephemeral pgvector Postgres
+#   e2e         — Playwright browser journeys (manual until validated on a runner)
+#
+# Mirrors the local Makefile targets (make test / test-integration / test-js).
+stages: [check, test, integration, e2e]
 
 variables:
   GOFLAGS: "-buildvcs=false"
+  GOPATH: "$CI_PROJECT_DIR/.go"
+  # Pinned goose (compatible with Go 1.25; @latest now requires Go 1.26).
+  GOOSE: "github.com/pressly/goose/v3/cmd/goose@v3.24.1"
 
 default:
   image: golang:1.25-alpine
   before_script:
     - apk add --no-cache git
 
+# Shared Go module/build cache (anchor reused by Go jobs).
+.go-cache: &go-cache
+  cache:
+    key:
+      files: [go.sum]
+    paths:
+      - .go/pkg/mod/
+
+# ---------- check ----------
 vet:
   stage: check
+  <<: *go-cache
   script:
     - go mod download
     - go vet ./...
@@ -27,13 +46,93 @@ sqlc-verify:
     - sqlc generate
     - git diff --exit-code -- internal/db || (echo "generated code is stale — run 'make sqlc' and commit"; exit 1)
 
+build:
+  stage: check
+  <<: *go-cache
+  script:
+    - go build ./...
+
+# ---------- test (DB-less) ----------
 test:
   stage: test
+  <<: *go-cache
   script:
     - go mod download
     - go test ./...
 
-build:
-  stage: build
+.node:
+  stage: test
+  image: node:22-alpine
+  before_script: []
+  cache:
+    key:
+      files: [apps/web/package-lock.json, apps/portal/package-lock.json]
+    paths:
+      - apps/web/node_modules/
+      - apps/portal/node_modules/
+
+web:
+  extends: .node
   script:
-    - go build ./...
+    - cd apps/web
+    - npm ci --no-audit --no-fund
+    - npx tsc --noEmit
+    - npm test
+
+portal:
+  extends: .node
+  script:
+    - cd apps/portal
+    - npm ci --no-audit --no-fund
+    - npx tsc --noEmit
+    - npm test
+
+# ---------- integration (real Postgres) ----------
+integration:
+  stage: integration
+  <<: *go-cache
+  services:
+    - name: pgvector/pgvector:pg16
+      alias: postgres
+  variables:
+    POSTGRES_USER: opencrm
+    POSTGRES_PASSWORD: opencrm
+    POSTGRES_DB: opencrm
+    POSTGRES_HOST_AUTH_METHOD: trust
+    OPENCRM_TEST_DSN: "postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable"
+  before_script:
+    - apk add --no-cache git postgresql-client
+    - until pg_isready -h postgres -U opencrm; do echo "waiting for postgres"; sleep 1; done
+    - go run $GOOSE -dir db/migrations postgres "$OPENCRM_TEST_DSN" up
+  script:
+    - go test -tags=integration ./...
+
+# ---------- e2e (browser) ----------
+# Playwright drives the full compose stack, so it needs Docker on the runner.
+# Kept manual + allow_failure until validated on a real runner; then promote to
+# automatic (remove `when: manual`, set allow_failure: false).
+e2e:
+  stage: e2e
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: "tcp://docker:2376"
+    DOCKER_TLS_CERTDIR: "/certs"
+  when: manual
+  allow_failure: true
+  before_script:
+    - apk add --no-cache nodejs npm curl
+    - cp .env.example .env || true
+    - docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+    - for i in $(seq 1 60); do curl -sf http://docker:8080/docs >/dev/null && break; echo "waiting for api ($i)"; sleep 3; done
+  script:
+    - (cd apps/web && npm ci --no-audit --no-fund)
+    - (cd apps/portal && npm ci --no-audit --no-fund)
+    - cd e2e && npm ci --no-audit --no-fund
+    - npx playwright install --with-deps chromium
+    - VITE_API_URL=http://docker:8080 npm test
+  artifacts:
+    when: always
+    paths: [e2e/playwright-report/]
+    expire_in: 1 week

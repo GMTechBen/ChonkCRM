@@ -77,10 +77,10 @@ sqlc: ## Generate type-safe DB code
 generate: sqlc ## Run all code generation
 
 migrate-up: ## Apply DB migrations (host must reach localhost:5455)
-	$(DOCKER_GO) sh -c "apk add --no-cache git >/dev/null && go run github.com/pressly/goose/v3/cmd/goose@latest -dir db/migrations postgres '$(DB_URL)' up"
+	$(DOCKER_GO) sh -c "apk add --no-cache git >/dev/null && go run github.com/pressly/goose/v3/cmd/goose@v3.24.1 -dir db/migrations postgres '$(DB_URL)' up"
 
 migrate-down: ## Roll back the last migration
-	$(DOCKER_GO) sh -c "apk add --no-cache git >/dev/null && go run github.com/pressly/goose/v3/cmd/goose@latest -dir db/migrations postgres '$(DB_URL)' down"
+	$(DOCKER_GO) sh -c "apk add --no-cache git >/dev/null && go run github.com/pressly/goose/v3/cmd/goose@v3.24.1 -dir db/migrations postgres '$(DB_URL)' down"
 
 seed: ## Load sample data
 	$(DOCKER_GO) sh -c "apk add --no-cache git >/dev/null && go run ./apps/migrate/cmd/migrate seed"
