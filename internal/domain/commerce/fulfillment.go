@@ -294,16 +294,47 @@ func (s *Service) discountFor(ctx context.Context, code string, subtotalCents in
 	if p.MaxUses > 0 && p.UsedCount >= p.MaxUses {
 		return 0, "", &ValidationError{Msg: "promo code fully redeemed"}
 	}
-	var discount int64
-	if p.DiscountType == "percent" {
-		discount = subtotalCents * p.DiscountValue / 100
+	return computeDiscountCents(p.DiscountType, p.DiscountValue, subtotalCents), p.ID, nil
+}
+
+// computeDiscountCents returns the discount a promo yields on a subtotal, capped
+// at the subtotal and floored at zero. discountType is "percent" (value 0-100) or
+// "amount" (value in cents). Pure — unit-tested.
+func computeDiscountCents(discountType string, discountValue, subtotalCents int64) int64 {
+	if subtotalCents <= 0 || discountValue <= 0 {
+		return 0
+	}
+	var d int64
+	if discountType == "percent" {
+		d = subtotalCents * discountValue / 100
 	} else {
-		discount = p.DiscountValue
+		d = discountValue
 	}
-	if discount > subtotalCents {
-		discount = subtotalCents
+	if d > subtotalCents {
+		d = subtotalCents
 	}
-	return discount, p.ID, nil
+	if d < 0 {
+		d = 0
+	}
+	return d
+}
+
+// CapGiftCredit bounds a gift-card credit so it can never exceed the post-discount
+// order total (nor the card balance). This is what stops a gift card + promo code
+// from redeeming more than the order is actually worth. Pure — unit-tested.
+func CapGiftCredit(subtotalCents, discountCents, cardBalanceCents int64) int64 {
+	net := subtotalCents - discountCents
+	if net < 0 {
+		net = 0
+	}
+	credit := net
+	if credit > cardBalanceCents {
+		credit = cardBalanceCents
+	}
+	if credit < 0 {
+		credit = 0
+	}
+	return credit
 }
 
 // PreviewPromo validates a code against a subtotal and returns the discount (for

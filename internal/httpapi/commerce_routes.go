@@ -497,20 +497,15 @@ func registerCommerce(api huma.API, d Deps) {
 			var price int64
 			_ = d.DB.QueryRow(ctx, `SELECT price_cents FROM product_variants WHERE id=$1`, in.Body.VariantID).Scan(&price)
 			subtotal := price * int64(qty)
+			var discount int64
 			if in.Body.PromoCode != "" {
 				// Ignore preview errors here; PublicBuy re-validates the promo and
 				// rejects an invalid code before any redemption happens.
 				if disc, derr := d.Commerce.PreviewPromo(ctx, in.Body.PromoCode, subtotal); derr == nil {
-					subtotal -= disc
+					discount = disc
 				}
 			}
-			credit = subtotal
-			if credit > card.BalanceCents {
-				credit = card.BalanceCents
-			}
-			if credit < 0 {
-				credit = 0
-			}
+			credit = commerce.CapGiftCredit(subtotal, discount, card.BalanceCents)
 		}
 		o, err := d.Commerce.PublicBuy(ctx, in.Body.VariantID, in.Body.Quantity, in.Body.Email,
 			in.Body.FirstName, in.Body.LastName, in.Body.Method, in.Body.Token, credit, in.Body.PromoCode)

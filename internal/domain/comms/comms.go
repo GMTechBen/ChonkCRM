@@ -352,17 +352,23 @@ func (s *Service) SuppressionList(ctx context.Context) ([]SuppressionRow, error)
 		if err := rows.Scan(&r.ContactID, &r.ContactName, &r.Email, &reason, &r.At); err != nil {
 			return nil, err
 		}
-		switch reason {
-		case "bounce":
-			r.Reason = "bounced"
-		case "unsub":
-			r.Reason = "unsubscribed"
-		default:
-			r.Reason = reason
-		}
+		r.Reason = normalizeSuppressionReason(reason)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// normalizeSuppressionReason maps the raw event type to a human-facing reason.
+// Pure — unit-tested.
+func normalizeSuppressionReason(reason string) string {
+	switch reason {
+	case "bounce":
+		return "bounced"
+	case "unsub":
+		return "unsubscribed"
+	default:
+		return reason
+	}
 }
 
 // UnsubscribeToken returns a signed token for a one-click unsubscribe link.
