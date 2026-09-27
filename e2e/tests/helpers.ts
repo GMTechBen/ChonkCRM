@@ -24,3 +24,28 @@ export async function adminApi(): Promise<APIRequestContext> {
   const tok = await adminToken();
   return request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${tok}` } });
 }
+
+// Create an active, in-stock product with a single variant and return its ids +
+// unique name. Used by the store checkout and gift-card redemption journeys so
+// each runs against a fresh DB. Delete the product in afterAll to clean up.
+export async function createProduct(
+  api: APIRequestContext,
+  opts: { priceCents: number; onHand?: number },
+): Promise<{ productId: string; variantId: string; name: string }> {
+  const name = `E2E Product ${Date.now()}`;
+  const pRes = await api.post(`${API}/products`, {
+    data: { slug: `e2e-product-${Date.now()}`, name, kind: "physical" },
+  });
+  if (!pRes.ok()) throw new Error(`create product failed: ${pRes.status()} ${await pRes.text()}`);
+  const productId = (await pRes.json()).id;
+
+  const vRes = await api.post(`${API}/products/${productId}/variants`, {
+    data: { name: "Default", price_cents: opts.priceCents, on_hand: opts.onHand ?? 10 },
+  });
+  if (!vRes.ok()) throw new Error(`add variant failed: ${vRes.status()} ${await vRes.text()}`);
+  const variantId = (await vRes.json()).id;
+
+  // Products are created inactive-by-default on PATCH; ensure it's live in the shop.
+  await api.patch(`${API}/products/${productId}`, { data: { name, is_active: true } });
+  return { productId, variantId, name };
+}
