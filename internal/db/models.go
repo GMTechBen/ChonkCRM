@@ -811,6 +811,8 @@ type Order struct {
 	P2pPageID           pgtype.UUID        `json:"p2p_page_id"`
 	FundraisingMomentID pgtype.UUID        `json:"fundraising_moment_id"`
 	GivingLevelID       pgtype.UUID        `json:"giving_level_id"`
+	GiftAnonymous       bool               `json:"gift_anonymous"`
+	GiftHidden          bool               `json:"gift_hidden"`
 }
 
 type OrderItem struct {
@@ -916,6 +918,8 @@ type Pledge struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	FundraisingMomentID pgtype.UUID        `json:"fundraising_moment_id"`
 	GivingLevelID       pgtype.UUID        `json:"giving_level_id"`
+	GiftAnonymous       bool               `json:"gift_anonymous"`
+	GiftHidden          bool               `json:"gift_hidden"`
 }
 
 type PledgeInstallment struct {

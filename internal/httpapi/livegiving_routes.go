@@ -170,6 +170,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 				LevelID     string `json:"level_id,omitempty"`
 				Kind        string `json:"kind,omitempty"` // pledge (default) | paid
 				Method      string `json:"method,omitempty"`
+				Anonymous   bool   `json:"anonymous,omitempty"`
 			}
 		}) (*struct{ Body livegiving.FloorGiftResult }, error) {
 			p, err := requirePermission(ctx, "donations.write")
@@ -183,7 +184,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 			res, err := d.LiveGiving.RecordFloorGift(ctx, livegiving.FloorGiftInput{
 				MomentID: in.ID, ContactID: in.Body.ContactID, Email: in.Body.Email,
 				FirstName: in.Body.FirstName, LastName: in.Body.LastName, AmountCents: in.Body.AmountCents,
-				LevelID: in.Body.LevelID, Kind: in.Body.Kind, Method: in.Body.Method,
+				LevelID: in.Body.LevelID, Kind: in.Body.Kind, Method: in.Body.Method, Anonymous: in.Body.Anonymous,
 			}, actor)
 			if err != nil {
 				return nil, liveErr(err)
@@ -218,5 +219,94 @@ func registerLiveGiving(api huma.API, d Deps) {
 				return nil, liveErr(err)
 			}
 			return &struct{ Body livegiving.Snapshot }{Body: *snap}, nil
+		})
+
+	// ---- Admin: moderation feed (includes hidden + real names) ----
+	huma.Register(api, huma.Operation{OperationID: "moment-feed", Method: http.MethodGet, Path: "/fundraising-moments/{id}/feed",
+		Summary: "Recent gifts for moderation (includes hidden)", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body []livegiving.FeedItem }, error) {
+			if _, err := requirePermission(ctx, "donations.read"); err != nil {
+				return nil, err
+			}
+			f, err := d.LiveGiving.Feed(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []livegiving.FeedItem }{Body: f}, nil
+		})
+
+	// ---- Admin: hide/reveal a gift on the public ticker ----
+	huma.Register(api, huma.Operation{OperationID: "moderate-gift", Method: http.MethodPost, Path: "/fundraising-moments/{id}/moderate",
+		Summary: "Hide or reveal a gift on the display", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				Kind   string `json:"kind"` // paid | pledge
+				GiftID string `json:"gift_id" format:"uuid"`
+				Hidden bool   `json:"hidden"`
+			}
+		}) (*struct{ Body struct{ OK bool `json:"ok"` } }, error) {
+			if _, err := requirePermission(ctx, "donations.write"); err != nil {
+				return nil, err
+			}
+			if err := d.LiveGiving.Moderate(ctx, in.Body.Kind, in.Body.GiftID, in.Body.Hidden); err != nil {
+				return nil, err
+			}
+			if d.Live != nil {
+				d.Live.notify(ctx, in.ID) // push the moderated ticker to displays
+			}
+			return &struct{ Body struct{ OK bool `json:"ok"` } }{Body: struct{ OK bool `json:"ok"` }{OK: true}}, nil
+		})
+
+	// ---- Public: self-service mobile give (from the QR code on the display) ----
+	huma.Register(api, huma.Operation{OperationID: "public-moment-give", Method: http.MethodPost, Path: "/public/live/moments/{slug}/give",
+		Summary: "Give to a live fundraising moment (mobile)", Tags: []string{"public"}},
+		func(ctx context.Context, in *struct {
+			Slug string `path:"slug"`
+			Body struct {
+				Email       string `json:"email"`
+				FirstName   string `json:"first_name,omitempty"`
+				LastName    string `json:"last_name,omitempty"`
+				AmountCents int64  `json:"amount_cents"`
+				LevelID     string `json:"level_id,omitempty"`
+				Anonymous   bool   `json:"anonymous,omitempty"`
+			}
+		}) (*struct {
+			Body struct {
+				Status      string `json:"status"`
+				AmountCents int64  `json:"amount_cents"`
+			}
+		}, error) {
+			m, err := d.LiveGiving.GetMomentBySlug(ctx, in.Slug)
+			if err != nil {
+				return nil, liveErr(err)
+			}
+			// Self-service gifts are charged immediately via the configured processor
+			// (mock/manual locally) so they land as completed gifts on the screen.
+			res, err := d.LiveGiving.RecordFloorGift(ctx, livegiving.FloorGiftInput{
+				MomentID: m.ID, Email: in.Body.Email, FirstName: in.Body.FirstName, LastName: in.Body.LastName,
+				AmountCents: in.Body.AmountCents, LevelID: in.Body.LevelID, Kind: "paid", Method: "card", Anonymous: in.Body.Anonymous,
+			}, "")
+			if err != nil {
+				return nil, liveErr(err)
+			}
+			if d.Live != nil {
+				d.Live.notify(ctx, m.ID)
+			}
+			d.Bus.Publish(ctx, "donation.completed", map[string]any{
+				"contact_id": res.ContactID, "amount_cents": res.Amount,
+				"moment_id": res.MomentID, "campaign_id": res.CampaignID, "source": "gala",
+			})
+			out := &struct {
+				Body struct {
+					Status      string `json:"status"`
+					AmountCents int64  `json:"amount_cents"`
+				}
+			}{}
+			out.Body.Status = "completed"
+			out.Body.AmountCents = res.Amount
+			return out, nil
 		})
 }

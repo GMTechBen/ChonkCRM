@@ -76,10 +76,24 @@ type Snapshot struct {
 	DonorCount      int             `json:"donor_count"`
 	MatchPoolCents  int64           `json:"match_pool_cents"`
 	MatchMultiplier float64         `json:"match_multiplier"`
+	MatchedCents    int64           `json:"matched_cents"`          // match applied so far (capped at pool)
+	TotalWithMatchCents int64       `json:"total_with_match_cents"` // raised + matched (thermometer value)
 	Levels          []LevelProgress `json:"levels"`
 	Recent          []GiftLine      `json:"recent"`
 	Leaders         []LeaderLine    `json:"leaders"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+// FeedItem is one gift in the staff moderation feed. Unlike Snapshot.Recent it
+// includes hidden gifts and the real donor name, so staff can moderate/anonymize.
+type FeedItem struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"` // "paid" | "pledge"
+	Name        string    `json:"name"`
+	AmountCents int64     `json:"amount_cents"`
+	At          time.Time `json:"at"`
+	Anonymous   bool      `json:"anonymous"`
+	Hidden      bool      `json:"hidden"`
 }
 
 type LevelProgress struct {
@@ -260,6 +274,7 @@ type FloorGiftInput struct {
 	LevelID     string
 	Kind        string // "pledge" (default) | "paid"
 	Method      string // for paid: cash|check|card|...
+	Anonymous   bool   // show as "Anonymous" on the public display
 }
 
 // FloorGiftResult reports what was recorded.
@@ -314,8 +329,8 @@ func (s *Service) RecordFloorGift(ctx context.Context, in FloorGiftInput, actorI
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.db.Exec(ctx, `UPDATE orders SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid WHERE id=$3`,
-			m.ID, in.LevelID, order.ID); err != nil {
+		if _, err := s.db.Exec(ctx, `UPDATE orders SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid, gift_anonymous=$3 WHERE id=$4`,
+			m.ID, in.LevelID, in.Anonymous, order.ID); err != nil {
 			return nil, err
 		}
 		res.Kind = "paid"
@@ -340,8 +355,8 @@ func (s *Service) RecordFloorGift(ctx context.Context, in FloorGiftInput, actorI
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE pledges SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid WHERE id=$3`,
-		m.ID, in.LevelID, pl.ID); err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE pledges SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid, gift_anonymous=$3 WHERE id=$4`,
+		m.ID, in.LevelID, in.Anonymous, pl.ID); err != nil {
 		return nil, err
 	}
 	res.Kind = "pledge"
@@ -378,6 +393,17 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 	_ = s.db.QueryRow(ctx, `SELECT count(*) FROM (
 		SELECT contact_id FROM orders WHERE fundraising_moment_id=$1 AND status='completed'
 		UNION SELECT contact_id FROM pledges WHERE fundraising_moment_id=$1) u`, momentID).Scan(&snap.DonorCount)
+
+	// Matching: every dollar raised is multiplied, capped at the match pool. The
+	// thermometer shows raised + matched (this is how galas count a match to goal).
+	if snap.MatchMultiplier > 1 && snap.MatchPoolCents > 0 {
+		matched := int64(float64(snap.RaisedCents) * (snap.MatchMultiplier - 1))
+		if matched > snap.MatchPoolCents {
+			matched = snap.MatchPoolCents
+		}
+		snap.MatchedCents = matched
+	}
+	snap.TotalWithMatchCents = snap.RaisedCents + snap.MatchedCents
 
 	// GivingLevel progress.
 	levels, err := s.ListLevels(ctx, momentID)
@@ -416,16 +442,17 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 		snap.Levels = append(snap.Levels, LevelProgress{GivingLevel: l, Claimed: c.n, RaisedCents: c.amt})
 	}
 
-	// Recent gifts (paid + pledges), newest first.
+	// Recent gifts (paid + pledges), newest first. Anonymized, hidden ones omitted
+	// — this is the public on-screen ticker.
 	snap.Recent = []GiftLine{}
-	rrows, err := s.db.Query(ctx, `SELECT name, amt, kind, at FROM (
-		SELECT ct.display_name name, o.total_cents amt, 'paid' kind, o.created_at at
+	rrows, err := s.db.Query(ctx, `SELECT CASE WHEN anon THEN 'Anonymous' ELSE name END, amt, kind, at FROM (
+		SELECT ct.display_name name, o.total_cents amt, 'paid' kind, o.created_at at, o.gift_anonymous anon
 		FROM orders o JOIN contacts ct ON ct.id=o.contact_id
-		WHERE o.fundraising_moment_id=$1 AND o.status='completed'
+		WHERE o.fundraising_moment_id=$1 AND o.status='completed' AND NOT o.gift_hidden
 		UNION ALL
-		SELECT ct.display_name, p.amount_cents, 'pledge', p.created_at
+		SELECT ct.display_name, p.amount_cents, 'pledge', p.created_at, p.gift_anonymous
 		FROM pledges p JOIN contacts ct ON ct.id=p.contact_id
-		WHERE p.fundraising_moment_id=$1
+		WHERE p.fundraising_moment_id=$1 AND NOT p.gift_hidden
 	) u ORDER BY at DESC LIMIT 20`, momentID)
 	if err != nil {
 		return nil, err
@@ -440,13 +467,16 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 	}
 	rrows.Close()
 
-	// Leaderboard (top givers across paid + pledged).
+	// Leaderboard (top givers across paid + pledged). Anonymous gifts collapse into
+	// a single "Anonymous" row so no name is revealed.
 	snap.Leaders = []LeaderLine{}
-	lrows, err := s.db.Query(ctx, `SELECT ct.display_name, sum(amt) total FROM (
-		SELECT contact_id, total_cents amt FROM orders WHERE fundraising_moment_id=$1 AND status='completed'
+	lrows, err := s.db.Query(ctx, `SELECT name, sum(amt) total FROM (
+		SELECT CASE WHEN o.gift_anonymous THEN 'Anonymous' ELSE ct.display_name END name, o.total_cents amt
+		FROM orders o JOIN contacts ct ON ct.id=o.contact_id WHERE o.fundraising_moment_id=$1 AND o.status='completed'
 		UNION ALL
-		SELECT contact_id, amount_cents FROM pledges WHERE fundraising_moment_id=$1
-	) u JOIN contacts ct ON ct.id=u.contact_id GROUP BY ct.id, ct.display_name ORDER BY total DESC LIMIT 10`, momentID)
+		SELECT CASE WHEN p.gift_anonymous THEN 'Anonymous' ELSE ct.display_name END, p.amount_cents
+		FROM pledges p JOIN contacts ct ON ct.id=p.contact_id WHERE p.fundraising_moment_id=$1
+	) u GROUP BY name ORDER BY total DESC LIMIT 10`, momentID)
 	if err != nil {
 		return nil, err
 	}
@@ -461,4 +491,44 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 	lrows.Close()
 
 	return snap, nil
+}
+
+// ---- Moderation ----
+
+// Feed is the staff moderation view: recent gifts including hidden ones, with the
+// real donor name and flags, so staff can hide or confirm what shows on screen.
+func (s *Service) Feed(ctx context.Context, momentID string) ([]FeedItem, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, name, amt, kind, at, anon, hidden FROM (
+		SELECT o.id::text id, ct.display_name name, o.total_cents amt, 'paid' kind, o.created_at at, o.gift_anonymous anon, o.gift_hidden hidden
+		FROM orders o JOIN contacts ct ON ct.id=o.contact_id WHERE o.fundraising_moment_id=$1 AND o.status='completed'
+		UNION ALL
+		SELECT p.id::text, ct.display_name, p.amount_cents, 'pledge', p.created_at, p.gift_anonymous, p.gift_hidden
+		FROM pledges p JOIN contacts ct ON ct.id=p.contact_id WHERE p.fundraising_moment_id=$1
+	) u ORDER BY at DESC LIMIT 40`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FeedItem{}
+	for rows.Next() {
+		var f FeedItem
+		if err := rows.Scan(&f.ID, &f.Name, &f.AmountCents, &f.Kind, &f.At, &f.Anonymous, &f.Hidden); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// Moderate hides or reveals a single gift on the public ticker. kind selects the
+// table; only "paid" (orders) and "pledge" (pledges) are accepted.
+func (s *Service) Moderate(ctx context.Context, kind, giftID string, hidden bool) error {
+	table := "orders"
+	if kind == "pledge" {
+		table = "pledges"
+	} else if kind != "paid" {
+		return errors.New("kind must be paid or pledge")
+	}
+	_, err := s.db.Exec(ctx, "UPDATE "+table+" SET gift_hidden=$1 WHERE id=$2", hidden, giftID)
+	return err
 }

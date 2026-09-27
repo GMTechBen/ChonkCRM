@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
+import { QRCodeSVG } from "qrcode.react";
 import { api, money, type LiveSnapshot } from "@/lib/api";
+import { fireConfetti } from "@/lib/confetti";
 
 // Big-screen gala display ("raise the paddle"). Public, full-bleed, dark. Subscribes
 // to the live SSE stream for instant updates as gifts/pledges are recorded, with a
@@ -31,14 +33,17 @@ function useLiveSnapshot(slug: string) {
   return { snap, connected };
 }
 
-function Thermometer({ raised, goal }: { raised: number; goal: number }) {
-  const pct = goal > 0 ? Math.min(100, (raised / goal) * 100) : 0;
+function Thermometer({ total, goal, base, matched }: { total: number; goal: number; base: number; matched: number }) {
+  const pct = goal > 0 ? Math.min(100, (total / goal) * 100) : 0;
   return (
     <div>
       <div className="flex items-end justify-between">
-        <div className="text-7xl font-bold tabular-nums tracking-tight text-white sm:text-8xl">{money(raised)}</div>
+        <div className="text-7xl font-bold tabular-nums tracking-tight text-white sm:text-8xl">{money(total)}</div>
         <div className="pb-2 text-2xl font-medium text-emerald-300/80">of {money(goal)} goal</div>
       </div>
+      {matched > 0 && (
+        <p className="mt-1 text-lg text-amber-300/90">{money(base)} raised + {money(matched)} matched</p>
+      )}
       <div className="mt-4 h-8 w-full overflow-hidden rounded-full bg-white/10 ring-1 ring-white/10">
         <div
           className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-[width] duration-1000 ease-out"
@@ -63,16 +68,32 @@ export function LiveGalaDisplay() {
   const { slug = "" } = useParams();
   const { snap, connected } = useLiveSnapshot(slug);
   // Flash the total when it grows (a gift just landed).
-  const prevRaised = useRef(0);
+  const prevTotal = useRef(0);
+  const milestone = useRef(0); // highest 25%-milestone celebrated so far
   const [flash, setFlash] = useState(false);
   useEffect(() => {
-    if (snap && snap.raised_cents > prevRaised.current && prevRaised.current > 0) {
+    if (!snap) return;
+    const total = snap.total_with_match_cents;
+    if (total > prevTotal.current && prevTotal.current > 0) {
       setFlash(true);
       const t = setTimeout(() => setFlash(false), 1200);
+      // Fire confetti when we cross a new 25% goal milestone.
+      const pct = snap.goal_cents > 0 ? (total / snap.goal_cents) * 100 : 0;
+      const reached = Math.floor(pct / 25) * 25;
+      if (reached > milestone.current && reached >= 25) {
+        milestone.current = reached;
+        fireConfetti();
+      }
+      prevTotal.current = total;
       return () => clearTimeout(t);
     }
-    if (snap) prevRaised.current = snap.raised_cents;
-  }, [snap?.raised_cents]);
+    prevTotal.current = total;
+    if (milestone.current === 0 && snap.goal_cents > 0) {
+      milestone.current = Math.floor((total / snap.goal_cents) * 100 / 25) * 25; // seed without celebrating initial state
+    }
+  }, [snap?.total_with_match_cents]);
+
+  const giveUrl = typeof window !== "undefined" ? `${window.location.origin}/live/${slug}/give` : "";
 
   if (!snap) {
     return (
@@ -106,9 +127,15 @@ export function LiveGalaDisplay() {
           </div>
         )}
 
-        {/* Thermometer */}
-        <div className={`mt-8 rounded-3xl bg-white/5 p-8 ring-1 transition-shadow duration-500 ${flash ? "ring-emerald-400/60 shadow-[0_0_60px_-10px] shadow-emerald-500/50" : "ring-white/10"}`}>
-          <Thermometer raised={snap.raised_cents} goal={snap.goal_cents} />
+        {/* Thermometer + scan-to-give */}
+        <div className="mt-8 grid gap-4 lg:grid-cols-[1fr_auto]">
+          <div className={`rounded-3xl bg-white/5 p-8 ring-1 transition-shadow duration-500 ${flash ? "ring-emerald-400/60 shadow-[0_0_60px_-10px] shadow-emerald-500/50" : "ring-white/10"}`}>
+            <Thermometer total={snap.total_with_match_cents} goal={snap.goal_cents} base={snap.raised_cents} matched={snap.matched_cents} />
+          </div>
+          <div className="flex flex-col items-center justify-center gap-3 rounded-3xl bg-white p-6 text-neutral-900 ring-1 ring-white/10">
+            <QRCodeSVG value={giveUrl} size={148} />
+            <p className="text-sm font-semibold">Scan to give</p>
+          </div>
         </div>
 
         {/* Stats */}

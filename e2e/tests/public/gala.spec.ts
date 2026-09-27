@@ -41,7 +41,8 @@ test("live display shows the total and updates in real time", async ({ page }) =
   await expect(page.getByRole("heading", { name: /E2E Spring Gala/i })).toBeVisible();
   await expect(page.getByText("$2,500.00").first()).toBeVisible();
   await expect(page.getByText(/Dana Rider/).first()).toBeVisible();
-  await expect(page.getByText(/matched/i)).toBeVisible(); // match banner (2×)
+  await expect(page.getByText(/matched/i).first()).toBeVisible(); // match banner (2×)
+  await expect(page.getByText(/scan to give/i)).toBeVisible(); // QR-to-give panel
 
   // Record another gift out-of-band; the display should reflect it via SSE.
   await api.post(`${API}/fundraising-moments/${momentId}/gifts`, {

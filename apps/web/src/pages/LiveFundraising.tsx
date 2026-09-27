@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, Radio, Trash2 } from "lucide-react";
+import { CloudOff, Eye, EyeOff, ExternalLink, Plus, Radio, Trash2 } from "lucide-react";
 import { api, money, type LiveMoment } from "@/lib/api";
+import { useGiftQueue, type QueuedGift } from "@/lib/offlineQueue";
 import { Layout } from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -140,7 +141,10 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-        <RecordGift moment={m} onDone={invalidate} />
+        <div className="space-y-6">
+          <RecordGift moment={m} onDone={invalidate} />
+          <ModerationFeed moment={m} onChange={invalidate} />
+        </div>
         <LevelsPanel moment={m} onChange={invalidate} />
       </div>
     </Layout>
@@ -165,20 +169,50 @@ function RecordGift({ moment, onDone }: { moment: LiveMoment; onDone: () => void
   const [last, setLast] = useState("");
   const [kind, setKind] = useState("pledge");
   const [levelId, setLevelId] = useState("");
+  const [anon, setAnon] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const record = useMutation({
-    mutationFn: () => api.live.recordGift(moment.id, {
+  // Offline-resilient send: queued to localStorage and retried if the network drops.
+  const queue = useGiftQueue(moment.id, (g: QueuedGift) => api.live.recordGift(moment.id, g).then(() => onDone()));
+
+  const reset = () => { setAmount(""); setEmail(""); setFirst(""); setLast(""); setLevelId(""); setAnon(false); };
+
+  const submit = async () => {
+    const gift: QueuedGift = {
       email, first_name: first, last_name: last,
       amount_cents: Math.round(parseFloat(amount || "0") * 100),
-      kind, level_id: levelId || undefined, method: kind === "paid" ? "card" : undefined,
-    }),
-    onSuccess: (r) => { toast.success(`Recorded ${r.kind === "pledge" ? "pledge" : "gift"} — the display just updated`); setAmount(""); setEmail(""); setFirst(""); setLast(""); setLevelId(""); onDone(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
-  });
+      kind, level_id: levelId || undefined, anonymous: anon,
+    };
+    setSaving(true);
+    try {
+      const r = await api.live.recordGift(moment.id, { ...gift, method: kind === "paid" ? "card" : undefined });
+      toast.success(`Recorded ${r.kind === "pledge" ? "pledge" : "gift"} — the display just updated`);
+      onDone();
+      reset();
+    } catch (e) {
+      // Network/offline: stash it so it isn't lost; it flushes when back online.
+      if (!navigator.onLine || (e instanceof TypeError)) {
+        queue.enqueue(gift);
+        toast.message("Saved offline — will send when reconnected");
+        reset();
+      } else {
+        toast.error(e instanceof Error ? e.message : "Failed");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Card>
-      <CardHeader className="pb-3"><CardTitle className="text-sm">Record a paddle gift</CardTitle></CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <CardTitle className="text-sm">Record a paddle gift</CardTitle>
+        {queue.count > 0 && (
+          <button onClick={() => queue.flush()} className="flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-500/25">
+            <CloudOff className="h-3.5 w-3.5" /> {queue.count} queued · retry
+          </button>
+        )}
+      </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
           {PRESETS.map((a) => (
@@ -213,9 +247,43 @@ function RecordGift({ moment, onDone }: { moment: LiveMoment; onDone: () => void
             </Select>
           </div>
         </div>
-        <Button className="w-full" size="lg" disabled={!amount || !email || record.isPending} onClick={() => record.mutate()}>
-          <Radio className="h-4 w-4" /> {record.isPending ? "Recording…" : "Record gift"}
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} /> Anonymous (hide donor name on screen)
+        </label>
+        <Button className="w-full" size="lg" disabled={!amount || !email || saving} onClick={submit}>
+          <Radio className="h-4 w-4" /> {saving ? "Recording…" : "Record gift"}
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ModerationFeed({ moment, onChange }: { moment: LiveMoment; onChange: () => void }) {
+  const feed = useQuery({ queryKey: ["moment-feed", moment.id], queryFn: () => api.live.feed(moment.id), refetchInterval: 4000 });
+  const moderate = useMutation({
+    mutationFn: (v: { kind: string; gift_id: string; hidden: boolean }) => api.live.moderate(moment.id, v),
+    onSuccess: () => { feed.refetch(); onChange(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Live feed · moderate</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {(feed.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">No gifts yet.</p>}
+        {(feed.data ?? []).map((f) => (
+          <div key={f.id} className={`flex items-center justify-between rounded-lg border p-2 text-sm ${f.hidden ? "opacity-50" : ""}`}>
+            <span className="min-w-0 truncate">
+              <span className="font-medium">{money(f.amount_cents)}</span> · {f.name}
+              {f.anonymous && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs">anon</span>}
+              {f.kind === "pledge" && <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-700">pledge</span>}
+            </span>
+            <button title={f.hidden ? "Show on screen" : "Hide from screen"}
+              onClick={() => moderate.mutate({ kind: f.kind, gift_id: f.id, hidden: !f.hidden })}
+              className="ml-2 shrink-0 text-muted-foreground hover:text-foreground">
+              {f.hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        ))}
       </CardContent>
     </Card>
   );

@@ -335,10 +335,11 @@ export interface LiveLeaderLine { name: string; amount_cents: number }
 export interface LiveSnapshot {
   moment_id: string; slug: string; name: string; status: string; goal_cents: number;
   raised_cents: number; paid_cents: number; committed_cents: number; gift_count: number; donor_count: number;
-  match_pool_cents: number; match_multiplier: number;
+  match_pool_cents: number; match_multiplier: number; matched_cents: number; total_with_match_cents: number;
   levels: LiveLevelProgress[]; recent: LiveGiftLine[]; leaders: LiveLeaderLine[]; updated_at: string;
 }
 export interface FloorGiftResult { kind: string; contact_id: string; pledge_id?: string; order_id?: string; amount_cents: number; moment_id: string; campaign_id: string }
+export interface LiveFeedItem { id: string; kind: string; name: string; amount_cents: number; at: string; anonymous: boolean; hidden: boolean }
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
@@ -627,9 +628,14 @@ export const api = {
     addLevel: (momentId: string, body: { label: string; amount_cents: number; goal_qty?: number; sort?: number }) =>
       post<GivingLevel>(`/fundraising-moments/${momentId}/levels`, body),
     deleteLevel: (id: string) => del<void>(`/giving-levels/${id}`),
-    recordGift: (momentId: string, body: { contact_id?: string; email?: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; kind?: string; method?: string }) =>
+    recordGift: (momentId: string, body: { contact_id?: string; email?: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; kind?: string; method?: string; anonymous?: boolean }) =>
       post<FloorGiftResult>(`/fundraising-moments/${momentId}/gifts`, body),
+    feed: (momentId: string) => get<LiveFeedItem[]>(`/fundraising-moments/${momentId}/feed`),
+    moderate: (momentId: string, body: { kind: string; gift_id: string; hidden: boolean }) =>
+      post<{ ok: boolean }>(`/fundraising-moments/${momentId}/moderate`, body),
     snapshot: (slug: string) => get<LiveSnapshot>(`/public/live/moments/${slug}`),
+    give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean }) =>
+      post<{ status: string; amount_cents: number }>(`/public/live/moments/${slug}/give`, body),
     streamUrl: (slug: string) => `${BASE}/public/live/moments/${slug}/stream`,
   },
   commerce: {
