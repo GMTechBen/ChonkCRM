@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-
-const API = "http://localhost:8080";
+import { API } from "../helpers";
 
 // The core CRM journey through the real UI: create a contact, land on the
 // profile, record a gift, and see it in the giving history. Cleans up the

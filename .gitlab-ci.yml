@@ -2,7 +2,8 @@
 #   check       — go vet, sqlc freshness, go build
 #   test        — go unit tests; web + portal typecheck + Vitest (all DB-less)
 #   integration — go integration tests against an ephemeral pgvector Postgres
-#   e2e         — Playwright browser journeys (manual until validated on a runner)
+#   e2e         — Playwright browser journeys against static API binaries +
+#                 Postgres/MailHog services (no Docker-in-Docker)
 #
 # Mirrors the local Makefile targets (make test / test-integration / test-js).
 stages: [check, test, integration, e2e]
@@ -107,32 +108,69 @@ integration:
   script:
     - go test -tags=integration ./...
 
-# ---------- e2e (browser) ----------
-# Playwright drives the full compose stack, so it needs Docker on the runner.
-# Kept manual + allow_failure until validated on a real runner; then promote to
-# automatic (remove `when: manual`, set allow_failure: false).
+# ---------- e2e (browser, no Docker-in-Docker) ----------
+# A Go job builds fully-static (CGO-off) binaries; the Playwright job runs them
+# beside Postgres + MailHog services and drives the real UIs in Chromium. This
+# whole flow is validated locally against a fresh DB (migrate + seed only) —
+# `make test-e2e` with CI=1 and the API pointed at a fresh database.
+
+# Build the API + seed binaries and fetch goose once, share them as an artifact.
+e2e-build:
+  stage: e2e
+  <<: *go-cache
+  variables:
+    CGO_ENABLED: "0" # fully static → runs on the Debian Playwright image
+  script:
+    - go mod download
+    - go build -o bin/server ./apps/api/cmd/server
+    - go build -o bin/migrate ./apps/migrate/cmd/migrate
+    - GOBIN=$CI_PROJECT_DIR/bin go install $GOOSE
+  artifacts:
+    paths: [bin/]
+    expire_in: 1 day
+
 e2e:
   stage: e2e
-  image: docker:27
+  image: node:22-bookworm
+  needs: [e2e-build]
   services:
-    - docker:27-dind
+    - name: pgvector/pgvector:pg16
+      alias: postgres
+    - name: mailhog/mailhog:latest
+      alias: mailhog
   variables:
-    DOCKER_HOST: "tcp://docker:2376"
-    DOCKER_TLS_CERTDIR: "/certs"
-  when: manual
-  allow_failure: true
+    POSTGRES_USER: opencrm
+    POSTGRES_PASSWORD: opencrm
+    POSTGRES_DB: opencrm
+    POSTGRES_HOST_AUTH_METHOD: trust
+    DSN: "postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable"
+    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.cache/ms-playwright"
+  cache:
+    - key:
+        files: [e2e/package-lock.json]
+      paths: [e2e/node_modules/]
+    - key: playwright-browsers
+      paths: [.cache/ms-playwright/]
   before_script:
-    - apk add --no-cache nodejs npm curl
-    - cp .env.example .env || true
-    - docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
-    - for i in $(seq 1 60); do curl -sf http://docker:8080/docs >/dev/null && break; echo "waiting for api ($i)"; sleep 3; done
+    - chmod +x bin/*
+    # goose up is idempotent, so retrying it doubles as a DB-readiness wait.
+    - for i in $(seq 1 30); do ./bin/goose -dir db/migrations postgres "$DSN" up && break; echo "waiting for postgres ($i)"; sleep 2; done
+    - DATABASE_URL="$DSN" ./bin/migrate seed
+    # Start the API against the fresh DB; MailHog absorbs any outbound mail.
+    - DATABASE_URL="$DSN" MAIL_ADAPTER=smtp SMTP_ADDR=mailhog:1025 PORT=8080 CORS_ORIGINS="http://localhost:5173,http://localhost:5174" ./bin/server >/tmp/api.log 2>&1 &
+    - |
+      for i in $(seq 1 60); do
+        node -e "require('http').get('http://localhost:8080/docs',r=>process.exit(0)).on('error',()=>process.exit(1))" 2>/dev/null && { echo "api up"; break; }
+        echo "waiting for api ($i)"; sleep 1
+        [ "$i" = "60" ] && { echo "API FAILED TO START:"; cat /tmp/api.log; exit 1; }
+      done
   script:
     - (cd apps/web && npm ci --no-audit --no-fund)
     - (cd apps/portal && npm ci --no-audit --no-fund)
-    - cd e2e && npm ci --no-audit --no-fund
-    - npx playwright install --with-deps chromium
-    - VITE_API_URL=http://docker:8080 npm test
+    - (cd e2e && npm ci --no-audit --no-fund)
+    - (cd e2e && npx playwright install --with-deps chromium)
+    - cd e2e && CI=1 VITE_API_URL=http://localhost:8080 npm test
   artifacts:
     when: always
-    paths: [e2e/playwright-report/]
+    paths: [e2e/playwright-report/, e2e/test-results/]
     expire_in: 1 week
