@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
 	"gitlab.com/gmtech1/opencrm/internal/domain/geo"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/opencrm/internal/domain/livegiving"
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
@@ -55,6 +57,8 @@ type Deps struct {
 	Lists       *lists.Service
 	Fundraising *fundraising.Service
 	Public      *publicgiving.Service
+	LiveGiving  *livegiving.Service
+	Live        *liveHub // set inside New; drives SSE + LISTEN/NOTIFY fan-out
 	Constituent *auth.ConstituentAuth
 	Community   *community.Service
 	Content     *content.Service
@@ -88,6 +92,13 @@ type Deps struct {
 // principal) → audit (record mutations) → Huma mux.
 func New(d Deps) (http.Handler, huma.API) {
 	mux := http.NewServeMux()
+
+	// Real-time hub for live fundraising displays. Created here so it can both
+	// mount a raw SSE handler on the mux (Huma can't stream) and be referenced by
+	// the record-gift route to fan out updates.
+	if d.LiveGiving != nil {
+		d.Live = newLiveHub(d.DB, d.Log, d.LiveGiving)
+	}
 
 	cfg := huma.DefaultConfig("OpenCRM API", "0.1.0")
 	cfg.Info.Description = "Modern, open-source CRM — API-first, AI-agent-accessible. " +
@@ -132,6 +143,14 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerAccess(api, d)
 	registerContent(api, d)
 	registerBadges(api, d)
+	if d.LiveGiving != nil {
+		registerLiveGiving(api, d)
+		// Raw SSE stream for gala displays (Huma handlers can't stream). Path lives
+		// under /public/* so corsMiddleware applies the wildcard origin.
+		mux.HandleFunc("GET /public/live/moments/{slug}/stream", d.Live.serveSSE)
+		// Dedicated LISTEN/NOTIFY consumer for the process lifetime.
+		go d.Live.listen(context.Background())
+	}
 
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)
@@ -166,4 +185,12 @@ type statusWriter struct {
 func (s *statusWriter) WriteHeader(code int) {
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
+}
+
+// Flush passes through to the underlying writer so streaming responses (SSE for
+// live fundraising displays) can flush past this wrapper.
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }

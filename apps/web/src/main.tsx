@@ -42,6 +42,8 @@ import { PublicDonate } from "./pages/PublicDonate";
 import { PublicEvent } from "./pages/PublicEvent";
 import { PublicJoin } from "./pages/PublicJoin";
 import { PublicStore } from "./pages/PublicStore";
+import { LiveGalaDisplay } from "./pages/LiveGalaDisplay";
+import { LiveFundraising } from "./pages/LiveFundraising";
 import { Chapters } from "./pages/Chapters";
 import { ChapterDetail } from "./pages/ChapterDetail";
 import { OpportunityDetail } from "./pages/OpportunityDetail";
@@ -80,6 +82,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/e/:slug" element={<PublicEvent />} />
           <Route path="/join" element={<PublicJoin />} />
           <Route path="/shop" element={<PublicStore />} />
+          <Route path="/live/:slug" element={<LiveGalaDisplay />} />
           <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/contacts" element={<RequireAuth><Contacts /></RequireAuth>} />
           <Route path="/contacts/:id" element={<RequireAuth><ContactProfile /></RequireAuth>} />
@@ -89,6 +92,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
           <Route path="/tasks" element={<RequireAuth><Tasks /></RequireAuth>} />
           <Route path="/fundraising" element={<RequireAuth><Fundraising /></RequireAuth>} />
+          <Route path="/live-fundraising" element={<RequireAuth><LiveFundraising /></RequireAuth>} />
           <Route path="/orders/:id" element={<RequireAuth><GiftDetail /></RequireAuth>} />
           <Route path="/campaigns/:id" element={<RequireAuth><CampaignDetail /></RequireAuth>} />
           <Route path="/donation-pages/:id" element={<RequireAuth><DonationFormBuilder /></RequireAuth>} />

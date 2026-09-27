@@ -29,6 +29,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
 	"gitlab.com/gmtech1/opencrm/internal/domain/grants"
 	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/opencrm/internal/domain/livegiving"
 	"gitlab.com/gmtech1/opencrm/internal/domain/pipeline"
 	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
 	"gitlab.com/gmtech1/opencrm/internal/domain/surveys"
@@ -66,6 +67,7 @@ type Providers struct {
 	Lists        *lists.Service
 	Fundraising  *fundraising.Service
 	Public       *publicgiving.Service
+	LiveGiving   *livegiving.Service
 	Constituent  *auth.ConstituentAuth
 	Community    *community.Service
 	Content      *content.Service
@@ -174,6 +176,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.Grants = grants.New(pool)
 	p.Tasks = tasks.New(pool)
 	p.Pledges = pledges.New(pool, p.Fundraising)
+	p.LiveGiving = livegiving.New(pool, p.Fundraising, p.Pledges, p.Contacts)
 	p.Cases = cases.New(pool)
 	p.Pipeline = pipeline.New(pool)
 	p.Surveys = surveys.New(pool)

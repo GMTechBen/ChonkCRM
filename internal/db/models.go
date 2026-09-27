@@ -514,6 +514,67 @@ type Fund struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type FundraisingMoment struct {
+	ID              pgtype.UUID        `json:"id"`
+	Slug            string             `json:"slug"`
+	Name            string             `json:"name"`
+	CampaignID      pgtype.UUID        `json:"campaign_id"`
+	EventID         pgtype.UUID        `json:"event_id"`
+	FundID          pgtype.UUID        `json:"fund_id"`
+	Status          string             `json:"status"`
+	MatchPoolCents  int64              `json:"match_pool_cents"`
+	MatchMultiplier pgtype.Numeric     `json:"match_multiplier"`
+	DisplayConfig   []byte             `json:"display_config"`
+	StartsAt        pgtype.Timestamptz `json:"starts_at"`
+	EndsAt          pgtype.Timestamptz `json:"ends_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GiftCard struct {
+	ID                 pgtype.UUID        `json:"id"`
+	Code               string             `json:"code"`
+	InitialCents       int64              `json:"initial_cents"`
+	BalanceCents       int64              `json:"balance_cents"`
+	Currency           string             `json:"currency"`
+	Status             string             `json:"status"`
+	Scope              string             `json:"scope"`
+	ScopeIds           []pgtype.UUID      `json:"scope_ids"`
+	PurchaserContactID pgtype.UUID        `json:"purchaser_contact_id"`
+	RecipientContactID pgtype.UUID        `json:"recipient_contact_id"`
+	RecipientEmail     *string            `json:"recipient_email"`
+	RecipientName      *string            `json:"recipient_name"`
+	Message            *string            `json:"message"`
+	IssuedAt           pgtype.Timestamptz `json:"issued_at"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GiftCardTransaction struct {
+	ID                pgtype.UUID        `json:"id"`
+	GiftCardID        pgtype.UUID        `json:"gift_card_id"`
+	Kind              string             `json:"kind"`
+	AmountCents       int64              `json:"amount_cents"`
+	BalanceAfterCents int64              `json:"balance_after_cents"`
+	OrderID           pgtype.UUID        `json:"order_id"`
+	PaymentID         pgtype.UUID        `json:"payment_id"`
+	Note              *string            `json:"note"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type GivingLevel struct {
+	ID          pgtype.UUID        `json:"id"`
+	MomentID    pgtype.UUID        `json:"moment_id"`
+	Label       string             `json:"label"`
+	AmountCents int64              `json:"amount_cents"`
+	GoalQty     int32              `json:"goal_qty"`
+	Sort        int32              `json:"sort"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Grant struct {
 	ID                   pgtype.UUID        `json:"id"`
 	Name                 string             `json:"name"`
@@ -733,21 +794,23 @@ type OpportunityActivity struct {
 }
 
 type Order struct {
-	ID              pgtype.UUID        `json:"id"`
-	ContactID       pgtype.UUID        `json:"contact_id"`
-	Status          string             `json:"status"`
-	Currency        string             `json:"currency"`
-	TotalCents      int64              `json:"total_cents"`
-	Source          *string            `json:"source"`
-	CampaignID      pgtype.UUID        `json:"campaign_id"`
-	ChapterID       pgtype.UUID        `json:"chapter_id"`
-	RecurringPlanID pgtype.UUID        `json:"recurring_plan_id"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	LegacyCiviID    *int64             `json:"legacy_civi_id"`
-	LegacyTable     *string            `json:"legacy_table"`
-	DonationPageID  pgtype.UUID        `json:"donation_page_id"`
-	P2pPageID       pgtype.UUID        `json:"p2p_page_id"`
+	ID                  pgtype.UUID        `json:"id"`
+	ContactID           pgtype.UUID        `json:"contact_id"`
+	Status              string             `json:"status"`
+	Currency            string             `json:"currency"`
+	TotalCents          int64              `json:"total_cents"`
+	Source              *string            `json:"source"`
+	CampaignID          pgtype.UUID        `json:"campaign_id"`
+	ChapterID           pgtype.UUID        `json:"chapter_id"`
+	RecurringPlanID     pgtype.UUID        `json:"recurring_plan_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	LegacyCiviID        *int64             `json:"legacy_civi_id"`
+	LegacyTable         *string            `json:"legacy_table"`
+	DonationPageID      pgtype.UUID        `json:"donation_page_id"`
+	P2pPageID           pgtype.UUID        `json:"p2p_page_id"`
+	FundraisingMomentID pgtype.UUID        `json:"fundraising_moment_id"`
+	GivingLevelID       pgtype.UUID        `json:"giving_level_id"`
 }
 
 type OrderItem struct {
@@ -836,21 +899,23 @@ type Phone struct {
 }
 
 type Pledge struct {
-	ID           pgtype.UUID        `json:"id"`
-	ContactID    pgtype.UUID        `json:"contact_id"`
-	AmountCents  int64              `json:"amount_cents"`
-	Currency     string             `json:"currency"`
-	Installments int32              `json:"installments"`
-	Frequency    string             `json:"frequency"`
-	StartDate    pgtype.Date        `json:"start_date"`
-	Status       string             `json:"status"`
-	FundID       pgtype.UUID        `json:"fund_id"`
-	CampaignID   pgtype.UUID        `json:"campaign_id"`
-	Notes        string             `json:"notes"`
-	LegacyCiviID *int64             `json:"legacy_civi_id"`
-	LegacyTable  *string            `json:"legacy_table"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	ContactID           pgtype.UUID        `json:"contact_id"`
+	AmountCents         int64              `json:"amount_cents"`
+	Currency            string             `json:"currency"`
+	Installments        int32              `json:"installments"`
+	Frequency           string             `json:"frequency"`
+	StartDate           pgtype.Date        `json:"start_date"`
+	Status              string             `json:"status"`
+	FundID              pgtype.UUID        `json:"fund_id"`
+	CampaignID          pgtype.UUID        `json:"campaign_id"`
+	Notes               string             `json:"notes"`
+	LegacyCiviID        *int64             `json:"legacy_civi_id"`
+	LegacyTable         *string            `json:"legacy_table"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	FundraisingMomentID pgtype.UUID        `json:"fundraising_moment_id"`
+	GivingLevelID       pgtype.UUID        `json:"giving_level_id"`
 }
 
 type PledgeInstallment struct {

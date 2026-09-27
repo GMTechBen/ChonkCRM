@@ -2,6 +2,7 @@
 // the live OpenAPI spec via `pnpm gen:api` (openapi-typescript); this hand-written
 // layer keeps the app dependency-light for now.
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
+export const apiBase = BASE;
 const TOKEN_KEY = "opencrm.token";
 
 export const token = {
@@ -322,6 +323,23 @@ export interface AccessGrant { id: string; contact_id: string; entitlement: stri
 export interface BadgeDef { id: string; slug: string; name: string; description?: string; icon: string; category: string; criteria: Record<string, unknown>; tier: string; points: number; public_default: boolean; is_active: boolean; sort: number }
 export interface EarnedBadge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
 
+// ---- Live fundraising (gala / raise-the-paddle) ----
+export interface GivingLevel { id: string; label: string; amount_cents: number; goal_qty: number; sort: number }
+export interface LiveMoment {
+  id: string; slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string;
+  status: string; match_pool_cents: number; match_multiplier: number; starts_at?: string; ends_at?: string; levels?: GivingLevel[];
+}
+export interface LiveLevelProgress extends GivingLevel { claimed: number; raised_cents: number }
+export interface LiveGiftLine { name: string; amount_cents: number; kind: string; at: string }
+export interface LiveLeaderLine { name: string; amount_cents: number }
+export interface LiveSnapshot {
+  moment_id: string; slug: string; name: string; status: string; goal_cents: number;
+  raised_cents: number; paid_cents: number; committed_cents: number; gift_count: number; donor_count: number;
+  match_pool_cents: number; match_multiplier: number;
+  levels: LiveLevelProgress[]; recent: LiveGiftLine[]; leaders: LiveLeaderLine[]; updated_at: string;
+}
+export interface FloorGiftResult { kind: string; contact_id: string; pledge_id?: string; order_id?: string; amount_cents: number; moment_id: string; campaign_id: string }
+
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
   verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
@@ -597,6 +615,22 @@ export const api = {
     contactRecurring: (contactId: string) => get<RecurringPlan[]>(`/contacts/${contactId}/recurring`),
     updateRecurring: (id: string, body: RecurringUpdate) => patch<RecurringPlan>(`/recurring/${id}`, body),
     runRecurringDue: () => post<{ processed: number }>("/recurring/run-due", {}),
+  },
+  live: {
+    moments: () => get<LiveMoment[]>("/fundraising-moments"),
+    moment: (id: string) => get<LiveMoment>(`/fundraising-moments/${id}`),
+    createMoment: (body: { slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string; match_pool_cents?: number; match_multiplier?: number }) =>
+      post<LiveMoment>("/fundraising-moments", body),
+    updateMoment: (id: string, body: Partial<{ name: string; status: string; match_pool_cents: number; match_multiplier: number; fund_id: string }>) =>
+      patch<LiveMoment>(`/fundraising-moments/${id}`, body),
+    deleteMoment: (id: string) => del<void>(`/fundraising-moments/${id}`),
+    addLevel: (momentId: string, body: { label: string; amount_cents: number; goal_qty?: number; sort?: number }) =>
+      post<GivingLevel>(`/fundraising-moments/${momentId}/levels`, body),
+    deleteLevel: (id: string) => del<void>(`/giving-levels/${id}`),
+    recordGift: (momentId: string, body: { contact_id?: string; email?: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; kind?: string; method?: string }) =>
+      post<FloorGiftResult>(`/fundraising-moments/${momentId}/gifts`, body),
+    snapshot: (slug: string) => get<LiveSnapshot>(`/public/live/moments/${slug}`),
+    streamUrl: (slug: string) => `${BASE}/public/live/moments/${slug}/stream`,
   },
   commerce: {
     products: () => get<Product[]>("/products"),

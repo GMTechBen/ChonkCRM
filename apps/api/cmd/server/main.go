@@ -53,6 +53,7 @@ func run() error {
 		Lists:       providers.Lists,
 		Fundraising: providers.Fundraising,
 		Public:      providers.Public,
+		LiveGiving:  providers.LiveGiving,
 		Constituent: providers.Constituent,
 		Community:   providers.Community,
 		Content:     providers.Content,

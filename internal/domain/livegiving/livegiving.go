@@ -1,0 +1,464 @@
+// Package livegiving powers live fundraising "moments" — the gala / raise-the-paddle
+// experience. A moment anchors on a campaign (goal + running total) and gathers
+// paid gifts (orders) and commitments (pledges) tagged to it, so a big-screen
+// display can show a live thermometer, fund-a-need levels, a recent-gifts ticker,
+// and a leaderboard. Real-time push lives in the httpapi layer (SSE + LISTEN/NOTIFY);
+// this package only reads/writes and computes snapshots.
+package livegiving
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
+)
+
+// ErrNotFound is returned when a moment or level does not exist.
+var ErrNotFound = errors.New("not found")
+
+// Service reads/writes moments and records floor gifts.
+type Service struct {
+	db       *pgxpool.Pool
+	fr       *fundraising.Service
+	pl       *pledges.Service
+	contacts *contact.Service
+}
+
+// New builds the service. It reuses the fundraising (paid gifts), pledges
+// (commitments), and contact (find-or-create) services so live gifts land in the
+// same tables as everything else.
+func New(db *pgxpool.Pool, fr *fundraising.Service, pl *pledges.Service, contacts *contact.Service) *Service {
+	return &Service{db: db, fr: fr, pl: pl, contacts: contacts}
+}
+
+// Moment is a live fundraising event.
+type Moment struct {
+	ID              string     `json:"id"`
+	Slug            string     `json:"slug"`
+	Name            string     `json:"name"`
+	CampaignID      string     `json:"campaign_id"`
+	EventID         *string    `json:"event_id,omitempty"`
+	FundID          *string    `json:"fund_id,omitempty"`
+	Status          string     `json:"status"`
+	MatchPoolCents  int64      `json:"match_pool_cents"`
+	MatchMultiplier float64    `json:"match_multiplier"`
+	StartsAt        *time.Time `json:"starts_at,omitempty"`
+	EndsAt          *time.Time `json:"ends_at,omitempty"`
+	Levels          []GivingLevel    `json:"levels,omitempty"`
+}
+
+// GivingLevel is a fund-a-need giving tier.
+type GivingLevel struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	AmountCents int64  `json:"amount_cents"`
+	GoalQty     int    `json:"goal_qty"`
+	Sort        int    `json:"sort"`
+}
+
+// Snapshot is the full live state a display renders. Rebuilt on every change.
+type Snapshot struct {
+	MomentID        string          `json:"moment_id"`
+	Slug            string          `json:"slug"`
+	Name            string          `json:"name"`
+	Status          string          `json:"status"`
+	GoalCents       int64           `json:"goal_cents"`
+	RaisedCents     int64           `json:"raised_cents"` // paid + committed
+	PaidCents       int64           `json:"paid_cents"`
+	CommittedCents  int64           `json:"committed_cents"`
+	GiftCount       int             `json:"gift_count"`
+	DonorCount      int             `json:"donor_count"`
+	MatchPoolCents  int64           `json:"match_pool_cents"`
+	MatchMultiplier float64         `json:"match_multiplier"`
+	Levels          []LevelProgress `json:"levels"`
+	Recent          []GiftLine      `json:"recent"`
+	Leaders         []LeaderLine    `json:"leaders"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type LevelProgress struct {
+	GivingLevel
+	Claimed     int   `json:"claimed"`
+	RaisedCents int64 `json:"raised_cents"`
+}
+
+type GiftLine struct {
+	Name        string    `json:"name"`
+	AmountCents int64     `json:"amount_cents"`
+	Kind        string    `json:"kind"` // "paid" | "pledge"
+	At          time.Time `json:"at"`
+}
+
+type LeaderLine struct {
+	Name        string `json:"name"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// ---- Moment CRUD ----
+
+type MomentInput struct {
+	Slug            string
+	Name            string
+	CampaignID      string
+	EventID         string
+	FundID          string
+	MatchPoolCents  int64
+	MatchMultiplier float64
+}
+
+func (s *Service) CreateMoment(ctx context.Context, in MomentInput) (*Moment, error) {
+	if in.MatchMultiplier <= 0 {
+		in.MatchMultiplier = 1
+	}
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO fundraising_moments
+		(slug, name, campaign_id, event_id, fund_id, match_pool_cents, match_multiplier)
+		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7) RETURNING id::text`,
+		in.Slug, in.Name, in.CampaignID, in.EventID, in.FundID, in.MatchPoolCents, in.MatchMultiplier).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMoment(ctx, id)
+}
+
+type MomentUpdate struct {
+	Name            *string
+	Status          *string
+	MatchPoolCents  *int64
+	MatchMultiplier *float64
+	FundID          *string
+}
+
+func (s *Service) UpdateMoment(ctx context.Context, id string, u MomentUpdate) (*Moment, error) {
+	if _, err := s.db.Exec(ctx, `UPDATE fundraising_moments SET
+		name=COALESCE($2,name),
+		status=COALESCE($3,status),
+		match_pool_cents=COALESCE($4,match_pool_cents),
+		match_multiplier=COALESCE($5,match_multiplier),
+		fund_id=CASE WHEN $6::text IS NULL THEN fund_id ELSE NULLIF($6,'')::uuid END,
+		updated_at=now() WHERE id=$1`,
+		id, u.Name, u.Status, u.MatchPoolCents, u.MatchMultiplier, u.FundID); err != nil {
+		return nil, err
+	}
+	return s.GetMoment(ctx, id)
+}
+
+func (s *Service) DeleteMoment(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM fundraising_moments WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) GetMoment(ctx context.Context, id string) (*Moment, error) {
+	return s.scanMoment(ctx, `WHERE id=$1`, id)
+}
+
+func (s *Service) GetMomentBySlug(ctx context.Context, slug string) (*Moment, error) {
+	return s.scanMoment(ctx, `WHERE slug=$1`, slug)
+}
+
+func (s *Service) scanMoment(ctx context.Context, where string, arg any) (*Moment, error) {
+	var m Moment
+	err := s.db.QueryRow(ctx, `SELECT id::text, slug, name, campaign_id::text, event_id::text, fund_id::text,
+		status, match_pool_cents, match_multiplier, starts_at, ends_at
+		FROM fundraising_moments `+where, arg).Scan(
+		&m.ID, &m.Slug, &m.Name, &m.CampaignID, &m.EventID, &m.FundID,
+		&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.StartsAt, &m.EndsAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	levels, err := s.ListLevels(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	m.Levels = levels
+	return &m, nil
+}
+
+func (s *Service) ListMoments(ctx context.Context) ([]Moment, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, slug, name, campaign_id::text, event_id::text, fund_id::text,
+		status, match_pool_cents, match_multiplier, starts_at, ends_at
+		FROM fundraising_moments ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Moment{}
+	for rows.Next() {
+		var m Moment
+		if err := rows.Scan(&m.ID, &m.Slug, &m.Name, &m.CampaignID, &m.EventID, &m.FundID,
+			&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.StartsAt, &m.EndsAt); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ---- Levels ----
+
+func (s *Service) ListLevels(ctx context.Context, momentID string) ([]GivingLevel, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, label, amount_cents, goal_qty, sort
+		FROM giving_levels WHERE moment_id=$1 ORDER BY sort, amount_cents DESC`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []GivingLevel{}
+	for rows.Next() {
+		var l GivingLevel
+		if err := rows.Scan(&l.ID, &l.Label, &l.AmountCents, &l.GoalQty, &l.Sort); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) AddLevel(ctx context.Context, momentID string, l GivingLevel) (*GivingLevel, error) {
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO giving_levels (moment_id, label, amount_cents, goal_qty, sort)
+		VALUES ($1,$2,$3,$4,$5) RETURNING id::text`,
+		momentID, l.Label, l.AmountCents, l.GoalQty, l.Sort).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	l.ID = id
+	return &l, nil
+}
+
+func (s *Service) DeleteLevel(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM giving_levels WHERE id=$1`, id)
+	return err
+}
+
+// ---- Recording floor gifts ----
+
+// FloorGiftInput is a gift entered live (staff console or mobile give). Kind
+// defaults to "pledge" (commit now, collect later); "paid" charges immediately.
+type FloorGiftInput struct {
+	MomentID    string
+	ContactID   string // optional; else resolved from Email/name
+	Email       string
+	FirstName   string
+	LastName    string
+	AmountCents int64
+	LevelID     string
+	Kind        string // "pledge" (default) | "paid"
+	Method      string // for paid: cash|check|card|...
+}
+
+// FloorGiftResult reports what was recorded.
+type FloorGiftResult struct {
+	Kind       string `json:"kind"`
+	ContactID  string `json:"contact_id"`
+	PledgeID   string `json:"pledge_id,omitempty"`
+	OrderID    string `json:"order_id,omitempty"`
+	Amount     int64  `json:"amount_cents"`
+	MomentID   string `json:"moment_id"`
+	CampaignID string `json:"campaign_id"`
+}
+
+// RecordFloorGift records a live gift against a moment: a pledge by default, or a
+// paid gift. It reuses pledges.Create / fundraising.RecordDonation so the gift
+// flows into the CRM normally, then tags it to the moment + level.
+func (s *Service) RecordFloorGift(ctx context.Context, in FloorGiftInput, actorID string) (*FloorGiftResult, error) {
+	if in.AmountCents <= 0 {
+		return nil, errors.New("amount must be positive")
+	}
+	m, err := s.GetMoment(ctx, in.MomentID)
+	if err != nil {
+		return nil, err
+	}
+	contactID := in.ContactID
+	if contactID == "" {
+		if in.Email == "" {
+			return nil, errors.New("contact_id or email required")
+		}
+		contactID, err = s.contacts.FindOrCreateByEmail(ctx, in.Email, in.FirstName, in.LastName, "")
+		if err != nil {
+			return nil, err
+		}
+	}
+	res := &FloorGiftResult{ContactID: contactID, Amount: in.AmountCents, MomentID: m.ID, CampaignID: m.CampaignID}
+
+	if in.Kind == "paid" {
+		method := in.Method
+		if method == "" {
+			method = "cash"
+		}
+		campaignID := m.CampaignID
+		di := fundraising.DonationInput{
+			ContactID:   contactID,
+			AmountCents: in.AmountCents,
+			CampaignID:  &campaignID,
+			FundID:      m.FundID,
+			Method:      method,
+			Source:      "gala",
+		}
+		order, err := s.fr.RecordDonation(ctx, di, actorID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.db.Exec(ctx, `UPDATE orders SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid WHERE id=$3`,
+			m.ID, in.LevelID, order.ID); err != nil {
+			return nil, err
+		}
+		res.Kind = "paid"
+		res.OrderID = order.ID
+		return res, nil
+	}
+
+	// Default: a pledge (commit now, collect later).
+	fundID := ""
+	if m.FundID != nil {
+		fundID = *m.FundID
+	}
+	pl, err := s.pl.Create(ctx, pledges.Input{
+		ContactID:    contactID,
+		AmountCents:  in.AmountCents,
+		Installments: 1,
+		Frequency:    "month",
+		CampaignID:   m.CampaignID,
+		FundID:       fundID,
+		Notes:        "Raise the paddle",
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE pledges SET fundraising_moment_id=$1, giving_level_id=NULLIF($2,'')::uuid WHERE id=$3`,
+		m.ID, in.LevelID, pl.ID); err != nil {
+		return nil, err
+	}
+	res.Kind = "pledge"
+	res.PledgeID = pl.ID
+	return res, nil
+}
+
+// ---- Snapshot ----
+
+// Snapshot computes the full live state for a moment (by id). Paid gifts come
+// from completed orders; commitments from pledges; both tagged to the moment.
+func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, error) {
+	snap := &Snapshot{MomentID: momentID, UpdatedAt: time.Now()}
+	err := s.db.QueryRow(ctx, `SELECT m.slug, m.name, m.status, m.match_pool_cents, m.match_multiplier, c.goal_cents
+		FROM fundraising_moments m JOIN campaigns c ON c.id=m.campaign_id WHERE m.id=$1`, momentID).Scan(
+		&snap.Slug, &snap.Name, &snap.Status, &snap.MatchPoolCents, &snap.MatchMultiplier, &snap.GoalCents)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Paid totals (completed orders).
+	var paidCount int
+	_ = s.db.QueryRow(ctx, `SELECT COALESCE(sum(total_cents),0), count(*)
+		FROM orders WHERE fundraising_moment_id=$1 AND status='completed'`, momentID).Scan(&snap.PaidCents, &paidCount)
+	// Committed totals (pledges).
+	var pledgeCount int
+	_ = s.db.QueryRow(ctx, `SELECT COALESCE(sum(amount_cents),0), count(*)
+		FROM pledges WHERE fundraising_moment_id=$1`, momentID).Scan(&snap.CommittedCents, &pledgeCount)
+	snap.RaisedCents = snap.PaidCents + snap.CommittedCents
+	snap.GiftCount = paidCount + pledgeCount
+	_ = s.db.QueryRow(ctx, `SELECT count(*) FROM (
+		SELECT contact_id FROM orders WHERE fundraising_moment_id=$1 AND status='completed'
+		UNION SELECT contact_id FROM pledges WHERE fundraising_moment_id=$1) u`, momentID).Scan(&snap.DonorCount)
+
+	// GivingLevel progress.
+	levels, err := s.ListLevels(ctx, momentID)
+	if err != nil {
+		return nil, err
+	}
+	claimed := map[string]struct {
+		n   int
+		amt int64
+	}{}
+	rows, err := s.db.Query(ctx, `SELECT giving_level_id::text, count(*), COALESCE(sum(amt),0) FROM (
+		SELECT giving_level_id, total_cents amt FROM orders WHERE fundraising_moment_id=$1 AND status='completed' AND giving_level_id IS NOT NULL
+		UNION ALL
+		SELECT giving_level_id, amount_cents FROM pledges WHERE fundraising_moment_id=$1 AND giving_level_id IS NOT NULL
+	) u GROUP BY giving_level_id`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var n int
+		var amt int64
+		if err := rows.Scan(&id, &n, &amt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		claimed[id] = struct {
+			n   int
+			amt int64
+		}{n, amt}
+	}
+	rows.Close()
+	snap.Levels = make([]LevelProgress, 0, len(levels))
+	for _, l := range levels {
+		c := claimed[l.ID]
+		snap.Levels = append(snap.Levels, LevelProgress{GivingLevel: l, Claimed: c.n, RaisedCents: c.amt})
+	}
+
+	// Recent gifts (paid + pledges), newest first.
+	snap.Recent = []GiftLine{}
+	rrows, err := s.db.Query(ctx, `SELECT name, amt, kind, at FROM (
+		SELECT ct.display_name name, o.total_cents amt, 'paid' kind, o.created_at at
+		FROM orders o JOIN contacts ct ON ct.id=o.contact_id
+		WHERE o.fundraising_moment_id=$1 AND o.status='completed'
+		UNION ALL
+		SELECT ct.display_name, p.amount_cents, 'pledge', p.created_at
+		FROM pledges p JOIN contacts ct ON ct.id=p.contact_id
+		WHERE p.fundraising_moment_id=$1
+	) u ORDER BY at DESC LIMIT 20`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for rrows.Next() {
+		var g GiftLine
+		if err := rrows.Scan(&g.Name, &g.AmountCents, &g.Kind, &g.At); err != nil {
+			rrows.Close()
+			return nil, err
+		}
+		snap.Recent = append(snap.Recent, g)
+	}
+	rrows.Close()
+
+	// Leaderboard (top givers across paid + pledged).
+	snap.Leaders = []LeaderLine{}
+	lrows, err := s.db.Query(ctx, `SELECT ct.display_name, sum(amt) total FROM (
+		SELECT contact_id, total_cents amt FROM orders WHERE fundraising_moment_id=$1 AND status='completed'
+		UNION ALL
+		SELECT contact_id, amount_cents FROM pledges WHERE fundraising_moment_id=$1
+	) u JOIN contacts ct ON ct.id=u.contact_id GROUP BY ct.id, ct.display_name ORDER BY total DESC LIMIT 10`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for lrows.Next() {
+		var l LeaderLine
+		if err := lrows.Scan(&l.Name, &l.AmountCents); err != nil {
+			lrows.Close()
+			return nil, err
+		}
+		snap.Leaders = append(snap.Leaders, l)
+	}
+	lrows.Close()
+
+	return snap, nil
+}
