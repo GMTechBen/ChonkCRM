@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CloudOff, Eye, EyeOff, ExternalLink, Plus, Radio, Trash2 } from "lucide-react";
-import { api, money, type LiveMoment } from "@/lib/api";
+import { api, money, type LiveMoment, type AuctionItem } from "@/lib/api";
 import { useGiftQueue, type QueuedGift } from "@/lib/offlineQueue";
 import { Layout } from "@/components/Layout";
 import { Button } from "@/components/ui/button";
@@ -152,6 +152,9 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
           <LevelsPanel moment={m} onChange={invalidate} />
           <PaddlesPanel moment={m} />
         </div>
+      </div>
+      <div className="mt-6">
+        <AuctionPanel moment={m} onChange={invalidate} />
       </div>
     </Layout>
   );
@@ -395,5 +398,90 @@ function PaddlesPanel({ moment }: { moment: LiveMoment }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function AuctionPanel({ moment, onChange }: { moment: LiveMoment; onChange: () => void }) {
+  const qc = useQueryClient();
+  const items = useQuery({ queryKey: ["auction", moment.id], queryFn: () => api.auction.items(moment.id), refetchInterval: 4000 });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["auction", moment.id] }); onChange(); };
+
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("silent");
+  const [start, setStart] = useState("");
+  const [incr, setIncr] = useState("");
+  const [fmv, setFmv] = useState("");
+  const add = useMutation({
+    mutationFn: () => api.auction.createItem(moment.id, {
+      name, category,
+      starting_bid_cents: Math.round(parseFloat(start || "0") * 100),
+      min_increment_cents: Math.round(parseFloat(incr || "5") * 100),
+      fair_market_value_cents: Math.round(parseFloat(fmv || "0") * 100),
+    }),
+    onSuccess: () => { setName(""); setStart(""); setIncr(""); setFmv(""); refresh(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const close = useMutation({ mutationFn: (id: string) => api.auction.close(id), onSuccess: () => { toast.success("Item closed & awarded"); refresh(); }, onError: (e) => toast.error(e instanceof Error ? e.message : "Failed") });
+  const del = useMutation({ mutationFn: (id: string) => api.auction.deleteItem(id), onSuccess: refresh });
+
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Auction items</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-2">
+          {(items.data ?? []).map((it) => (
+            <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+              <div className="min-w-0">
+                <span className="font-medium">{it.name}</span>
+                <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs capitalize">{it.category}</span>
+                <span className="ml-2 text-muted-foreground">
+                  {it.status === "sold" ? `Sold ${money(it.sold_cents ?? 0)} · ${it.winner_name}` :
+                   it.current_bid_cents > 0 ? `High ${money(it.current_bid_cents)} · ${it.high_bidder_name} (${it.bid_count})` :
+                   `Start ${money(it.starting_bid_cents)}`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {it.status === "open" && it.category === "silent" && (
+                  <Button size="sm" variant="outline" onClick={() => close.mutate(it.id)} disabled={close.isPending}>Close & award</Button>
+                )}
+                {it.status === "open" && it.category === "live" && <SellControl item={it} onSold={refresh} />}
+                <button onClick={() => del.mutate(it.id)} className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+              </div>
+            </div>
+          ))}
+          {(items.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">No items yet.</p>}
+        </div>
+
+        <div className="grid gap-2 border-t pt-3 sm:grid-cols-6">
+          <Input className="sm:col-span-2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Item name" />
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="silent">Silent</SelectItem><SelectItem value="live">Live</SelectItem></SelectContent>
+          </Select>
+          <Input type="number" min="0" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Start $" />
+          <Input type="number" min="1" value={incr} onChange={(e) => setIncr(e.target.value)} placeholder="Incr $" />
+          <Button disabled={!name || add.isPending} onClick={() => add.mutate()}><Plus className="h-4 w-4" /> Add</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SellControl({ item, onSold }: { item: AuctionItem; onSold: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [paddle, setPaddle] = useState("");
+  const [amount, setAmount] = useState("");
+  const sell = useMutation({
+    mutationFn: () => api.auction.sell(item.id, { paddle_number: parseInt(paddle || "0", 10), sold_cents: Math.round(parseFloat(amount || "0") * 100) }),
+    onSuccess: () => { toast.success("Hammered!"); setOpen(false); onSold(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Sell</Button>;
+  return (
+    <span className="flex items-center gap-1">
+      <Input className="w-20" type="number" value={paddle} onChange={(e) => setPaddle(e.target.value)} placeholder="Paddle#" />
+      <Input className="w-24" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$" />
+      <Button size="sm" disabled={!paddle || !amount || sell.isPending} onClick={() => sell.mutate()}>Hammer</Button>
+    </span>
   );
 }

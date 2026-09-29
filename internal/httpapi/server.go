@@ -31,6 +31,7 @@ import (
 	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/opencrm/internal/connectors"
 	"gitlab.com/gmtech1/opencrm/internal/domain/ai"
+	"gitlab.com/gmtech1/opencrm/internal/domain/auction"
 	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
 	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
 	"gitlab.com/gmtech1/opencrm/internal/domain/grants"
@@ -58,6 +59,7 @@ type Deps struct {
 	Fundraising *fundraising.Service
 	Public      *publicgiving.Service
 	LiveGiving  *livegiving.Service
+	Auction     *auction.Service
 	Live        *liveHub // set inside New; drives SSE + LISTEN/NOTIFY fan-out
 	Constituent *auth.ConstituentAuth
 	Community   *community.Service
@@ -144,6 +146,9 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerAccess(api, d)
 	registerContent(api, d)
 	registerBadges(api, d)
+	if d.Auction != nil {
+		registerAuction(api, d)
+	}
 	if d.LiveGiving != nil {
 		registerLiveGiving(api, d)
 		// Raw SSE stream for gala displays (Huma handlers can't stream). Path lives

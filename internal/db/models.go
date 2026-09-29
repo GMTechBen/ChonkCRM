@@ -78,6 +78,33 @@ type Attachment struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type AuctionBid struct {
+	ID          pgtype.UUID        `json:"id"`
+	ItemID      pgtype.UUID        `json:"item_id"`
+	ContactID   pgtype.UUID        `json:"contact_id"`
+	AmountCents int64              `json:"amount_cents"`
+	Source      string             `json:"source"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type AuctionItem struct {
+	ID                   pgtype.UUID        `json:"id"`
+	MomentID             pgtype.UUID        `json:"moment_id"`
+	Name                 string             `json:"name"`
+	Description          *string            `json:"description"`
+	Category             string             `json:"category"`
+	FairMarketValueCents int64              `json:"fair_market_value_cents"`
+	StartingBidCents     int64              `json:"starting_bid_cents"`
+	MinIncrementCents    int64              `json:"min_increment_cents"`
+	ImageUrl             *string            `json:"image_url"`
+	Status               string             `json:"status"`
+	WinnerContactID      pgtype.UUID        `json:"winner_contact_id"`
+	SoldCents            *int64             `json:"sold_cents"`
+	Sort                 int32              `json:"sort"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	ActorID    pgtype.UUID        `json:"actor_id"`

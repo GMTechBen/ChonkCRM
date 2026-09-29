@@ -331,6 +331,14 @@ export interface LiveMoment {
   starts_at?: string; ends_at?: string; levels?: GivingLevel[];
 }
 export interface Paddle { id: string; paddle_number: number; contact_id: string; contact_name: string }
+export interface AuctionBid { id: string; contact_id: string; contact_name: string; amount_cents: number; source: string; created_at: string }
+export interface AuctionItem {
+  id: string; moment_id: string; name: string; description?: string; category: string;
+  fair_market_value_cents: number; starting_bid_cents: number; min_increment_cents: number; image_url?: string;
+  status: string; winner_contact_id?: string; winner_name?: string; sold_cents?: number; sort: number;
+  current_bid_cents: number; bid_count: number; high_bidder_name?: string; min_next_bid_cents: number; bids?: AuctionBid[];
+}
+export interface BidResult { item: AuctionItem; outbid: boolean }
 export interface LiveLevelProgress extends GivingLevel { claimed: number; raised_cents: number }
 export interface LiveGiftLine { name: string; amount_cents: number; kind: string; at: string }
 export interface LiveLeaderLine { name: string; amount_cents: number }
@@ -644,6 +652,20 @@ export const api = {
     give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean }) =>
       post<{ status: string; amount_cents: number }>(`/public/live/moments/${slug}/give`, body),
     streamUrl: (slug: string) => `${BASE}/public/live/moments/${slug}/stream`,
+  },
+  auction: {
+    items: (momentId: string) => get<AuctionItem[]>(`/fundraising-moments/${momentId}/auction-items`),
+    createItem: (momentId: string, body: { name: string; description?: string; category?: string; fair_market_value_cents?: number; starting_bid_cents?: number; min_increment_cents?: number; image_url?: string; sort?: number }) =>
+      post<AuctionItem>(`/fundraising-moments/${momentId}/auction-items`, body),
+    item: (id: string) => get<AuctionItem>(`/auction-items/${id}`),
+    deleteItem: (id: string) => del<void>(`/auction-items/${id}`),
+    close: (id: string) => post<AuctionItem>(`/auction-items/${id}/close`, {}),
+    sell: (id: string, body: { winner_contact_id?: string; paddle_number?: number; email?: string; sold_cents: number }) =>
+      post<AuctionItem>(`/auction-items/${id}/sell`, body),
+    publicItems: (slug: string) => get<AuctionItem[]>(`/public/live/moments/${slug}/auction`),
+    publicItem: (id: string) => get<AuctionItem>(`/public/live/auction-items/${id}`),
+    bid: (id: string, body: { email?: string; phone?: string; first_name?: string; last_name?: string; amount_cents: number }) =>
+      post<BidResult>(`/public/live/auction-items/${id}/bids`, body),
   },
   commerce: {
     products: () => get<Product[]>("/products"),
