@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { CloudOff, Eye, EyeOff, ExternalLink, Plus, Radio, Trash2 } from "lucide-react";
+import { CloudOff, Eye, EyeOff, ExternalLink, FileText, Palette, Plus, Radio, Trash2 } from "lucide-react";
 import { api, money, type LiveMoment, type AuctionItem } from "@/lib/api";
 import { useGiftQueue, type QueuedGift } from "@/lib/offlineQueue";
 import { Layout } from "@/components/Layout";
@@ -131,6 +131,8 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
           {(["draft", "live", "ended"] as const).map((s) => (
             <Button key={s} size="sm" variant={m.status === s ? "default" : "outline"} onClick={() => setStatus.mutate(s)} className="capitalize">{s}</Button>
           ))}
+          <DisplaySettings moment={m} onSaved={invalidate} />
+          <ReportDialog moment={m} />
           <a href={displayUrl} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" /> Open display</Button></a>
         </div>
       </div>
@@ -410,15 +412,15 @@ function AuctionPanel({ moment, onChange }: { moment: LiveMoment; onChange: () =
   const [category, setCategory] = useState("silent");
   const [start, setStart] = useState("");
   const [incr, setIncr] = useState("");
-  const [fmv, setFmv] = useState("");
+  const [img, setImg] = useState("");
   const add = useMutation({
     mutationFn: () => api.auction.createItem(moment.id, {
       name, category,
       starting_bid_cents: Math.round(parseFloat(start || "0") * 100),
       min_increment_cents: Math.round(parseFloat(incr || "5") * 100),
-      fair_market_value_cents: Math.round(parseFloat(fmv || "0") * 100),
+      image_url: img.trim() || undefined,
     }),
-    onSuccess: () => { setName(""); setStart(""); setIncr(""); setFmv(""); refresh(); },
+    onSuccess: () => { setName(""); setStart(""); setIncr(""); setImg(""); refresh(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
   const close = useMutation({ mutationFn: (id: string) => api.auction.close(id), onSuccess: () => { toast.success("Item closed & awarded"); refresh(); }, onError: (e) => toast.error(e instanceof Error ? e.message : "Failed") });
@@ -461,6 +463,7 @@ function AuctionPanel({ moment, onChange }: { moment: LiveMoment; onChange: () =
           <Input type="number" min="0" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Start $" />
           <Input type="number" min="1" value={incr} onChange={(e) => setIncr(e.target.value)} placeholder="Incr $" />
           <Button disabled={!name || add.isPending} onClick={() => add.mutate()}><Plus className="h-4 w-4" /> Add</Button>
+          <Input className="sm:col-span-6" value={img} onChange={(e) => setImg(e.target.value)} placeholder="Image URL (optional)" />
         </div>
       </CardContent>
     </Card>
@@ -483,5 +486,114 @@ function SellControl({ item, onSold }: { item: AuctionItem; onSold: () => void }
       <Input className="w-24" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="$" />
       <Button size="sm" disabled={!paddle || !amount || sell.isPending} onClick={() => sell.mutate()}>Hammer</Button>
     </span>
+  );
+}
+
+function DisplaySettings({ moment, onSaved }: { moment: LiveMoment; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  // Prefill from the current snapshot's config.
+  const snap = useQuery({ queryKey: ["moment-snap", moment.slug], queryFn: () => api.live.snapshot(moment.slug), enabled: open });
+  const cfg = (snap.data?.config ?? {}) as { headline?: string; subhead?: string; accent?: string };
+  const [headline, setHeadline] = useState("");
+  const [subhead, setSubhead] = useState("");
+  const [accent, setAccent] = useState("#34d399");
+  // Sync once config loads.
+  const loadedKey = snap.data ? "1" : "0";
+  const [synced, setSynced] = useState("");
+  if (open && loadedKey === "1" && synced !== moment.id) {
+    setHeadline(cfg.headline ?? ""); setSubhead(cfg.subhead ?? ""); setAccent(cfg.accent ?? "#34d399"); setSynced(moment.id);
+  }
+
+  const save = useMutation({
+    mutationFn: () => api.live.updateMoment(moment.id, { display_config: { headline, subhead, accent } }),
+    onSuccess: () => { toast.success("Display updated"); setOpen(false); setSynced(""); onSaved(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSynced(""); }}>
+      <DialogTrigger asChild><Button size="sm" variant="outline"><Palette className="h-4 w-4" /> Display</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Display theme &amp; branding</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div><Label>Headline</Label><Input value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder={moment.name} /></div>
+          <div><Label>Subhead</Label><Input value={subhead} onChange={(e) => setSubhead(e.target.value)} placeholder="Chonk Cat Collective" /></div>
+          <div>
+            <Label>Accent color</Label>
+            <div className="flex items-center gap-2">
+              <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} className="h-9 w-12 rounded border" />
+              <Input value={accent} onChange={(e) => setAccent(e.target.value)} className="font-mono" />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReportDialog({ moment }: { moment: LiveMoment }) {
+  const [open, setOpen] = useState(false);
+  const report = useQuery({ queryKey: ["moment-report", moment.id], queryFn: () => api.live.report(moment.id), enabled: open });
+  const r = report.data;
+
+  const downloadCsv = () => {
+    if (!r) return;
+    const rows = [["Name", "Email", "Phone", "Amount"], ...r.outstanding.map((o) => [o.name, o.email, o.phone, (o.amount_cents / 100).toFixed(2)])];
+    const csv = rows.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${moment.slug}-outstanding.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="outline"><FileText className="h-4 w-4" /> Report</Button></DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Reconciliation &amp; settlement — {moment.name}</DialogTitle></DialogHeader>
+        {!r ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Stat label="Total" value={money(r.total_cents)} />
+              <Stat label="Paid" value={money(r.paid_cents)} />
+              <Stat label="Pledged" value={money(r.committed_cents)} />
+              <Stat label="Matched" value={money(r.matched_cents)} />
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Outstanding to collect — {money(r.outstanding_cents)} ({r.outstanding.length})</h3>
+                <Button size="sm" variant="outline" disabled={r.outstanding.length === 0} onClick={downloadCsv}>Download CSV</Button>
+              </div>
+              <div className="space-y-1">
+                {r.outstanding.map((o) => (
+                  <div key={o.contact_id + o.amount_cents} className="flex items-center justify-between rounded border p-2 text-sm">
+                    <span className="min-w-0 truncate">{o.name} <span className="text-muted-foreground">{o.email || o.phone}</span></span>
+                    <span className="font-medium tabular-nums">{money(o.amount_cents)}</span>
+                  </div>
+                ))}
+                {r.outstanding.length === 0 && <p className="text-sm text-muted-foreground">Nothing outstanding — all collected.</p>}
+              </div>
+            </div>
+
+            {r.auction_results.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-semibold">Auction results</h3>
+                <div className="space-y-1">
+                  {r.auction_results.map((a, i) => (
+                    <div key={i} className="flex items-center justify-between rounded border p-2 text-sm">
+                      <span className="min-w-0 truncate">{a.item} <span className="text-muted-foreground">→ {a.winner || "—"}</span></span>
+                      <span className="font-medium tabular-nums">{money(a.amount_cents)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

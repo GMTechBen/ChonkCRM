@@ -346,7 +346,16 @@ export interface LiveSnapshot {
   moment_id: string; slug: string; name: string; status: string; goal_cents: number;
   raised_cents: number; paid_cents: number; committed_cents: number; gift_count: number; donor_count: number;
   match_pool_cents: number; match_multiplier: number; matched_cents: number; total_with_match_cents: number;
-  levels: LiveLevelProgress[]; recent: LiveGiftLine[]; leaders: LiveLeaderLine[]; updated_at: string;
+  levels: LiveLevelProgress[]; recent: LiveGiftLine[]; leaders: LiveLeaderLine[];
+  chapter_leaders: LiveLeaderLine[]; config?: { accent?: string; headline?: string; subhead?: string } & Record<string, unknown>;
+  updated_at: string;
+}
+export interface OutstandingRow { contact_id: string; name: string; email: string; phone: string; amount_cents: number }
+export interface AuctionResult { item: string; winner: string; amount_cents: number }
+export interface MomentReport {
+  moment_id: string; name: string; goal_cents: number; paid_cents: number; committed_cents: number; matched_cents: number;
+  total_cents: number; gift_count: number; donor_count: number;
+  outstanding: OutstandingRow[]; outstanding_cents: number; auction_results: AuctionResult[];
 }
 export interface FloorGiftResult { kind: string; contact_id: string; pledge_id?: string; order_id?: string; amount_cents: number; moment_id: string; campaign_id: string }
 export interface LiveFeedItem { id: string; kind: string; name: string; amount_cents: number; at: string; anonymous: boolean; hidden: boolean }
@@ -632,8 +641,9 @@ export const api = {
     moment: (id: string) => get<LiveMoment>(`/fundraising-moments/${id}`),
     createMoment: (body: { slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string; match_pool_cents?: number; match_multiplier?: number; text_keyword?: string }) =>
       post<LiveMoment>("/fundraising-moments", body),
-    updateMoment: (id: string, body: Partial<{ name: string; status: string; match_pool_cents: number; match_multiplier: number; fund_id: string; text_keyword: string }>) =>
+    updateMoment: (id: string, body: Partial<{ name: string; status: string; match_pool_cents: number; match_multiplier: number; fund_id: string; text_keyword: string; display_config: Record<string, unknown> }>) =>
       patch<LiveMoment>(`/fundraising-moments/${id}`, body),
+    report: (id: string) => get<MomentReport>(`/fundraising-moments/${id}/report`),
     deleteMoment: (id: string) => del<void>(`/fundraising-moments/${id}`),
     addLevel: (momentId: string, body: { label: string; amount_cents: number; goal_qty?: number; sort?: number }) =>
       post<GivingLevel>(`/fundraising-moments/${momentId}/levels`, body),

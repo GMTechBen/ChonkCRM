@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -93,17 +94,25 @@ func registerLiveGiving(api huma.API, d Deps) {
 				Status          *string  `json:"status,omitempty"`
 				MatchPoolCents  *int64   `json:"match_pool_cents,omitempty"`
 				MatchMultiplier *float64 `json:"match_multiplier,omitempty"`
-				FundID          *string  `json:"fund_id,omitempty"`
-				TextKeyword     *string  `json:"text_keyword,omitempty"`
+				FundID          *string        `json:"fund_id,omitempty"`
+				TextKeyword     *string        `json:"text_keyword,omitempty"`
+				DisplayConfig   map[string]any `json:"display_config,omitempty"`
 			}
 		}) (*struct{ Body livegiving.Moment }, error) {
 			if _, err := requirePermission(ctx, "donations.write"); err != nil {
 				return nil, err
 			}
-			m, err := d.LiveGiving.UpdateMoment(ctx, in.ID, livegiving.MomentUpdate{
+			up := livegiving.MomentUpdate{
 				Name: in.Body.Name, Status: in.Body.Status, MatchPoolCents: in.Body.MatchPoolCents,
 				MatchMultiplier: in.Body.MatchMultiplier, FundID: in.Body.FundID, TextKeyword: in.Body.TextKeyword,
-			})
+			}
+			if in.Body.DisplayConfig != nil {
+				if b, err := json.Marshal(in.Body.DisplayConfig); err == nil {
+					cfg := string(b)
+					up.DisplayConfig = &cfg
+				}
+			}
+			m, err := d.LiveGiving.UpdateMoment(ctx, in.ID, up)
 			if err != nil {
 				return nil, liveErr(err)
 			}
@@ -227,6 +236,22 @@ func registerLiveGiving(api huma.API, d Deps) {
 				return nil, liveErr(err)
 			}
 			return &struct{ Body livegiving.Snapshot }{Body: *snap}, nil
+		})
+
+	// ---- Admin: post-event reconciliation / settlement report ----
+	huma.Register(api, huma.Operation{OperationID: "moment-report", Method: http.MethodGet, Path: "/fundraising-moments/{id}/report",
+		Summary: "Reconciliation report (totals, outstanding pledges, auction results)", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body livegiving.Report }, error) {
+			if _, err := requirePermission(ctx, "donations.read"); err != nil {
+				return nil, err
+			}
+			r, err := d.LiveGiving.MomentReport(ctx, in.ID)
+			if err != nil {
+				return nil, liveErr(err)
+			}
+			return &struct{ Body livegiving.Report }{Body: *r}, nil
 		})
 
 	// ---- Admin: moderation feed (includes hidden + real names) ----

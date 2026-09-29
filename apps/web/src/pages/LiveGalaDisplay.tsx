@@ -33,8 +33,11 @@ function useLiveSnapshot(slug: string) {
   return { snap, connected };
 }
 
-function Thermometer({ total, goal, base, matched }: { total: number; goal: number; base: number; matched: number }) {
+function Thermometer({ total, goal, base, matched, accent }: { total: number; goal: number; base: number; matched: number; accent?: string }) {
   const pct = goal > 0 ? Math.min(100, (total / goal) * 100) : 0;
+  const barStyle: React.CSSProperties = accent
+    ? { width: `${pct}%`, background: accent }
+    : { width: `${pct}%` };
   return (
     <div>
       <div className="flex items-end justify-between">
@@ -46,11 +49,11 @@ function Thermometer({ total, goal, base, matched }: { total: number; goal: numb
       )}
       <div className="mt-4 h-8 w-full overflow-hidden rounded-full bg-white/10 ring-1 ring-white/10">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-[width] duration-1000 ease-out"
-          style={{ width: `${pct}%` }}
+          className={`h-full rounded-full transition-[width] duration-1000 ease-out ${accent ? "" : "bg-gradient-to-r from-emerald-500 to-emerald-300"}`}
+          style={barStyle}
         />
       </div>
-      <div className="mt-2 text-right text-xl font-semibold text-emerald-300">{Math.round(pct)}%</div>
+      <div className="mt-2 text-right text-xl font-semibold" style={accent ? { color: accent } : { color: "rgb(110 231 183)" }}>{Math.round(pct)}%</div>
     </div>
   );
 }
@@ -104,6 +107,8 @@ export function LiveGalaDisplay() {
   }
 
   const matched = snap.match_multiplier > 1 && snap.match_pool_cents > 0;
+  const cfg = snap.config ?? {};
+  const accent = typeof cfg.accent === "string" && cfg.accent ? cfg.accent : "";
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-neutral-950 to-neutral-900 px-8 py-8 text-white">
@@ -111,8 +116,8 @@ export function LiveGalaDisplay() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">{snap.name}</h1>
-            <p className="text-white/50">Chonk Cat Collective</p>
+            <h1 className="text-3xl font-semibold tracking-tight">{cfg.headline || snap.name}</h1>
+            <p className="text-white/50">{cfg.subhead || "Chonk Cat Collective"}</p>
           </div>
           <span className={`flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium ${connected ? "bg-emerald-500/15 text-emerald-300" : "bg-white/10 text-white/50"}`}>
             <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400" : "bg-white/40"}`} /> {connected ? "Live" : "Reconnecting"}
@@ -130,7 +135,7 @@ export function LiveGalaDisplay() {
         {/* Thermometer + scan-to-give */}
         <div className="mt-8 grid gap-4 lg:grid-cols-[1fr_auto]">
           <div className={`rounded-3xl bg-white/5 p-8 ring-1 transition-shadow duration-500 ${flash ? "ring-emerald-400/60 shadow-[0_0_60px_-10px] shadow-emerald-500/50" : "ring-white/10"}`}>
-            <Thermometer total={snap.total_with_match_cents} goal={snap.goal_cents} base={snap.raised_cents} matched={snap.matched_cents} />
+            <Thermometer total={snap.total_with_match_cents} goal={snap.goal_cents} base={snap.raised_cents} matched={snap.matched_cents} accent={accent} />
           </div>
           <div className="flex flex-col items-center justify-center gap-3 rounded-3xl bg-white p-6 text-neutral-900 ring-1 ring-white/10">
             <QRCodeSVG value={giveUrl} size={148} />
@@ -170,8 +175,8 @@ export function LiveGalaDisplay() {
           </div>
         )}
 
-        {/* Recent gifts + leaderboard */}
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        {/* Recent gifts + leaderboards */}
+        <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
           <div>
             <h2 className="mb-3 text-xl font-semibold text-white/80">Recent gifts</h2>
             <div className="space-y-2">
@@ -188,19 +193,37 @@ export function LiveGalaDisplay() {
               ))}
             </div>
           </div>
-          <div>
-            <h2 className="mb-3 text-xl font-semibold text-white/80">Top supporters</h2>
-            <div className="space-y-2">
-              {snap.leaders.map((l, i) => (
-                <div key={`${l.name}-${i}`} className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3 ring-1 ring-white/10">
-                  <span className="flex items-center gap-3">
-                    <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${i === 0 ? "bg-amber-400 text-neutral-900" : "bg-white/10 text-white/70"}`}>{i + 1}</span>
-                    <span className="font-medium">{l.name}</span>
-                  </span>
-                  <span className="text-lg font-bold tabular-nums text-white">{money(l.amount_cents)}</span>
-                </div>
-              ))}
+          <div className="space-y-8">
+            <div>
+              <h2 className="mb-3 text-xl font-semibold text-white/80">Top supporters</h2>
+              <div className="space-y-2">
+                {snap.leaders.map((l, i) => (
+                  <div key={`${l.name}-${i}`} className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3 ring-1 ring-white/10">
+                    <span className="flex items-center gap-3">
+                      <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${i === 0 ? "bg-amber-400 text-neutral-900" : "bg-white/10 text-white/70"}`}>{i + 1}</span>
+                      <span className="font-medium">{l.name}</span>
+                    </span>
+                    <span className="text-lg font-bold tabular-nums text-white">{money(l.amount_cents)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
+            {snap.chapter_leaders.length > 0 && (
+              <div>
+                <h2 className="mb-3 text-xl font-semibold text-white/80">Top chapters</h2>
+                <div className="space-y-2">
+                  {snap.chapter_leaders.map((l, i) => (
+                    <div key={`${l.name}-${i}`} className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3 ring-1 ring-white/10">
+                      <span className="flex items-center gap-3">
+                        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${i === 0 ? "bg-emerald-400 text-neutral-900" : "bg-white/10 text-white/70"}`}>{i + 1}</span>
+                        <span className="font-medium">{l.name}</span>
+                      </span>
+                      <span className="text-lg font-bold tabular-nums text-white">{money(l.amount_cents)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

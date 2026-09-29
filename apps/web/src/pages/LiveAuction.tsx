@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, money, type AuctionItem } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
 import { Button } from "@/components/ui/button";
@@ -12,14 +12,23 @@ import { cn } from "@/lib/utils";
 // and outbids surface without a reload.
 export function LiveAuction() {
   const { slug = "" } = useParams();
+  const qc = useQueryClient();
   const items = useQuery({
     queryKey: ["public-auction", slug],
     queryFn: () => api.auction.publicItems(slug),
-    refetchInterval: 3000,
+    refetchInterval: 3000, // polling backstop
     retry: false,
   });
   const [email, setEmail] = useState("");
   const [myBids, setMyBids] = useState<Record<string, number>>({});
+
+  // Instant updates: the moment's SSE stream fires on every bid/sale; refetch items.
+  useEffect(() => {
+    if (!slug) return;
+    const es = new EventSource(api.live.streamUrl(slug));
+    es.onmessage = () => qc.invalidateQueries({ queryKey: ["public-auction", slug] });
+    return () => es.close();
+  }, [slug, qc]);
 
   if (items.isError) return <PublicShell><p className="text-center text-muted-foreground">This auction isn’t available.</p></PublicShell>;
   const list = items.data ?? [];
@@ -61,6 +70,7 @@ function AuctionCard({ item, email, myBid, onBid }: { item: AuctionItem; email: 
 
   return (
     <div className="flex flex-col rounded-xl border p-4">
+      {item.image_url && <img src={item.image_url} alt={item.name} className="mb-3 h-36 w-full rounded-lg object-cover" />}
       <div className="flex items-start justify-between gap-2">
         <p className="font-semibold">{item.name}</p>
         {item.category === "live" && <span className="shrink-0 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-700">live</span>}

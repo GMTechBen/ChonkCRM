@@ -8,6 +8,7 @@ package livegiving
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -91,6 +92,8 @@ type Snapshot struct {
 	Levels          []LevelProgress `json:"levels"`
 	Recent          []GiftLine      `json:"recent"`
 	Leaders         []LeaderLine    `json:"leaders"`
+	ChapterLeaders  []LeaderLine    `json:"chapter_leaders"` // top chapters (friendly competition)
+	Config          map[string]any  `json:"config"`          // display theme/branding (display_config)
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
@@ -159,6 +162,7 @@ type MomentUpdate struct {
 	MatchMultiplier *float64
 	FundID          *string
 	TextKeyword     *string
+	DisplayConfig   *string // raw JSON object for display theme/branding
 }
 
 func (s *Service) UpdateMoment(ctx context.Context, id string, u MomentUpdate) (*Moment, error) {
@@ -169,8 +173,9 @@ func (s *Service) UpdateMoment(ctx context.Context, id string, u MomentUpdate) (
 		match_multiplier=COALESCE($5,match_multiplier),
 		fund_id=CASE WHEN $6::text IS NULL THEN fund_id ELSE NULLIF($6,'')::uuid END,
 		text_keyword=CASE WHEN $7::text IS NULL THEN text_keyword ELSE NULLIF($7,'') END,
+		display_config=CASE WHEN $8::text IS NULL THEN display_config ELSE $8::jsonb END,
 		updated_at=now() WHERE id=$1`,
-		id, u.Name, u.Status, u.MatchPoolCents, u.MatchMultiplier, u.FundID, u.TextKeyword); err != nil {
+		id, u.Name, u.Status, u.MatchPoolCents, u.MatchMultiplier, u.FundID, u.TextKeyword, u.DisplayConfig); err != nil {
 		return nil, err
 	}
 	return s.GetMoment(ctx, id)
@@ -390,14 +395,18 @@ func (s *Service) RecordFloorGift(ctx context.Context, in FloorGiftInput, actorI
 // from completed orders; commitments from pledges; both tagged to the moment.
 func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, error) {
 	snap := &Snapshot{MomentID: momentID, UpdatedAt: time.Now()}
-	err := s.db.QueryRow(ctx, `SELECT m.slug, m.name, m.status, m.match_pool_cents, m.match_multiplier, c.goal_cents
+	var cfgRaw []byte
+	err := s.db.QueryRow(ctx, `SELECT m.slug, m.name, m.status, m.match_pool_cents, m.match_multiplier, m.display_config, c.goal_cents
 		FROM fundraising_moments m JOIN campaigns c ON c.id=m.campaign_id WHERE m.id=$1`, momentID).Scan(
-		&snap.Slug, &snap.Name, &snap.Status, &snap.MatchPoolCents, &snap.MatchMultiplier, &snap.GoalCents)
+		&snap.Slug, &snap.Name, &snap.Status, &snap.MatchPoolCents, &snap.MatchMultiplier, &cfgRaw, &snap.GoalCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(cfgRaw) > 0 {
+		_ = json.Unmarshal(cfgRaw, &snap.Config)
 	}
 
 	// Paid totals (completed orders).
@@ -509,6 +518,28 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 		snap.Leaders = append(snap.Leaders, l)
 	}
 	lrows.Close()
+
+	// Chapter leaderboard (friendly inter-chapter competition). Donors with no
+	// chapter are excluded.
+	snap.ChapterLeaders = []LeaderLine{}
+	crows, err := s.db.Query(ctx, `SELECT ch.name, sum(amt) total FROM (
+		SELECT contact_id, total_cents amt FROM orders WHERE fundraising_moment_id=$1 AND status='completed'
+		UNION ALL
+		SELECT contact_id, amount_cents FROM pledges WHERE fundraising_moment_id=$1
+	) u JOIN contacts ct ON ct.id=u.contact_id JOIN chapters ch ON ch.id=ct.primary_chapter_id
+	GROUP BY ch.name ORDER BY total DESC LIMIT 8`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for crows.Next() {
+		var l LeaderLine
+		if err := crows.Scan(&l.Name, &l.AmountCents); err != nil {
+			crows.Close()
+			return nil, err
+		}
+		snap.ChapterLeaders = append(snap.ChapterLeaders, l)
+	}
+	crows.Close()
 
 	return snap, nil
 }
@@ -669,4 +700,92 @@ func usd(cents int64) string {
 		return fmt.Sprintf("$%d", cents/100)
 	}
 	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+}
+
+// ---- Post-event reconciliation report ----
+
+// Report is the post-event settlement/reconciliation for a moment: headline totals,
+// the outstanding pledges to collect, and auction results.
+type Report struct {
+	MomentID       string            `json:"moment_id"`
+	Name           string            `json:"name"`
+	GoalCents      int64             `json:"goal_cents"`
+	PaidCents      int64             `json:"paid_cents"`
+	CommittedCents int64             `json:"committed_cents"`
+	MatchedCents   int64             `json:"matched_cents"`
+	TotalCents     int64             `json:"total_cents"`
+	GiftCount      int               `json:"gift_count"`
+	DonorCount     int               `json:"donor_count"`
+	Outstanding    []OutstandingRow  `json:"outstanding"`     // pledges still to collect
+	OutstandingCents int64           `json:"outstanding_cents"`
+	AuctionResults []AuctionResult   `json:"auction_results"` // sold lots
+}
+
+type OutstandingRow struct {
+	ContactID   string `json:"contact_id"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Phone       string `json:"phone"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+type AuctionResult struct {
+	Item        string `json:"item"`
+	Winner      string `json:"winner"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// MomentReport builds the reconciliation report. Totals reuse the snapshot math;
+// outstanding = pledges not yet completed (the collection worklist); auction results
+// come from sold lots.
+func (s *Service) MomentReport(ctx context.Context, momentID string) (*Report, error) {
+	snap, err := s.Snapshot(ctx, momentID)
+	if err != nil {
+		return nil, err
+	}
+	r := &Report{
+		MomentID: momentID, Name: snap.Name, GoalCents: snap.GoalCents,
+		PaidCents: snap.PaidCents, CommittedCents: snap.CommittedCents, MatchedCents: snap.MatchedCents,
+		TotalCents: snap.TotalWithMatchCents, GiftCount: snap.GiftCount, DonorCount: snap.DonorCount,
+		Outstanding: []OutstandingRow{}, AuctionResults: []AuctionResult{},
+	}
+
+	orows, err := s.db.Query(ctx, `SELECT ct.id::text, ct.display_name,
+		COALESCE(em.address,''), COALESCE(ph.number_e164,''), p.amount_cents
+		FROM pledges p JOIN contacts ct ON ct.id=p.contact_id
+		LEFT JOIN LATERAL (SELECT address FROM emails WHERE contact_id=ct.id ORDER BY is_primary DESC LIMIT 1) em ON true
+		LEFT JOIN LATERAL (SELECT number_e164 FROM phones WHERE contact_id=ct.id ORDER BY is_primary DESC LIMIT 1) ph ON true
+		WHERE p.fundraising_moment_id=$1 AND p.status <> 'completed'
+		ORDER BY p.amount_cents DESC`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for orows.Next() {
+		var o OutstandingRow
+		if err := orows.Scan(&o.ContactID, &o.Name, &o.Email, &o.Phone, &o.AmountCents); err != nil {
+			orows.Close()
+			return nil, err
+		}
+		r.Outstanding = append(r.Outstanding, o)
+		r.OutstandingCents += o.AmountCents
+	}
+	orows.Close()
+
+	arows, err := s.db.Query(ctx, `SELECT i.name, COALESCE(wc.display_name,''), COALESCE(i.sold_cents,0)
+		FROM auction_items i LEFT JOIN contacts wc ON wc.id=i.winner_contact_id
+		WHERE i.moment_id=$1 AND i.status='sold' ORDER BY i.sold_cents DESC`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	for arows.Next() {
+		var a AuctionResult
+		if err := arows.Scan(&a.Item, &a.Winner, &a.AmountCents); err != nil {
+			arows.Close()
+			return nil, err
+		}
+		r.AuctionResults = append(r.AuctionResults, a)
+	}
+	arows.Close()
+
+	return r, nil
 }

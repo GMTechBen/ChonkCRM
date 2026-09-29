@@ -203,6 +203,9 @@ func registerAuction(api huma.API, d Deps) {
 			if err != nil {
 				return nil, auctionErr(err)
 			}
+			if res.Lot != nil {
+				pushMoment(ctx, d, res.Lot.MomentID) // wake displays + bidding pages
+			}
 			return &struct{ Body auction.BidResult }{Body: *res}, nil
 		})
 }
