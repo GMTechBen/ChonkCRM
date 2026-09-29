@@ -3,7 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -48,6 +51,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 				FundID          string  `json:"fund_id,omitempty"`
 				MatchPoolCents  int64   `json:"match_pool_cents,omitempty"`
 				MatchMultiplier float64 `json:"match_multiplier,omitempty"`
+				TextKeyword     string  `json:"text_keyword,omitempty"`
 			}
 		}) (*struct{ Body livegiving.Moment }, error) {
 			if _, err := requirePermission(ctx, "donations.write"); err != nil {
@@ -57,6 +61,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 				Slug: in.Body.Slug, Name: in.Body.Name, CampaignID: in.Body.CampaignID,
 				EventID: in.Body.EventID, FundID: in.Body.FundID,
 				MatchPoolCents: in.Body.MatchPoolCents, MatchMultiplier: in.Body.MatchMultiplier,
+				TextKeyword: in.Body.TextKeyword,
 			})
 			if err != nil {
 				return nil, err
@@ -89,6 +94,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 				MatchPoolCents  *int64   `json:"match_pool_cents,omitempty"`
 				MatchMultiplier *float64 `json:"match_multiplier,omitempty"`
 				FundID          *string  `json:"fund_id,omitempty"`
+				TextKeyword     *string  `json:"text_keyword,omitempty"`
 			}
 		}) (*struct{ Body livegiving.Moment }, error) {
 			if _, err := requirePermission(ctx, "donations.write"); err != nil {
@@ -96,7 +102,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 			}
 			m, err := d.LiveGiving.UpdateMoment(ctx, in.ID, livegiving.MomentUpdate{
 				Name: in.Body.Name, Status: in.Body.Status, MatchPoolCents: in.Body.MatchPoolCents,
-				MatchMultiplier: in.Body.MatchMultiplier, FundID: in.Body.FundID,
+				MatchMultiplier: in.Body.MatchMultiplier, FundID: in.Body.FundID, TextKeyword: in.Body.TextKeyword,
 			})
 			if err != nil {
 				return nil, liveErr(err)
@@ -168,9 +174,10 @@ func registerLiveGiving(api huma.API, d Deps) {
 				LastName    string `json:"last_name,omitempty"`
 				AmountCents int64  `json:"amount_cents"`
 				LevelID     string `json:"level_id,omitempty"`
-				Kind        string `json:"kind,omitempty"` // pledge (default) | paid
-				Method      string `json:"method,omitempty"`
-				Anonymous   bool   `json:"anonymous,omitempty"`
+				Kind         string `json:"kind,omitempty"` // pledge (default) | paid
+				Method       string `json:"method,omitempty"`
+				Anonymous    bool   `json:"anonymous,omitempty"`
+				PaddleNumber int    `json:"paddle_number,omitempty"`
 			}
 		}) (*struct{ Body livegiving.FloorGiftResult }, error) {
 			p, err := requirePermission(ctx, "donations.write")
@@ -185,6 +192,7 @@ func registerLiveGiving(api huma.API, d Deps) {
 				MomentID: in.ID, ContactID: in.Body.ContactID, Email: in.Body.Email,
 				FirstName: in.Body.FirstName, LastName: in.Body.LastName, AmountCents: in.Body.AmountCents,
 				LevelID: in.Body.LevelID, Kind: in.Body.Kind, Method: in.Body.Method, Anonymous: in.Body.Anonymous,
+				PaddleNumber: in.Body.PaddleNumber,
 			}, actor)
 			if err != nil {
 				return nil, liveErr(err)
@@ -309,4 +317,127 @@ func registerLiveGiving(api huma.API, d Deps) {
 			out.Body.AmountCents = res.Amount
 			return out, nil
 		})
+
+	// ---- Admin: paddles (auctioneer lookup) ----
+	huma.Register(api, huma.Operation{OperationID: "list-paddles", Method: http.MethodGet, Path: "/fundraising-moments/{id}/paddles",
+		Summary: "List paddle assignments", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body []livegiving.Paddle }, error) {
+			if _, err := requirePermission(ctx, "donations.read"); err != nil {
+				return nil, err
+			}
+			p, err := d.LiveGiving.ListPaddles(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []livegiving.Paddle }{Body: p}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "assign-paddle", Method: http.MethodPost, Path: "/fundraising-moments/{id}/paddles",
+		Summary: "Assign a paddle number to a contact", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				PaddleNumber int    `json:"paddle_number"`
+				ContactID    string `json:"contact_id,omitempty"`
+				Email        string `json:"email,omitempty"`
+				FirstName    string `json:"first_name,omitempty"`
+				LastName     string `json:"last_name,omitempty"`
+			}
+		}) (*struct{ Body livegiving.Paddle }, error) {
+			if _, err := requirePermission(ctx, "donations.write"); err != nil {
+				return nil, err
+			}
+			p, err := d.LiveGiving.AssignPaddle(ctx, in.ID, in.Body.PaddleNumber, in.Body.ContactID, in.Body.Email, in.Body.FirstName, in.Body.LastName)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body livegiving.Paddle }{Body: *p}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "lookup-paddle", Method: http.MethodGet, Path: "/fundraising-moments/{id}/paddles/{number}",
+		Summary: "Look up the holder of a paddle number", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID     string `path:"id" format:"uuid"`
+			Number int    `path:"number"`
+		}) (*struct{ Body livegiving.Paddle }, error) {
+			if _, err := requirePermission(ctx, "donations.read"); err != nil {
+				return nil, err
+			}
+			p, err := d.LiveGiving.LookupPaddle(ctx, in.ID, in.Number)
+			if err != nil {
+				return nil, liveErr(err)
+			}
+			return &struct{ Body livegiving.Paddle }{Body: *p}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "delete-paddle", Method: http.MethodDelete, Path: "/paddles/{id}",
+		Summary: "Remove a paddle assignment", Tags: []string{"live-giving"}, Security: sec(), DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "donations.write"); err != nil {
+				return nil, err
+			}
+			if err := d.LiveGiving.DeletePaddle(ctx, in.ID); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		})
+}
+
+// smsInboundHandler processes inbound text-to-give SMS. Providers (Twilio et al.)
+// POST form-encoded {From, Body}; we parse "KEYWORD [amount]", record a pledge, and
+// reply via the SMS adapter. Returned as a raw handler (mounted under /public/) so
+// it can read form values. Responds with empty TwiML so Twilio doesn't double-send.
+func smsInboundHandler(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		from := r.FormValue("From")
+		body := r.FormValue("Body")
+		if from == "" || body == "" {
+			http.Error(w, "missing From/Body", http.StatusBadRequest)
+			return
+		}
+		keyword, amountCents := parseTextGift(body)
+		res, err := d.LiveGiving.TextToGive(r.Context(), keyword, from, amountCents)
+		if err != nil {
+			d.Log.Warn("text-to-give", "err", err)
+			http.Error(w, "error", http.StatusInternalServerError)
+			return
+		}
+		if res.Reply != "" && d.SMS != nil {
+			if err := d.SMS.Send(r.Context(), from, res.Reply); err != nil {
+				d.Log.Warn("text-to-give reply", "err", err)
+			}
+		}
+		if res.Recorded && d.Live != nil {
+			d.Live.notify(r.Context(), res.MomentID)
+			d.Bus.Publish(r.Context(), "pledge.created", map[string]any{
+				"contact_id": res.ContactID, "amount_cents": res.AmountCents, "moment_id": res.MomentID, "source": "sms",
+			})
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte("<Response></Response>"))
+	}
+}
+
+// parseTextGift splits an SMS body into a keyword and optional amount in cents,
+// e.g. "GALA 100" -> ("GALA", 10000); "GALA $50.50" -> ("GALA", 5050); "GALA" -> ("GALA", 0).
+func parseTextGift(body string) (string, int64) {
+	fields := strings.Fields(strings.TrimSpace(body))
+	if len(fields) == 0 {
+		return "", 0
+	}
+	keyword := fields[0]
+	if len(fields) < 2 {
+		return keyword, 0
+	}
+	amt := strings.TrimPrefix(fields[1], "$")
+	f, err := strconv.ParseFloat(amt, 64)
+	if err != nil || f <= 0 {
+		return keyword, 0
+	}
+	return keyword, int64(math.Round(f * 100))
 }

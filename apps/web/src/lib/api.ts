@@ -327,8 +327,10 @@ export interface EarnedBadge { slug: string; name: string; description?: string;
 export interface GivingLevel { id: string; label: string; amount_cents: number; goal_qty: number; sort: number }
 export interface LiveMoment {
   id: string; slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string;
-  status: string; match_pool_cents: number; match_multiplier: number; starts_at?: string; ends_at?: string; levels?: GivingLevel[];
+  status: string; match_pool_cents: number; match_multiplier: number; text_keyword?: string;
+  starts_at?: string; ends_at?: string; levels?: GivingLevel[];
 }
+export interface Paddle { id: string; paddle_number: number; contact_id: string; contact_name: string }
 export interface LiveLevelProgress extends GivingLevel { claimed: number; raised_cents: number }
 export interface LiveGiftLine { name: string; amount_cents: number; kind: string; at: string }
 export interface LiveLeaderLine { name: string; amount_cents: number }
@@ -620,19 +622,24 @@ export const api = {
   live: {
     moments: () => get<LiveMoment[]>("/fundraising-moments"),
     moment: (id: string) => get<LiveMoment>(`/fundraising-moments/${id}`),
-    createMoment: (body: { slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string; match_pool_cents?: number; match_multiplier?: number }) =>
+    createMoment: (body: { slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string; match_pool_cents?: number; match_multiplier?: number; text_keyword?: string }) =>
       post<LiveMoment>("/fundraising-moments", body),
-    updateMoment: (id: string, body: Partial<{ name: string; status: string; match_pool_cents: number; match_multiplier: number; fund_id: string }>) =>
+    updateMoment: (id: string, body: Partial<{ name: string; status: string; match_pool_cents: number; match_multiplier: number; fund_id: string; text_keyword: string }>) =>
       patch<LiveMoment>(`/fundraising-moments/${id}`, body),
     deleteMoment: (id: string) => del<void>(`/fundraising-moments/${id}`),
     addLevel: (momentId: string, body: { label: string; amount_cents: number; goal_qty?: number; sort?: number }) =>
       post<GivingLevel>(`/fundraising-moments/${momentId}/levels`, body),
     deleteLevel: (id: string) => del<void>(`/giving-levels/${id}`),
-    recordGift: (momentId: string, body: { contact_id?: string; email?: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; kind?: string; method?: string; anonymous?: boolean }) =>
+    recordGift: (momentId: string, body: { contact_id?: string; email?: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; kind?: string; method?: string; anonymous?: boolean; paddle_number?: number }) =>
       post<FloorGiftResult>(`/fundraising-moments/${momentId}/gifts`, body),
     feed: (momentId: string) => get<LiveFeedItem[]>(`/fundraising-moments/${momentId}/feed`),
     moderate: (momentId: string, body: { kind: string; gift_id: string; hidden: boolean }) =>
       post<{ ok: boolean }>(`/fundraising-moments/${momentId}/moderate`, body),
+    paddles: (momentId: string) => get<Paddle[]>(`/fundraising-moments/${momentId}/paddles`),
+    assignPaddle: (momentId: string, body: { paddle_number: number; contact_id?: string; email?: string; first_name?: string; last_name?: string }) =>
+      post<Paddle>(`/fundraising-moments/${momentId}/paddles`, body),
+    lookupPaddle: (momentId: string, number: number) => get<Paddle>(`/fundraising-moments/${momentId}/paddles/${number}`),
+    deletePaddle: (id: string) => del<void>(`/paddles/${id}`),
     snapshot: (slug: string) => get<LiveSnapshot>(`/public/live/moments/${slug}`),
     give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean }) =>
       post<{ status: string; amount_cents: number }>(`/public/live/moments/${slug}/give`, body),

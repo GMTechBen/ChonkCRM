@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // paddle entries are stashed in localStorage and flushed automatically when the
 // connection returns, so nothing is lost on flaky venue wifi.
 export type QueuedGift = {
-  email: string; first_name?: string; last_name?: string;
-  amount_cents: number; level_id?: string; kind: string; anonymous?: boolean;
+  email?: string; first_name?: string; last_name?: string;
+  amount_cents: number; level_id?: string; kind: string; anonymous?: boolean; paddle_number?: number;
 };
 
 const key = (momentId: string) => `opencrm.gala.queue.${momentId}`;

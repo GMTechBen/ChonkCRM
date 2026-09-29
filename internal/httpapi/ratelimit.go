@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -42,9 +43,31 @@ func (r *rateLimiter) allow(key string, now time.Time) bool {
 }
 
 // publicRateLimit applies the limiter to /public/ paths only.
+// isLivePath matches the live-fundraising public surface (display snapshot/stream,
+// mobile give, inbound SMS). A packed gala venue shares one NAT IP and everyone
+// gives during the same "ask", so these get a separate, generous limiter instead
+// of the strict 30/min general public limit.
+func isLivePath(p string) bool {
+	return strings.HasPrefix(p, "/public/live/") || strings.HasPrefix(p, "/public/sms/")
+}
+
 func publicRateLimit(rl *rateLimiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if len(req.URL.Path) >= 8 && req.URL.Path[:8] == "/public/" {
+		if strings.HasPrefix(req.URL.Path, "/public/") && !isLivePath(req.URL.Path) {
+			if !rl.allow(clientIP(req), time.Now()) {
+				http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+				return
+			}
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+
+// liveRateLimit guards the live-fundraising paths with a high per-IP ceiling so a
+// full venue behind one NAT isn't throttled mid-gala, while still bounding abuse.
+func liveRateLimit(rl *rateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if isLivePath(req.URL.Path) {
 			if !rl.allow(clientIP(req), time.Now()) {
 				http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 				return

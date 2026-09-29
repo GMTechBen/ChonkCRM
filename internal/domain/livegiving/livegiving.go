@@ -9,6 +9,7 @@ package livegiving
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -48,9 +49,18 @@ type Moment struct {
 	Status          string     `json:"status"`
 	MatchPoolCents  int64      `json:"match_pool_cents"`
 	MatchMultiplier float64    `json:"match_multiplier"`
+	TextKeyword     *string    `json:"text_keyword,omitempty"`
 	StartsAt        *time.Time `json:"starts_at,omitempty"`
 	EndsAt          *time.Time `json:"ends_at,omitempty"`
 	Levels          []GivingLevel    `json:"levels,omitempty"`
+}
+
+// Paddle maps a bidder paddle number to a contact within a moment.
+type Paddle struct {
+	ID           string `json:"id"`
+	PaddleNumber int    `json:"paddle_number"`
+	ContactID    string `json:"contact_id"`
+	ContactName  string `json:"contact_name"`
 }
 
 // GivingLevel is a fund-a-need giving tier.
@@ -124,6 +134,7 @@ type MomentInput struct {
 	FundID          string
 	MatchPoolCents  int64
 	MatchMultiplier float64
+	TextKeyword     string
 }
 
 func (s *Service) CreateMoment(ctx context.Context, in MomentInput) (*Moment, error) {
@@ -132,9 +143,9 @@ func (s *Service) CreateMoment(ctx context.Context, in MomentInput) (*Moment, er
 	}
 	var id string
 	err := s.db.QueryRow(ctx, `INSERT INTO fundraising_moments
-		(slug, name, campaign_id, event_id, fund_id, match_pool_cents, match_multiplier)
-		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7) RETURNING id::text`,
-		in.Slug, in.Name, in.CampaignID, in.EventID, in.FundID, in.MatchPoolCents, in.MatchMultiplier).Scan(&id)
+		(slug, name, campaign_id, event_id, fund_id, match_pool_cents, match_multiplier, text_keyword)
+		VALUES ($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7,NULLIF($8,'')) RETURNING id::text`,
+		in.Slug, in.Name, in.CampaignID, in.EventID, in.FundID, in.MatchPoolCents, in.MatchMultiplier, in.TextKeyword).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +158,7 @@ type MomentUpdate struct {
 	MatchPoolCents  *int64
 	MatchMultiplier *float64
 	FundID          *string
+	TextKeyword     *string
 }
 
 func (s *Service) UpdateMoment(ctx context.Context, id string, u MomentUpdate) (*Moment, error) {
@@ -156,8 +168,9 @@ func (s *Service) UpdateMoment(ctx context.Context, id string, u MomentUpdate) (
 		match_pool_cents=COALESCE($4,match_pool_cents),
 		match_multiplier=COALESCE($5,match_multiplier),
 		fund_id=CASE WHEN $6::text IS NULL THEN fund_id ELSE NULLIF($6,'')::uuid END,
+		text_keyword=CASE WHEN $7::text IS NULL THEN text_keyword ELSE NULLIF($7,'') END,
 		updated_at=now() WHERE id=$1`,
-		id, u.Name, u.Status, u.MatchPoolCents, u.MatchMultiplier, u.FundID); err != nil {
+		id, u.Name, u.Status, u.MatchPoolCents, u.MatchMultiplier, u.FundID, u.TextKeyword); err != nil {
 		return nil, err
 	}
 	return s.GetMoment(ctx, id)
@@ -185,10 +198,10 @@ func (s *Service) GetMomentBySlug(ctx context.Context, slug string) (*Moment, er
 func (s *Service) scanMoment(ctx context.Context, where string, arg any) (*Moment, error) {
 	var m Moment
 	err := s.db.QueryRow(ctx, `SELECT id::text, slug, name, campaign_id::text, event_id::text, fund_id::text,
-		status, match_pool_cents, match_multiplier, starts_at, ends_at
+		status, match_pool_cents, match_multiplier, text_keyword, starts_at, ends_at
 		FROM fundraising_moments `+where, arg).Scan(
 		&m.ID, &m.Slug, &m.Name, &m.CampaignID, &m.EventID, &m.FundID,
-		&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.StartsAt, &m.EndsAt)
+		&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.TextKeyword, &m.StartsAt, &m.EndsAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -205,7 +218,7 @@ func (s *Service) scanMoment(ctx context.Context, where string, arg any) (*Momen
 
 func (s *Service) ListMoments(ctx context.Context) ([]Moment, error) {
 	rows, err := s.db.Query(ctx, `SELECT id::text, slug, name, campaign_id::text, event_id::text, fund_id::text,
-		status, match_pool_cents, match_multiplier, starts_at, ends_at
+		status, match_pool_cents, match_multiplier, text_keyword, starts_at, ends_at
 		FROM fundraising_moments ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -215,7 +228,7 @@ func (s *Service) ListMoments(ctx context.Context) ([]Moment, error) {
 	for rows.Next() {
 		var m Moment
 		if err := rows.Scan(&m.ID, &m.Slug, &m.Name, &m.CampaignID, &m.EventID, &m.FundID,
-			&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.StartsAt, &m.EndsAt); err != nil {
+			&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.TextKeyword, &m.StartsAt, &m.EndsAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -270,11 +283,12 @@ type FloorGiftInput struct {
 	Email       string
 	FirstName   string
 	LastName    string
-	AmountCents int64
-	LevelID     string
-	Kind        string // "pledge" (default) | "paid"
-	Method      string // for paid: cash|check|card|...
-	Anonymous   bool   // show as "Anonymous" on the public display
+	AmountCents  int64
+	LevelID      string
+	Kind         string // "pledge" (default) | "paid"
+	Method       string // for paid: cash|check|card|...
+	Anonymous    bool   // show as "Anonymous" on the public display
+	PaddleNumber int    // if >0 and no contact/email, resolve the donor from their paddle
 }
 
 // FloorGiftResult reports what was recorded.
@@ -300,9 +314,15 @@ func (s *Service) RecordFloorGift(ctx context.Context, in FloorGiftInput, actorI
 		return nil, err
 	}
 	contactID := in.ContactID
+	if contactID == "" && in.PaddleNumber > 0 {
+		if err := s.db.QueryRow(ctx, `SELECT contact_id::text FROM paddles WHERE moment_id=$1 AND paddle_number=$2`,
+			m.ID, in.PaddleNumber).Scan(&contactID); err != nil {
+			return nil, errors.New("paddle number not found")
+		}
+	}
 	if contactID == "" {
 		if in.Email == "" {
-			return nil, errors.New("contact_id or email required")
+			return nil, errors.New("contact_id, paddle, or email required")
 		}
 		contactID, err = s.contacts.FindOrCreateByEmail(ctx, in.Email, in.FirstName, in.LastName, "")
 		if err != nil {
@@ -531,4 +551,122 @@ func (s *Service) Moderate(ctx context.Context, kind, giftID string, hidden bool
 	}
 	_, err := s.db.Exec(ctx, "UPDATE "+table+" SET gift_hidden=$1 WHERE id=$2", hidden, giftID)
 	return err
+}
+
+// ---- Paddles ----
+
+func (s *Service) ListPaddles(ctx context.Context, momentID string) ([]Paddle, error) {
+	rows, err := s.db.Query(ctx, `SELECT p.id::text, p.paddle_number, p.contact_id::text, ct.display_name
+		FROM paddles p JOIN contacts ct ON ct.id=p.contact_id WHERE p.moment_id=$1 ORDER BY p.paddle_number`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Paddle{}
+	for rows.Next() {
+		var p Paddle
+		if err := rows.Scan(&p.ID, &p.PaddleNumber, &p.ContactID, &p.ContactName); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AssignPaddle maps a paddle number to a contact (resolving/creating by email when
+// no contact id is given). Re-assigning a number updates its holder.
+func (s *Service) AssignPaddle(ctx context.Context, momentID string, number int, contactID, email, first, last string) (*Paddle, error) {
+	if number <= 0 {
+		return nil, errors.New("paddle_number must be positive")
+	}
+	if contactID == "" {
+		if email == "" {
+			return nil, errors.New("contact_id or email required")
+		}
+		var err error
+		contactID, err = s.contacts.FindOrCreateByEmail(ctx, email, first, last, "")
+		if err != nil {
+			return nil, err
+		}
+	}
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO paddles (moment_id, paddle_number, contact_id)
+		VALUES ($1,$2,$3) ON CONFLICT (moment_id, paddle_number) DO UPDATE SET contact_id=EXCLUDED.contact_id
+		RETURNING id::text`, momentID, number, contactID).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	var p Paddle
+	err = s.db.QueryRow(ctx, `SELECT p.id::text, p.paddle_number, p.contact_id::text, ct.display_name
+		FROM paddles p JOIN contacts ct ON ct.id=p.contact_id WHERE p.id=$1`, id).Scan(
+		&p.ID, &p.PaddleNumber, &p.ContactID, &p.ContactName)
+	return &p, err
+}
+
+// LookupPaddle finds the holder of a paddle number (for the auctioneer).
+func (s *Service) LookupPaddle(ctx context.Context, momentID string, number int) (*Paddle, error) {
+	var p Paddle
+	err := s.db.QueryRow(ctx, `SELECT p.id::text, p.paddle_number, p.contact_id::text, ct.display_name
+		FROM paddles p JOIN contacts ct ON ct.id=p.contact_id WHERE p.moment_id=$1 AND p.paddle_number=$2`,
+		momentID, number).Scan(&p.ID, &p.PaddleNumber, &p.ContactID, &p.ContactName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *Service) DeletePaddle(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM paddles WHERE id=$1`, id)
+	return err
+}
+
+// ---- Text-to-give (inbound SMS) ----
+
+// TextGiftResult carries the SMS reply to send back plus what was recorded.
+type TextGiftResult struct {
+	Reply       string
+	Recorded    bool
+	AmountCents int64
+	MomentID    string
+	ContactID   string
+}
+
+// TextToGive processes an inbound SMS "KEYWORD [amount]". With an amount it records
+// a PLEDGE (no card on file over SMS — collected later) tied to the keyword's moment
+// and returns a confirmation reply; without one it prompts for an amount.
+func (s *Service) TextToGive(ctx context.Context, keyword, phone string, amountCents int64) (*TextGiftResult, error) {
+	var mid, name string
+	err := s.db.QueryRow(ctx, `SELECT id::text, name FROM fundraising_moments
+		WHERE lower(text_keyword)=lower($1) AND status <> 'ended'`, keyword).Scan(&mid, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &TextGiftResult{Reply: "Sorry, we didn't recognize that keyword. Text your event keyword and amount, e.g. GALA 100."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if amountCents <= 0 {
+		return &TextGiftResult{MomentID: mid, Reply: fmt.Sprintf("Reply with an amount to give to %s — e.g. text %s 100", name, keyword)}, nil
+	}
+	contactID, err := s.contacts.FindOrCreateByPhone(ctx, phone, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.RecordFloorGift(ctx, FloorGiftInput{MomentID: mid, ContactID: contactID, AmountCents: amountCents, Kind: "pledge"}, ""); err != nil {
+		return nil, err
+	}
+	return &TextGiftResult{
+		Recorded: true, AmountCents: amountCents, MomentID: mid, ContactID: contactID,
+		Reply: fmt.Sprintf("Thank you! Your %s pledge to %s is confirmed. We'll follow up to collect. 🎉", usd(amountCents), name),
+	}, nil
+}
+
+// usd formats integer cents as a human dollar string ($1,000 or $12.50).
+func usd(cents int64) string {
+	if cents%100 == 0 {
+		return fmt.Sprintf("$%d", cents/100)
+	}
+	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
 }

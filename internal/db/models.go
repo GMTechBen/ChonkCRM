@@ -529,6 +529,7 @@ type FundraisingMoment struct {
 	EndsAt          pgtype.Timestamptz `json:"ends_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	TextKeyword     *string            `json:"text_keyword"`
 }
 
 type GiftCard struct {
@@ -864,6 +865,14 @@ type P2pTeam struct {
 	GoalCents  int64              `json:"goal_cents"`
 	Slug       string             `json:"slug"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Paddle struct {
+	ID           pgtype.UUID        `json:"id"`
+	MomentID     pgtype.UUID        `json:"moment_id"`
+	PaddleNumber int32              `json:"paddle_number"`
+	ContactID    pgtype.UUID        `json:"contact_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type Payment struct {

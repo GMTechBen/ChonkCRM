@@ -80,6 +80,7 @@ type Deps struct {
 	Admin       *admin.Service
 	AI          *ai.Service
 	Bus         *eventbus.Bus
+	SMS         ports.SmsSender
 	Connectors  *connectors.Service
 	RecaptchaSecret string
 	CORSOrigins []string
@@ -148,6 +149,8 @@ func New(d Deps) (http.Handler, huma.API) {
 		// Raw SSE stream for gala displays (Huma handlers can't stream). Path lives
 		// under /public/* so corsMiddleware applies the wildcard origin.
 		mux.HandleFunc("GET /public/live/moments/{slug}/stream", d.Live.serveSSE)
+		// Inbound text-to-give SMS (provider posts form-encoded), mounted raw.
+		mux.HandleFunc("POST /public/sms/inbound", smsInboundHandler(d))
 		// Dedicated LISTEN/NOTIFY consumer for the process lifetime.
 		go d.Live.listen(context.Background())
 	}
@@ -155,6 +158,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)
 	handler = authMiddleware(d.Provider, d.APIKeys, handler)
+	handler = liveRateLimit(newRateLimiter(600, time.Minute), handler) // generous for gala venues (shared NAT)
 	handler = publicRateLimit(newRateLimiter(30, time.Minute), handler)
 	handler = corsMiddleware(d.CORSOrigins, handler)
 	handler = withRequestLogging(d.Log, handler)

@@ -57,14 +57,16 @@ function NewMomentDialog() {
   const [campaignId, setCampaignId] = useState("");
   const [pool, setPool] = useState("");
   const [mult, setMult] = useState("1");
+  const [keyword, setKeyword] = useState("");
   const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: api.fundraising.campaigns, enabled: open });
 
   const create = useMutation({
     mutationFn: () => api.live.createMoment({
       name, slug: slug || slugify(name), campaign_id: campaignId,
       match_pool_cents: Math.round(parseFloat(pool || "0") * 100), match_multiplier: parseFloat(mult || "1"),
+      text_keyword: keyword.trim() || undefined,
     }),
-    onSuccess: () => { toast.success("Live event created"); qc.invalidateQueries({ queryKey: ["moments"] }); setOpen(false); setName(""); setSlug(""); setCampaignId(""); setPool(""); setMult("1"); },
+    onSuccess: () => { toast.success("Live event created"); qc.invalidateQueries({ queryKey: ["moments"] }); setOpen(false); setName(""); setSlug(""); setCampaignId(""); setPool(""); setMult("1"); setKeyword(""); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
 
@@ -87,6 +89,7 @@ function NewMomentDialog() {
             <div><Label>Match pool ($)</Label><Input type="number" min="0" value={pool} onChange={(e) => setPool(e.target.value)} placeholder="0" /></div>
             <div><Label>Match multiplier</Label><Input type="number" min="1" step="1" value={mult} onChange={(e) => setMult(e.target.value)} /></div>
           </div>
+          <div><Label>Text-to-give keyword</Label><Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="GALA (donors text “GALA 100”)" /></div>
         </div>
         <DialogFooter>
           <Button disabled={!name || !campaignId || create.isPending} onClick={() => create.mutate()}>{create.isPending ? "Creating…" : "Create"}</Button>
@@ -145,7 +148,10 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
           <RecordGift moment={m} onDone={invalidate} />
           <ModerationFeed moment={m} onChange={invalidate} />
         </div>
-        <LevelsPanel moment={m} onChange={invalidate} />
+        <div className="space-y-6">
+          <LevelsPanel moment={m} onChange={invalidate} />
+          <PaddlesPanel moment={m} />
+        </div>
       </div>
     </Layout>
   );
@@ -170,18 +176,21 @@ function RecordGift({ moment, onDone }: { moment: LiveMoment; onDone: () => void
   const [kind, setKind] = useState("pledge");
   const [levelId, setLevelId] = useState("");
   const [anon, setAnon] = useState(false);
+  const [paddle, setPaddle] = useState("");
   const [saving, setSaving] = useState(false);
+  const paddleNum = parseInt(paddle || "0", 10);
 
   // Offline-resilient send: queued to localStorage and retried if the network drops.
   const queue = useGiftQueue(moment.id, (g: QueuedGift) => api.live.recordGift(moment.id, g).then(() => onDone()));
 
-  const reset = () => { setAmount(""); setEmail(""); setFirst(""); setLast(""); setLevelId(""); setAnon(false); };
+  const reset = () => { setAmount(""); setEmail(""); setFirst(""); setLast(""); setLevelId(""); setAnon(false); setPaddle(""); };
 
   const submit = async () => {
     const gift: QueuedGift = {
-      email, first_name: first, last_name: last,
+      email: email || undefined, first_name: first, last_name: last,
       amount_cents: Math.round(parseFloat(amount || "0") * 100),
       kind, level_id: levelId || undefined, anonymous: anon,
+      paddle_number: paddleNum > 0 ? paddleNum : undefined,
     };
     setSaving(true);
     try {
@@ -221,11 +230,12 @@ function RecordGift({ moment, onDone }: { moment: LiveMoment; onDone: () => void
           ))}
         </div>
         <div><Label>Amount ($)</Label><Input type="number" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1000" /></div>
+        <div><Label>Paddle # <span className="text-muted-foreground">(auctioneer — resolves the donor)</span></Label><Input type="number" min="0" value={paddle} onChange={(e) => setPaddle(e.target.value)} placeholder="e.g. 42" /></div>
         <div className="grid grid-cols-2 gap-3">
           <div><Label>First name</Label><Input value={first} onChange={(e) => setFirst(e.target.value)} /></div>
           <div><Label>Last name</Label><Input value={last} onChange={(e) => setLast(e.target.value)} /></div>
         </div>
-        <div><Label>Email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="donor@example.com" /></div>
+        <div><Label>Email {paddleNum > 0 && <span className="text-muted-foreground">(optional with paddle)</span>}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="donor@example.com" /></div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label>Type</Label>
@@ -250,7 +260,7 @@ function RecordGift({ moment, onDone }: { moment: LiveMoment; onDone: () => void
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} /> Anonymous (hide donor name on screen)
         </label>
-        <Button className="w-full" size="lg" disabled={!amount || !email || saving} onClick={submit}>
+        <Button className="w-full" size="lg" disabled={!amount || (!email && paddleNum <= 0) || saving} onClick={submit}>
           <Radio className="h-4 w-4" /> {saving ? "Recording…" : "Record gift"}
         </Button>
       </CardContent>
@@ -318,6 +328,70 @@ function LevelsPanel({ moment, onChange }: { moment: LiveMoment; onChange: () =>
             <Input type="number" min="0" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Target qty" />
           </div>
           <Button variant="outline" className="w-full" disabled={!label || !amount || add.isPending} onClick={() => add.mutate()}><Plus className="h-4 w-4" /> Add level</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PaddlesPanel({ moment }: { moment: LiveMoment }) {
+  const qc = useQueryClient();
+  const paddles = useQuery({ queryKey: ["paddles", moment.id], queryFn: () => api.live.paddles(moment.id) });
+  const [num, setNum] = useState("");
+  const [email, setEmail] = useState("");
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const [lookupNum, setLookupNum] = useState("");
+  const [found, setFound] = useState<string | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["paddles", moment.id] });
+  const assign = useMutation({
+    mutationFn: () => api.live.assignPaddle(moment.id, { paddle_number: parseInt(num, 10), email, first_name: first, last_name: last }),
+    onSuccess: () => { setNum(""); setEmail(""); setFirst(""); setLast(""); refresh(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const remove = useMutation({ mutationFn: (id: string) => api.live.deletePaddle(id), onSuccess: refresh });
+
+  const lookup = async () => {
+    setFound(null);
+    try {
+      const p = await api.live.lookupPaddle(moment.id, parseInt(lookupNum, 10));
+      setFound(`#${p.paddle_number} → ${p.contact_name}`);
+    } catch {
+      setFound("No paddle with that number");
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Paddles · auctioneer lookup</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex gap-2">
+          <Input type="number" min="1" value={lookupNum} onChange={(e) => setLookupNum(e.target.value)} placeholder="Look up paddle #" />
+          <Button variant="outline" disabled={!lookupNum} onClick={lookup}>Find</Button>
+        </div>
+        {found && <p className="text-sm font-medium">{found}</p>}
+
+        <div className="max-h-40 space-y-1.5 overflow-auto">
+          {(paddles.data ?? []).map((p) => (
+            <div key={p.id} className="flex items-center justify-between rounded-lg border p-2 text-sm">
+              <span><span className="font-medium">#{p.paddle_number}</span> · {p.contact_name}</span>
+              <button onClick={() => remove.mutate(p.id)} className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+            </div>
+          ))}
+          {(paddles.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">No paddles assigned.</p>}
+        </div>
+
+        <div className="space-y-2 border-t pt-3">
+          <div className="grid grid-cols-3 gap-2">
+            <Input type="number" min="1" value={num} onChange={(e) => setNum(e.target.value)} placeholder="#" />
+            <Input className="col-span-2" value={first} onChange={(e) => setFirst(e.target.value)} placeholder="First" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Input value={last} onChange={(e) => setLast(e.target.value)} placeholder="Last" />
+            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
+          </div>
+          <Button variant="outline" className="w-full" disabled={!num || !email || assign.isPending} onClick={() => assign.mutate()}><Plus className="h-4 w-4" /> Assign paddle</Button>
         </div>
       </CardContent>
     </Card>

@@ -101,6 +101,36 @@ func (s *Service) FindOrCreateByEmail(ctx context.Context, email, first, last, c
 	return c.ID, nil
 }
 
+// FindOrCreateByPhone returns the id of the contact owning the phone number,
+// creating a new person contact if none exists. Used by text-to-give (SMS), where
+// the sender's number is the only identifier.
+func (s *Service) FindOrCreateByPhone(ctx context.Context, phone, first, last string) (string, error) {
+	var id string
+	err := s.db.QueryRow(ctx,
+		`SELECT c.id::text FROM phones p JOIN contacts c ON c.id=p.contact_id
+		 WHERE p.number_e164=$1 AND c.deleted_at IS NULL
+		 ORDER BY c.created_at LIMIT 1`, phone).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	in := Input{Kind: "person", Source: strPtr("sms"),
+		Phones: &[]Phone{{NumberE164: phone, IsPrimary: true}}}
+	if first != "" {
+		in.FirstName = &first
+	}
+	if last != "" {
+		in.LastName = &last
+	}
+	if first == "" && last == "" {
+		in.DisplayName = &phone
+	}
+	c, err := s.Create(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	return c.ID, nil
+}
+
 func strPtr(s string) *string { return &s }
 
 type fieldDef struct {

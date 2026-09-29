@@ -75,6 +75,7 @@ func run() error {
 		Admin:       providers.Admin,
 		AI:          providers.AI,
 		Bus:         providers.Bus,
+		SMS:         providers.SMS,
 		Connectors:  providers.Connectors,
 		RecaptchaSecret: cfg.RecaptchaSecret,
 		CORSOrigins: cfg.CORSOrigins,
