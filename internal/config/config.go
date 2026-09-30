@@ -45,6 +45,12 @@ type Config struct {
 	StripeSecretKey string
 	RecaptchaSecret string
 
+	// Cloudflare Turnstile CAPTCHA for public forms. Secret verifies tokens
+	// server-side; sitekey is served to the frontend to render the widget. Empty =
+	// disabled (pass-through) for local dev.
+	TurnstileSecret  string
+	TurnstileSitekey string
+
 	// Twilio SMS (SMS_ADAPTER=twilio) — text-to-give confirmations + outbid alerts.
 	TwilioAccountSID string
 	TwilioAuthToken  string
@@ -101,6 +107,8 @@ func Load() (Config, error) {
 		TwilioAccountSID:   getenv("TWILIO_ACCOUNT_SID", ""),
 		TwilioAuthToken:    getenv("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:         getenv("TWILIO_FROM", ""),
+		TurnstileSecret:    getenv("TURNSTILE_SECRET", ""),
+		TurnstileSitekey:   getenv("TURNSTILE_SITEKEY", ""),
 		AIBaseURL:          getenv("AI_BASE_URL", ""),
 		AIAPIKey:           getenv("AI_API_KEY", ""),
 		AIAuthScheme:       getenv("AI_AUTH_SCHEME", "Bearer"),

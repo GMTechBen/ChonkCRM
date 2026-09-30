@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api, money } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +22,15 @@ export function PublicDonate() {
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
   const [giftCode, setGiftCode] = useState("");
+  const [captcha, setCaptcha] = useState("");
+  const captchaRequired = useCaptchaRequired();
   const donate = useMutation({
     mutationFn: () => api.publicGiving.donate({
       page_slug: slug, email, first_name: first, last_name: last,
       amount_cents: custom ? Math.round(parseFloat(custom) * 100) : amount,
       recurring, frequency: recurring ? "month" : undefined,
       gift_card_code: giftCode.trim() || undefined,
+      captcha_token: captcha || undefined,
     }),
   });
 
@@ -76,8 +80,9 @@ export function PublicDonate() {
         <div><Label>Email *</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         <div><Label>Gift card code (optional)</Label><Input value={giftCode} onChange={(e) => setGiftCode(e.target.value.toUpperCase())} placeholder="CHONK-XXXX-XXXX-XXXX" className="font-mono" /></div>
 
+        <Turnstile onToken={setCaptcha} action="donate" />
         {donate.isError && <p className="text-sm text-destructive">{donate.error instanceof Error ? donate.error.message : "Something went wrong."}</p>}
-        <Button className="w-full" size="lg" disabled={!email || effective <= 0 || donate.isPending} onClick={() => donate.mutate()}>
+        <Button className="w-full" size="lg" disabled={!email || effective <= 0 || donate.isPending || (captchaRequired && !captcha)} onClick={() => donate.mutate()}>
           {donate.isPending ? "Processing…" : `Donate ${money(effective)}${recurring ? "/mo" : ""}`}
         </Button>
         <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>

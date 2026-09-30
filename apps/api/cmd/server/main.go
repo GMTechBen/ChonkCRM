@@ -78,8 +78,12 @@ func run() error {
 		AI:          providers.AI,
 		Bus:         providers.Bus,
 		SMS:         providers.SMS,
+		Mail:        providers.Mail,
+		MailFrom:    cfg.MailFrom,
 		Connectors:  providers.Connectors,
 		RecaptchaSecret: cfg.RecaptchaSecret,
+		TurnstileSecret: cfg.TurnstileSecret,
+		TurnstileSitekey: cfg.TurnstileSitekey,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 

@@ -483,3 +483,25 @@ func (s *Service) Settlement(ctx context.Context, momentID string) ([]WinnerStat
 	}
 	return out, nil
 }
+
+// VoidBid removes a bid (mistaken or griefing) from an OPEN item and returns the
+// item's moment id so the caller can refresh displays. The recomputed high bid
+// follows automatically. Voiding is blocked once an item is closed/sold.
+func (s *Service) VoidBid(ctx context.Context, bidID string) (string, error) {
+	var itemID, status, momentID string
+	err := s.db.QueryRow(ctx, `SELECT i.id::text, i.status, i.moment_id::text
+		FROM auction_bids b JOIN auction_items i ON i.id=b.item_id WHERE b.id=$1`, bidID).Scan(&itemID, &status, &momentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if status != "open" {
+		return "", ErrNotOpen
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM auction_bids WHERE id=$1`, bidID); err != nil {
+		return "", err
+	}
+	return momentID, nil
+}

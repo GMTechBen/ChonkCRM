@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/livegiving"
+	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
 )
 
 func liveErr(err error) error {
@@ -254,6 +255,47 @@ func registerLiveGiving(api huma.API, d Deps) {
 			return &struct{ Body livegiving.Report }{Body: *r}, nil
 		})
 
+	// ---- Admin: batch-collect outstanding pledges (settlement cashier step) ----
+	huma.Register(api, huma.Operation{OperationID: "collect-moment", Method: http.MethodPost, Path: "/fundraising-moments/{id}/collect",
+		Summary: "Record payment for outstanding pledges (batch)", Tags: []string{"live-giving"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id" format:"uuid"`
+			Body struct {
+				ContactIDs []string `json:"contact_ids,omitempty"`
+				Method     string   `json:"method,omitempty"` // card|cash|check|...
+			}
+		}) (*struct {
+			Body struct {
+				Collected  int   `json:"collected"`
+				TotalCents int64 `json:"total_cents"`
+			}
+		}, error) {
+			p, err := requirePermission(ctx, "donations.write")
+			if err != nil {
+				return nil, err
+			}
+			actor := ""
+			if p != nil {
+				actor = p.SubjectID
+			}
+			n, cents, err := d.LiveGiving.Collect(ctx, in.ID, in.Body.ContactIDs, in.Body.Method, actor)
+			if err != nil {
+				return nil, err
+			}
+			out := &struct {
+				Body struct {
+					Collected  int   `json:"collected"`
+					TotalCents int64 `json:"total_cents"`
+				}
+			}{}
+			out.Body.Collected = n
+			out.Body.TotalCents = cents
+			if d.Live != nil {
+				d.Live.notify(ctx, in.ID)
+			}
+			return out, nil
+		})
+
 	// ---- Admin: moderation feed (includes hidden + real names) ----
 	huma.Register(api, huma.Operation{OperationID: "moment-feed", Method: http.MethodGet, Path: "/fundraising-moments/{id}/feed",
 		Summary: "Recent gifts for moderation (includes hidden)", Tags: []string{"live-giving"}, Security: sec()},
@@ -302,9 +344,10 @@ func registerLiveGiving(api huma.API, d Deps) {
 				Email       string `json:"email"`
 				FirstName   string `json:"first_name,omitempty"`
 				LastName    string `json:"last_name,omitempty"`
-				AmountCents int64  `json:"amount_cents"`
-				LevelID     string `json:"level_id,omitempty"`
-				Anonymous   bool   `json:"anonymous,omitempty"`
+				AmountCents  int64  `json:"amount_cents"`
+				LevelID      string `json:"level_id,omitempty"`
+				Anonymous    bool   `json:"anonymous,omitempty"`
+				CaptchaToken string `json:"captcha_token,omitempty"`
 			}
 		}) (*struct {
 			Body struct {
@@ -312,6 +355,9 @@ func registerLiveGiving(api huma.API, d Deps) {
 				AmountCents int64  `json:"amount_cents"`
 			}
 		}, error) {
+			if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+				return nil, huma.Error400BadRequest("captcha verification failed")
+			}
 			if in.Body.AmountCents <= 0 || in.Body.AmountCents > maxPublicGiftCents {
 				return nil, huma.Error422UnprocessableEntity("amount out of range")
 			}

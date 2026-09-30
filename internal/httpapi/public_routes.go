@@ -15,6 +15,25 @@ import (
 )
 
 func registerPublic(api huma.API, d Deps) {
+	// Public runtime config — the frontend reads the Turnstile sitekey (empty when
+	// CAPTCHA is disabled) to decide whether to render the widget.
+	huma.Register(api, huma.Operation{
+		OperationID: "public-config", Method: http.MethodGet, Path: "/public/config",
+		Summary: "Public runtime config", Tags: []string{"public"},
+	}, func(ctx context.Context, _ *struct{}) (*struct {
+		Body struct {
+			TurnstileSitekey string `json:"turnstile_sitekey"`
+		}
+	}, error) {
+		out := &struct {
+			Body struct {
+				TurnstileSitekey string `json:"turnstile_sitekey"`
+			}
+		}{}
+		out.Body.TurnstileSitekey = d.TurnstileSitekey
+		return out, nil
+	})
+
 	// ---- Public reads ----
 	huma.Register(api, huma.Operation{
 		OperationID: "public-donation-page", Method: http.MethodGet, Path: "/public/donation-pages/{slug}",
@@ -92,7 +111,7 @@ func registerPublic(api huma.API, d Deps) {
 			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct{ Body publicgiving.DonateResult }, error) {
-		if !captcha.Verify(ctx, d.RecaptchaSecret, in.Body.CaptchaToken, "") {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
 			return nil, huma.Error400BadRequest("captcha verification failed")
 		}
 		// Resolve an optional gift card to a credit that offsets the amount charged.

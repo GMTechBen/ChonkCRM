@@ -481,9 +481,10 @@ export const api = {
     submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
+  publicConfig: () => get<{ turnstile_sitekey: string }>("/public/config"),
   publicGiving: {
     page: (slug: string) => get<PublicDonationPage>(`/public/donation-pages/${slug}`),
-    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string }) =>
+    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string; captcha_token?: string }) =>
       post<DonateResult>("/public/donations", body),
   },
   publicEvents: {
@@ -680,8 +681,10 @@ export const api = {
     lookupPaddle: (momentId: string, number: number) => get<Paddle>(`/fundraising-moments/${momentId}/paddles/${number}`),
     deletePaddle: (id: string) => del<void>(`/paddles/${id}`),
     settlement: (momentId: string) => get<WinnerStatement[]>(`/fundraising-moments/${momentId}/settlement`),
+    collect: (momentId: string, body: { contact_ids?: string[]; method?: string }) =>
+      post<{ collected: number; total_cents: number }>(`/fundraising-moments/${momentId}/collect`, body),
     snapshot: (slug: string) => get<LiveSnapshot>(`/public/live/moments/${slug}`),
-    give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean }) =>
+    give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean; captcha_token?: string }) =>
       post<{ status: string; amount_cents: number }>(`/public/live/moments/${slug}/give`, body),
     streamUrl: (slug: string) => `${BASE}/public/live/moments/${slug}/stream`,
   },
@@ -696,8 +699,10 @@ export const api = {
       post<AuctionItem>(`/auction-items/${id}/sell`, body),
     publicItems: (slug: string) => get<AuctionItem[]>(`/public/live/moments/${slug}/auction`),
     publicItem: (id: string) => get<AuctionItem>(`/public/live/auction-items/${id}`),
-    bid: (id: string, body: { email?: string; phone?: string; first_name?: string; last_name?: string; amount_cents: number }) =>
+    bid: (id: string, body: { email?: string; phone?: string; first_name?: string; last_name?: string; amount_cents: number; captcha_token?: string }) =>
       post<BidResult>(`/public/live/auction-items/${id}/bids`, body),
+    voidBid: (bidId: string) => del<void>(`/auction-bids/${bidId}`),
+    emailStatements: (momentId: string) => post<{ sent: number }>(`/fundraising-moments/${momentId}/email-statements`, {}),
   },
   commerce: {
     products: () => get<Product[]>("/products"),

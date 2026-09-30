@@ -84,8 +84,12 @@ type Deps struct {
 	AI          *ai.Service
 	Bus         *eventbus.Bus
 	SMS         ports.SmsSender
+	Mail        ports.Mailer
+	MailFrom    string
 	Connectors  *connectors.Service
 	RecaptchaSecret string
+	TurnstileSecret string
+	TurnstileSitekey string
 	CORSOrigins []string
 }
 

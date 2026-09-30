@@ -797,3 +797,51 @@ func (s *Service) MomentReport(ctx context.Context, momentID string) (*Report, e
 
 	return r, nil
 }
+
+// Collect settles outstanding pledges for a moment in one batch (the gala cashier
+// step): it records a payment for every pending installment, optionally limited to
+// specific donors. Returns how many installments were paid and the total collected.
+func (s *Service) Collect(ctx context.Context, momentID string, contactIDs []string, method, actorID string) (int, int64, error) {
+	if method == "" {
+		method = "card"
+	}
+	query := `SELECT pi.pledge_id::text, pi.id::text, pi.amount_cents
+		FROM pledge_installments pi JOIN pledges p ON p.id=pi.pledge_id
+		WHERE p.fundraising_moment_id=$1 AND pi.status='pending'`
+	args := []any{momentID}
+	if len(contactIDs) > 0 {
+		query += ` AND p.contact_id = ANY($2)`
+		args = append(args, contactIDs)
+	}
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return 0, 0, err
+	}
+	type due struct {
+		pledgeID, instID string
+		amount           int64
+	}
+	var list []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.pledgeID, &d.instID, &d.amount); err != nil {
+			rows.Close()
+			return 0, 0, err
+		}
+		list = append(list, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	var n int
+	var cents int64
+	for _, d := range list {
+		if err := s.pl.Pay(ctx, d.pledgeID, d.instID, method, actorID); err != nil {
+			continue // best-effort batch: skip a failed charge, keep collecting the rest
+		}
+		n++
+		cents += d.amount
+	}
+	return n, cents, nil
+}

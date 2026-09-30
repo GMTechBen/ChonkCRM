@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api, money } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,10 +23,12 @@ export function LiveGive() {
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
   const [anon, setAnon] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  const captchaRequired = useCaptchaRequired();
 
   const cents = custom ? Math.round(parseFloat(custom) * 100) : amount;
   const give = useMutation({
-    mutationFn: () => api.live.give(slug, { email, first_name: first, last_name: last, amount_cents: cents, level_id: levelId || undefined, anonymous: anon }),
+    mutationFn: () => api.live.give(slug, { email, first_name: first, last_name: last, amount_cents: cents, level_id: levelId || undefined, anonymous: anon, captcha_token: captcha || undefined }),
   });
 
   if (give.isSuccess) return <PublicShell><PublicSuccess title="Thank you for your gift!" note="Watch the big screen — your gift is on it now." /></PublicShell>;
@@ -69,8 +72,9 @@ export function LiveGive() {
           <input type="checkbox" checked={anon} onChange={(e) => setAnon(e.target.checked)} /> Give anonymously (hide my name on screen)
         </label>
 
+        <Turnstile onToken={setCaptcha} action="give" />
         {give.isError && <p className="text-sm text-destructive">{give.error instanceof Error ? give.error.message : "Something went wrong."}</p>}
-        <Button className="w-full" size="lg" disabled={!email || cents <= 0 || give.isPending} onClick={() => give.mutate()}>
+        <Button className="w-full" size="lg" disabled={!email || cents <= 0 || give.isPending || (captchaRequired && !captcha)} onClick={() => give.mutate()}>
           {give.isPending ? "Giving…" : cents > 0 ? `Give ${money(cents)}` : "Choose an amount"}
         </Button>
         <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>

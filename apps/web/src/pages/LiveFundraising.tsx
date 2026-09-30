@@ -163,9 +163,10 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
             <Button key={s} size="sm" variant={m.status === s ? "default" : "outline"} onClick={() => setStatus.mutate(s)} className="capitalize">{s}</Button>
           ))}
           <DisplaySettings moment={m} onSaved={invalidate} />
-          <ReportDialog moment={m} />
+          <ReportDialog moment={m} onChange={invalidate} />
           <SettlementDialog moment={m} />
-          <a href={displayUrl} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" /> Open display</Button></a>
+          <a href={displayUrl} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" /> Display</Button></a>
+          <a href={`/live/${m.slug}/board`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><Gavel className="h-4 w-4" /> Auction board</Button></a>
         </div>
       </div>
 
@@ -475,6 +476,7 @@ function AuctionPanel({ moment, onChange }: { moment: LiveMoment; onChange: () =
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {it.status === "open" && it.bid_count > 0 && <BidsDialog item={it} onChange={refresh} />}
                 {it.status === "open" && it.category === "silent" && (
                   <Button size="sm" variant="outline" onClick={() => close.mutate(it.id)} disabled={close.isPending}>Close & award</Button>
                 )}
@@ -617,10 +619,21 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
-function ReportDialog({ moment }: { moment: LiveMoment }) {
+function ReportDialog({ moment, onChange }: { moment: LiveMoment; onChange: () => void }) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const report = useQuery({ queryKey: ["moment-report", moment.id], queryFn: () => api.live.report(moment.id), enabled: open });
   const r = report.data;
+
+  const collect = useMutation({
+    mutationFn: () => api.live.collect(moment.id, { method: "card" }),
+    onSuccess: (res) => {
+      toast.success(`Collected ${money(res.total_cents)} across ${res.collected} pledge${res.collected === 1 ? "" : "s"}`);
+      qc.invalidateQueries({ queryKey: ["moment-report", moment.id] });
+      onChange();
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
 
   const downloadCsv = () => {
     if (!r) return;
@@ -646,9 +659,12 @@ function ReportDialog({ moment }: { moment: LiveMoment }) {
             </div>
 
             <div>
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">Outstanding to collect — {money(r.outstanding_cents)} ({r.outstanding.length})</h3>
-                <Button size="sm" variant="outline" disabled={r.outstanding.length === 0} onClick={downloadCsv}>Download CSV</Button>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={r.outstanding.length === 0} onClick={downloadCsv}>CSV</Button>
+                  <Button size="sm" disabled={r.outstanding.length === 0 || collect.isPending} onClick={() => collect.mutate()}>{collect.isPending ? "Collecting…" : "Collect all"}</Button>
+                </div>
               </div>
               <div className="space-y-1">
                 {r.outstanding.map((o) => (
@@ -687,6 +703,12 @@ function SettlementDialog({ moment }: { moment: LiveMoment }) {
   const winners = st.data ?? [];
   const grand = winners.reduce((s, w) => s + w.total_cents, 0);
 
+  const email = useMutation({
+    mutationFn: () => api.auction.emailStatements(moment.id),
+    onSuccess: (res) => toast.success(`Emailed ${res.sent} statement${res.sent === 1 ? "" : "s"}`),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+
   const downloadCsv = () => {
     const rows = [["Winner", "Email", "Phone", "Items", "Total"],
       ...winners.map((w) => [w.name, w.email, w.phone, w.items.map((i) => i.name).join("; "), (w.total_cents / 100).toFixed(2)])];
@@ -705,9 +727,12 @@ function SettlementDialog({ moment }: { moment: LiveMoment }) {
           <p className="text-sm text-muted-foreground">No sold items yet.</p>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-muted-foreground">{winners.length} winner{winners.length === 1 ? "" : "s"} · {money(grand)} total</p>
-              <Button size="sm" variant="outline" onClick={downloadCsv}>Download CSV</Button>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={downloadCsv}>CSV</Button>
+                <Button size="sm" disabled={email.isPending} onClick={() => email.mutate()}>{email.isPending ? "Sending…" : "Email statements"}</Button>
+              </div>
             </div>
             {winners.map((w) => (
               <div key={w.contact_id} className="rounded-lg border p-3">
@@ -724,6 +749,37 @@ function SettlementDialog({ moment }: { moment: LiveMoment }) {
             ))}
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function BidsDialog({ item, onChange }: { item: AuctionItem; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const detail = useQuery({ queryKey: ["auction-item", item.id], queryFn: () => api.auction.item(item.id), enabled: open });
+  const voidBid = useMutation({
+    mutationFn: (bidId: string) => api.auction.voidBid(bidId),
+    onSuccess: () => { toast.success("Bid voided"); detail.refetch(); onChange(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const bids = detail.data?.bids ?? [];
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="ghost">Bids ({item.bid_count})</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Bids — {item.name}</DialogTitle></DialogHeader>
+        <div className="space-y-1">
+          {bids.map((b) => (
+            <div key={b.id} className="flex items-center justify-between rounded border p-2 text-sm">
+              <span>{b.contact_name} <span className="text-muted-foreground">{b.source}</span></span>
+              <span className="flex items-center gap-3">
+                <span className="font-medium tabular-nums">{money(b.amount_cents)}</span>
+                <button title="Void bid" onClick={() => voidBid.mutate(b.id)} className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+              </span>
+            </div>
+          ))}
+          {bids.length === 0 && <p className="text-sm text-muted-foreground">No bids.</p>}
+        </div>
       </DialogContent>
     </Dialog>
   );

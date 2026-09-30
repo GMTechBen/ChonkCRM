@@ -3,12 +3,34 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/auction"
+	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
+	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
 )
+
+// statementHTML renders a winner's auction statement email.
+func statementHTML(w auction.WinnerStatement) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "<p>Hi %s,</p><p>Thank you for supporting Chonk’s trails! Here are the items you won:</p><ul>", w.Name)
+	for _, it := range w.Items {
+		fmt.Fprintf(&b, "<li>%s — %s</li>", it.Name, dollars(it.AmountCents))
+	}
+	fmt.Fprintf(&b, "</ul><p><strong>Total: %s</strong></p><p>We’ll be in touch about pickup and payment. Thank you!</p>", dollars(w.TotalCents))
+	return b.String()
+}
+
+func dollars(cents int64) string {
+	if cents%100 == 0 {
+		return fmt.Sprintf("$%d", cents/100)
+	}
+	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+}
 
 func auctionErr(err error) error {
 	if errors.Is(err, auction.ErrNotFound) {
@@ -158,6 +180,64 @@ func registerAuction(api huma.API, d Deps) {
 			return &struct{ Body auction.Lot }{Body: *it}, nil
 		})
 
+	// ---- Admin: void a bid (mistaken / griefing) ----
+	huma.Register(api, huma.Operation{OperationID: "void-bid", Method: http.MethodDelete, Path: "/auction-bids/{id}",
+		Summary: "Void a bid on an open item", Tags: []string{"auction"}, Security: sec(), DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			if _, err := requirePermission(ctx, "donations.write"); err != nil {
+				return nil, err
+			}
+			momentID, err := d.Auction.VoidBid(ctx, in.ID)
+			if err != nil {
+				return nil, auctionErr(err)
+			}
+			pushMoment(ctx, d, momentID)
+			return nil, nil
+		})
+
+	// ---- Admin: email settlement statements to winners ----
+	huma.Register(api, huma.Operation{OperationID: "email-statements", Method: http.MethodPost, Path: "/fundraising-moments/{id}/email-statements",
+		Summary: "Email each auction winner their statement", Tags: []string{"auction"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct {
+			Body struct {
+				Sent int `json:"sent"`
+			}
+		}, error) {
+			if _, err := requirePermission(ctx, "donations.write"); err != nil {
+				return nil, err
+			}
+			winners, err := d.Auction.Settlement(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			sent := 0
+			for _, w := range winners {
+				if w.Email == "" || d.Mail == nil {
+					continue
+				}
+				if err := d.Mail.Send(ctx, ports.Email{
+					From: d.MailFrom, To: []string{w.Email},
+					Subject: "Your auction items — Chonk Cat Collective",
+					HTML:    statementHTML(w),
+				}); err != nil {
+					d.Log.Warn("statement email", "err", err)
+					continue
+				}
+				sent++
+			}
+			out := &struct {
+				Body struct {
+					Sent int `json:"sent"`
+				}
+			}{}
+			out.Body.Sent = sent
+			return out, nil
+		})
+
 	// ---- Admin: settlement (per-winner statements) ----
 	huma.Register(api, huma.Operation{OperationID: "auction-settlement", Method: http.MethodGet, Path: "/fundraising-moments/{id}/settlement",
 		Summary: "Auction settlement grouped by winner", Tags: []string{"auction"}, Security: sec()},
@@ -210,11 +290,15 @@ func registerAuction(api huma.API, d Deps) {
 			Body struct {
 				Email       string `json:"email,omitempty"`
 				Phone       string `json:"phone,omitempty"`
-				FirstName   string `json:"first_name,omitempty"`
-				LastName    string `json:"last_name,omitempty"`
-				AmountCents int64  `json:"amount_cents"`
+				FirstName    string `json:"first_name,omitempty"`
+				LastName     string `json:"last_name,omitempty"`
+				AmountCents  int64  `json:"amount_cents"`
+				CaptchaToken string `json:"captcha_token,omitempty"`
 			}
 		}) (*struct{ Body auction.BidResult }, error) {
+			if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+				return nil, huma.Error400BadRequest("captcha verification failed")
+			}
 			if in.Body.AmountCents <= 0 || in.Body.AmountCents > maxPublicBidCents {
 				return nil, huma.Error422UnprocessableEntity("bid amount out of range")
 			}
