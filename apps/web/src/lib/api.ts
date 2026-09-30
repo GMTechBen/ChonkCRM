@@ -35,6 +35,20 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+// uploadImage POSTs a file (multipart) to the staff upload endpoint and returns an
+// absolute URL usable by the public display/bidding pages (different origin).
+export async function uploadImage(file: File): Promise<{ key: string; url: string }> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const headers = new Headers();
+  const t = token.get();
+  if (t) headers.set("Authorization", `Bearer ${t}`);
+  const res = await fetch(`${BASE}/uploads`, { method: "POST", body: fd, headers });
+  if (!res.ok) throw new Error((await res.text()) || "upload failed");
+  const b = (await res.json()) as { key: string; url: string };
+  return { key: b.key, url: b.url.startsWith("http") ? b.url : `${BASE}${b.url}` };
+}
+
 const get = <T>(p: string) => request<T>(p);
 const post = <T>(p: string, body: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(body) });
 const patch = <T>(p: string, body: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(body) });
@@ -329,7 +343,14 @@ export interface LiveMoment {
   id: string; slug: string; name: string; campaign_id: string; event_id?: string; fund_id?: string;
   status: string; match_pool_cents: number; match_multiplier: number; text_keyword?: string;
   starts_at?: string; ends_at?: string; levels?: GivingLevel[];
+  goal_cents?: number; raised_cents?: number;
 }
+export interface DisplayTheme {
+  accent?: string; headline?: string; subhead?: string;
+  bg_color?: string; bg_image?: string; font?: string; text_color?: string; card_color?: string;
+}
+export interface WinItem { name: string; amount_cents: number }
+export interface WinnerStatement { contact_id: string; name: string; email: string; phone: string; items: WinItem[]; total_cents: number }
 export interface Paddle { id: string; paddle_number: number; contact_id: string; contact_name: string }
 export interface AuctionBid { id: string; contact_id: string; contact_name: string; amount_cents: number; source: string; created_at: string }
 export interface AuctionItem {
@@ -347,7 +368,7 @@ export interface LiveSnapshot {
   raised_cents: number; paid_cents: number; committed_cents: number; gift_count: number; donor_count: number;
   match_pool_cents: number; match_multiplier: number; matched_cents: number; total_with_match_cents: number;
   levels: LiveLevelProgress[]; recent: LiveGiftLine[]; leaders: LiveLeaderLine[];
-  chapter_leaders: LiveLeaderLine[]; config?: { accent?: string; headline?: string; subhead?: string } & Record<string, unknown>;
+  chapter_leaders: LiveLeaderLine[]; config?: DisplayTheme & Record<string, unknown>;
   updated_at: string;
 }
 export interface OutstandingRow { contact_id: string; name: string; email: string; phone: string; amount_cents: number }
@@ -658,6 +679,7 @@ export const api = {
       post<Paddle>(`/fundraising-moments/${momentId}/paddles`, body),
     lookupPaddle: (momentId: string, number: number) => get<Paddle>(`/fundraising-moments/${momentId}/paddles/${number}`),
     deletePaddle: (id: string) => del<void>(`/paddles/${id}`),
+    settlement: (momentId: string) => get<WinnerStatement[]>(`/fundraising-moments/${momentId}/settlement`),
     snapshot: (slug: string) => get<LiveSnapshot>(`/public/live/moments/${slug}`),
     give: (slug: string, body: { email: string; first_name?: string; last_name?: string; amount_cents: number; level_id?: string; anonymous?: boolean }) =>
       post<{ status: string; amount_cents: number }>(`/public/live/moments/${slug}/give`, body),

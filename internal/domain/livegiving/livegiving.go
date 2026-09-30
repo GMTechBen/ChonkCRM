@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,9 @@ type Moment struct {
 	StartsAt        *time.Time `json:"starts_at,omitempty"`
 	EndsAt          *time.Time `json:"ends_at,omitempty"`
 	Levels          []GivingLevel    `json:"levels,omitempty"`
+	// Populated by ListMoments for the events list/history (0 elsewhere).
+	GoalCents   int64 `json:"goal_cents,omitempty"`
+	RaisedCents int64 `json:"raised_cents,omitempty"`
 }
 
 // Paddle maps a bidder paddle number to a contact within a moment.
@@ -222,9 +226,12 @@ func (s *Service) scanMoment(ctx context.Context, where string, arg any) (*Momen
 }
 
 func (s *Service) ListMoments(ctx context.Context) ([]Moment, error) {
-	rows, err := s.db.Query(ctx, `SELECT id::text, slug, name, campaign_id::text, event_id::text, fund_id::text,
-		status, match_pool_cents, match_multiplier, text_keyword, starts_at, ends_at
-		FROM fundraising_moments ORDER BY created_at DESC`)
+	rows, err := s.db.Query(ctx, `SELECT m.id::text, m.slug, m.name, m.campaign_id::text, m.event_id::text, m.fund_id::text,
+		m.status, m.match_pool_cents, m.match_multiplier, m.text_keyword, m.starts_at, m.ends_at,
+		c.goal_cents,
+		COALESCE((SELECT sum(total_cents) FROM orders WHERE fundraising_moment_id=m.id AND status='completed'),0)
+		+ COALESCE((SELECT sum(amount_cents) FROM pledges WHERE fundraising_moment_id=m.id),0) AS raised
+		FROM fundraising_moments m JOIN campaigns c ON c.id=m.campaign_id ORDER BY m.created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +240,8 @@ func (s *Service) ListMoments(ctx context.Context) ([]Moment, error) {
 	for rows.Next() {
 		var m Moment
 		if err := rows.Scan(&m.ID, &m.Slug, &m.Name, &m.CampaignID, &m.EventID, &m.FundID,
-			&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.TextKeyword, &m.StartsAt, &m.EndsAt); err != nil {
+			&m.Status, &m.MatchPoolCents, &m.MatchMultiplier, &m.TextKeyword, &m.StartsAt, &m.EndsAt,
+			&m.GoalCents, &m.RaisedCents); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -426,7 +434,7 @@ func (s *Service) Snapshot(ctx context.Context, momentID string) (*Snapshot, err
 	// Matching: every dollar raised is multiplied, capped at the match pool. The
 	// thermometer shows raised + matched (this is how galas count a match to goal).
 	if snap.MatchMultiplier > 1 && snap.MatchPoolCents > 0 {
-		matched := int64(float64(snap.RaisedCents) * (snap.MatchMultiplier - 1))
+		matched := int64(math.Round(float64(snap.RaisedCents) * (snap.MatchMultiplier - 1)))
 		if matched > snap.MatchPoolCents {
 			matched = snap.MatchPoolCents
 		}

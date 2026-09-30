@@ -27,6 +27,10 @@ var ErrNotFound = errors.New("not found")
 // ErrBidTooLow is returned when a bid does not meet the minimum next bid.
 var ErrBidTooLow = errors.New("bid too low")
 
+// ErrNotOpen is returned when an item is not in the 'open' state for the action
+// (e.g. bidding on / selling / closing an already-sold or closed lot).
+var ErrNotOpen = errors.New("item is not open")
+
 type Service struct {
 	db       *pgxpool.Pool
 	fr       *fundraising.Service
@@ -103,11 +107,17 @@ func (s *Service) CreateItem(ctx context.Context, momentID string, in LotInput) 
 }
 
 func (s *Service) DeleteItem(ctx context.Context, id string) error {
-	ct, err := s.db.Exec(ctx, `DELETE FROM auction_items WHERE id=$1`, id)
+	// A sold item's winning gift is already tagged to the moment; deleting it would
+	// desync the thermometer and reconciliation report. Block it.
+	ct, err := s.db.Exec(ctx, `DELETE FROM auction_items WHERE id=$1 AND status <> 'sold'`, id)
 	if err != nil {
 		return err
 	}
 	if ct.RowsAffected() == 0 {
+		var exists bool
+		if e := s.db.QueryRow(ctx, `SELECT true FROM auction_items WHERE id=$1`, id).Scan(&exists); e == nil && exists {
+			return errors.New("cannot delete a sold item")
+		}
 		return ErrNotFound
 	}
 	return nil
@@ -223,21 +233,15 @@ type BidResult struct {
 }
 
 // PlaceBid validates and records a bid, then (best-effort) texts the outbid donor.
+// The item row is locked (SELECT ... FOR UPDATE) so concurrent bids serialize —
+// two bidders can't both clear the same minimum and "tie" for the lead.
 func (s *Service) PlaceBid(ctx context.Context, itemID string, in BidInput) (*BidResult, error) {
-	it, err := s.GetItem(ctx, itemID)
-	if err != nil {
-		return nil, err
+	if in.AmountCents <= 0 {
+		return nil, ErrBidTooLow
 	}
-	if it.Status != "open" {
-		return nil, errors.New("bidding is closed for this item")
-	}
-	minNext := s.minNext(*it)
-	if in.AmountCents < minNext {
-		return nil, fmt.Errorf("%w: minimum next bid is %s", ErrBidTooLow, usd(minNext))
-	}
-
-	// Resolve the bidder.
+	// Resolve the bidder before the lock (may create a contact in its own tx).
 	contactID := in.ContactID
+	var err error
 	if contactID == "" {
 		switch {
 		case in.Email != "":
@@ -252,23 +256,59 @@ func (s *Service) PlaceBid(ctx context.Context, itemID string, in BidInput) (*Bi
 		}
 	}
 
-	// Who currently leads (before this bid) — they may be getting outbid.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Lock the item; read its rules under the lock.
+	var status, itemName string
+	var startingBid, minIncr int64
+	err = tx.QueryRow(ctx, `SELECT status, name, starting_bid_cents, min_increment_cents
+		FROM auction_items WHERE id=$1 FOR UPDATE`, itemID).Scan(&status, &itemName, &startingBid, &minIncr)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status != "open" {
+		return nil, ErrNotOpen
+	}
+
+	// Current high + leader, read inside the lock so a concurrent bid can't sneak in.
+	var high int64
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(max(amount_cents),0) FROM auction_bids WHERE item_id=$1`, itemID).Scan(&high)
 	prevHigh := ""
-	_ = s.db.QueryRow(ctx, `SELECT contact_id::text FROM auction_bids WHERE item_id=$1
+	_ = tx.QueryRow(ctx, `SELECT contact_id::text FROM auction_bids WHERE item_id=$1
 		ORDER BY amount_cents DESC, created_at ASC LIMIT 1`, itemID).Scan(&prevHigh)
+
+	minNext := minIncr
+	if high > 0 {
+		minNext = high + minIncr
+	} else if startingBid > 0 {
+		minNext = startingBid
+	}
+	if in.AmountCents < minNext {
+		return nil, fmt.Errorf("%w: minimum next bid is %s", ErrBidTooLow, usd(minNext))
+	}
 
 	source := in.Source
 	if source != "floor" {
 		source = "online"
 	}
-	if _, err := s.db.Exec(ctx, `INSERT INTO auction_bids (item_id, contact_id, amount_cents, source)
+	if _, err := tx.Exec(ctx, `INSERT INTO auction_bids (item_id, contact_id, amount_cents, source)
 		VALUES ($1,$2,$3,$4)`, itemID, contactID, in.AmountCents, source); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 
 	outbid := prevHigh != "" && prevHigh != contactID
 	if outbid {
-		s.notifyOutbid(ctx, prevHigh, it.Name, in.AmountCents)
+		s.notifyOutbid(ctx, prevHigh, itemName, in.AmountCents)
 	}
 	updated, err := s.GetItem(ctx, itemID)
 	if err != nil {
@@ -299,8 +339,11 @@ func (s *Service) CloseItem(ctx context.Context, id string) (*Lot, error) {
 	if err != nil {
 		return nil, err
 	}
+	if it.Status != "open" {
+		return nil, ErrNotOpen
+	}
 	if it.CurrentBidCents <= 0 {
-		if _, err := s.db.Exec(ctx, `UPDATE auction_items SET status='closed', updated_at=now() WHERE id=$1`, id); err != nil {
+		if _, err := s.db.Exec(ctx, `UPDATE auction_items SET status='closed', updated_at=now() WHERE id=$1 AND status='open'`, id); err != nil {
 			return nil, err
 		}
 		return s.GetItem(ctx, id)
@@ -326,15 +369,24 @@ func (s *Service) SellItem(ctx context.Context, id, winnerContactID string, sold
 }
 
 // sell marks the item sold and records the winning amount as a gift on the moment.
+// The status='open' guard makes it idempotent: a double-tapped hammer (or a close
+// after a sell) claims the sale exactly once, so the winner is never double-charged
+// and the thermometer never double-counts. If recording the gift fails, the sale is
+// rolled back so it can be retried.
 func (s *Service) sell(ctx context.Context, it *Lot, winnerContactID string, soldCents int64) (*Lot, error) {
-	if _, err := s.db.Exec(ctx, `UPDATE auction_items SET status='sold', winner_contact_id=$2, sold_cents=$3, updated_at=now() WHERE id=$1`,
-		it.ID, winnerContactID, soldCents); err != nil {
+	tag, err := s.db.Exec(ctx, `UPDATE auction_items SET status='sold', winner_contact_id=$2, sold_cents=$3, updated_at=now()
+		WHERE id=$1 AND status='open'`, it.ID, winnerContactID, soldCents)
+	if err != nil {
 		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotOpen
 	}
 	// Record the winning bid as a paid gift tagged to the moment (counts on the thermometer).
 	var campaignID string
 	var fundID *string
 	if err := s.db.QueryRow(ctx, `SELECT campaign_id::text, fund_id::text FROM fundraising_moments WHERE id=$1`, it.MomentID).Scan(&campaignID, &fundID); err != nil {
+		s.reopen(ctx, it.ID)
 		return nil, err
 	}
 	order, err := s.fr.RecordDonation(ctx, fundraising.DonationInput{
@@ -342,12 +394,20 @@ func (s *Service) sell(ctx context.Context, it *Lot, winnerContactID string, sol
 		Method: "card", Source: "auction",
 	}, "")
 	if err != nil {
+		s.reopen(ctx, it.ID)
 		return nil, err
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE orders SET fundraising_moment_id=$1 WHERE id=$2`, it.MomentID, order.ID); err != nil {
-		return nil, err
+		s.log.Warn("auction sold gift not tagged to moment", "order", order.ID, "moment", it.MomentID, "err", err)
 	}
 	return s.GetItem(ctx, it.ID)
+}
+
+// reopen reverts a claimed-but-unrecorded sale so it can be retried.
+func (s *Service) reopen(ctx context.Context, id string) {
+	if _, err := s.db.Exec(ctx, `UPDATE auction_items SET status='open', winner_contact_id=NULL, sold_cents=NULL WHERE id=$1`, id); err != nil {
+		s.log.Warn("auction reopen after failed sell", "item", id, "err", err)
+	}
 }
 
 // MomentIDForItem returns the moment an item belongs to (for realtime fan-out).
@@ -365,4 +425,61 @@ func usd(cents int64) string {
 		return fmt.Sprintf("$%d", cents/100)
 	}
 	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+}
+
+// ---- Settlement (per-winner statements) ----
+
+type WinItem struct {
+	Name        string `json:"name"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+// WinnerStatement is one winner's consolidated auction bill for a moment.
+type WinnerStatement struct {
+	ContactID  string    `json:"contact_id"`
+	Name       string    `json:"name"`
+	Email      string    `json:"email"`
+	Phone      string    `json:"phone"`
+	Items      []WinItem `json:"items"`
+	TotalCents int64     `json:"total_cents"`
+}
+
+// Settlement groups all sold lots by winner so staff can collect/receipt at close.
+func (s *Service) Settlement(ctx context.Context, momentID string) ([]WinnerStatement, error) {
+	rows, err := s.db.Query(ctx, `SELECT wc.id::text, wc.display_name,
+		COALESCE(em.address,''), COALESCE(ph.number_e164,''), i.name, COALESCE(i.sold_cents,0)
+		FROM auction_items i JOIN contacts wc ON wc.id=i.winner_contact_id
+		LEFT JOIN LATERAL (SELECT address FROM emails WHERE contact_id=wc.id ORDER BY is_primary DESC LIMIT 1) em ON true
+		LEFT JOIN LATERAL (SELECT number_e164 FROM phones WHERE contact_id=wc.id ORDER BY is_primary DESC LIMIT 1) ph ON true
+		WHERE i.moment_id=$1 AND i.status='sold'
+		ORDER BY wc.display_name, i.name`, momentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byWinner := map[string]*WinnerStatement{}
+	order := []string{}
+	for rows.Next() {
+		var cid, name, email, phone, item string
+		var amt int64
+		if err := rows.Scan(&cid, &name, &email, &phone, &item, &amt); err != nil {
+			return nil, err
+		}
+		st := byWinner[cid]
+		if st == nil {
+			st = &WinnerStatement{ContactID: cid, Name: name, Email: email, Phone: phone}
+			byWinner[cid] = st
+			order = append(order, cid)
+		}
+		st.Items = append(st.Items, WinItem{Name: item, AmountCents: amt})
+		st.TotalCents += amt
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]WinnerStatement, 0, len(order))
+	for _, cid := range order {
+		out = append(out, *byWinner[cid])
+	}
+	return out, nil
 }

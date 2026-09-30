@@ -44,6 +44,7 @@ func run() error {
 	handler, _ := httpapi.New(httpapi.Deps{
 		DB:          providers.DB,
 		Log:         log,
+		Blob:        providers.Blob,
 		Auth:        providers.Auth,
 		Provider:    providers.AuthProvider,
 		APIKeys:     providers.APIKeys,

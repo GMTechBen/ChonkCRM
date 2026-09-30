@@ -17,6 +17,9 @@ func auctionErr(err error) error {
 	if errors.Is(err, auction.ErrBidTooLow) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
+	if errors.Is(err, auction.ErrNotOpen) {
+		return huma.Error409Conflict(err.Error())
+	}
 	return err
 }
 
@@ -155,6 +158,22 @@ func registerAuction(api huma.API, d Deps) {
 			return &struct{ Body auction.Lot }{Body: *it}, nil
 		})
 
+	// ---- Admin: settlement (per-winner statements) ----
+	huma.Register(api, huma.Operation{OperationID: "auction-settlement", Method: http.MethodGet, Path: "/fundraising-moments/{id}/settlement",
+		Summary: "Auction settlement grouped by winner", Tags: []string{"auction"}, Security: sec()},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{ Body []auction.WinnerStatement }, error) {
+			if _, err := requirePermission(ctx, "donations.read"); err != nil {
+				return nil, err
+			}
+			st, err := d.Auction.Settlement(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []auction.WinnerStatement }{Body: st}, nil
+		})
+
 	// ---- Public: browse items + place a bid (silent auction, mobile) ----
 	huma.Register(api, huma.Operation{OperationID: "public-auction-items", Method: http.MethodGet, Path: "/public/live/moments/{slug}/auction",
 		Summary: "List auction items for a moment (public)", Tags: []string{"public"}},
@@ -196,6 +215,9 @@ func registerAuction(api huma.API, d Deps) {
 				AmountCents int64  `json:"amount_cents"`
 			}
 		}) (*struct{ Body auction.BidResult }, error) {
+			if in.Body.AmountCents <= 0 || in.Body.AmountCents > maxPublicBidCents {
+				return nil, huma.Error422UnprocessableEntity("bid amount out of range")
+			}
 			res, err := d.Auction.PlaceBid(ctx, in.ID, auction.BidInput{
 				Email: in.Body.Email, Phone: in.Body.Phone, FirstName: in.Body.FirstName, LastName: in.Body.LastName,
 				AmountCents: in.Body.AmountCents, Source: "online",

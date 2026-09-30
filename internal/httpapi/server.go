@@ -49,6 +49,7 @@ import (
 type Deps struct {
 	DB          *pgxpool.Pool
 	Log         *slog.Logger
+	Blob        ports.BlobStore
 	Auth        *auth.Service
 	Provider    ports.AuthProvider
 	APIKeys     *auth.APIKeyAuth
@@ -146,6 +147,11 @@ func New(d Deps) (http.Handler, huma.API) {
 	registerAccess(api, d)
 	registerContent(api, d)
 	registerBadges(api, d)
+	if d.Blob != nil {
+		// Raw handlers (Huma is JSON-only): staff image upload + public blob serving.
+		mux.HandleFunc("POST /uploads", uploadHandler(d))
+		mux.HandleFunc("GET /public/blobs/{key...}", serveBlobHandler(d))
+	}
 	if d.Auction != nil {
 		registerAuction(api, d)
 	}

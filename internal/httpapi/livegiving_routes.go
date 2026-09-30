@@ -312,6 +312,9 @@ func registerLiveGiving(api huma.API, d Deps) {
 				AmountCents int64  `json:"amount_cents"`
 			}
 		}, error) {
+			if in.Body.AmountCents <= 0 || in.Body.AmountCents > maxPublicGiftCents {
+				return nil, huma.Error422UnprocessableEntity("amount out of range")
+			}
 			m, err := d.LiveGiving.GetMomentBySlug(ctx, in.Slug)
 			if err != nil {
 				return nil, liveErr(err)
@@ -459,10 +462,19 @@ func parseTextGift(body string) (string, int64) {
 	if len(fields) < 2 {
 		return keyword, 0
 	}
-	amt := strings.TrimPrefix(fields[1], "$")
+	amt := strings.TrimPrefix(strings.ReplaceAll(fields[1], ",", ""), "$")
 	f, err := strconv.ParseFloat(amt, 64)
-	if err != nil || f <= 0 {
+	// Reject non-finite / non-positive / absurd amounts (e.g. "inf", "1e400").
+	if err != nil || f <= 0 || math.IsInf(f, 0) || math.IsNaN(f) || f > maxTextGiftDollars {
 		return keyword, 0
 	}
 	return keyword, int64(math.Round(f * 100))
 }
+
+// Bounds for unauthenticated (public) money entry, guarding against griefing since
+// the moment slug / text keyword is public (printed on the big screen).
+const (
+	maxTextGiftDollars    = 100000    // $100k via SMS pledge
+	maxPublicGiftCents    = 5000000   // $50k self-service mobile gift
+	maxPublicBidCents     = 25000000  // $250k online auction bid
+)

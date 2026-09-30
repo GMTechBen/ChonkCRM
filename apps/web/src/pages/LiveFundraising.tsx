@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { CloudOff, Eye, EyeOff, ExternalLink, FileText, Palette, Plus, Radio, Trash2 } from "lucide-react";
-import { api, money, type LiveMoment, type AuctionItem } from "@/lib/api";
+import { CloudOff, Eye, EyeOff, ExternalLink, FileText, Gavel, Palette, Plus, Radio, Trash2 } from "lucide-react";
+import { api, money, uploadImage, type LiveMoment, type AuctionItem } from "@/lib/api";
 import { useGiftQueue, type QueuedGift } from "@/lib/offlineQueue";
 import { Layout } from "@/components/Layout";
 import { Button } from "@/components/ui/button";
@@ -30,22 +30,53 @@ export function LiveFundraising() {
         </div>
         <NewMomentDialog />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {(moments.data ?? []).map((m) => (
-          <Card key={m.id} className="cursor-pointer transition-colors hover:border-primary/50" onClick={() => setSelected(m.id)}>
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold">{m.name}</span>
-                <Badge variant={m.status === "live" ? "default" : "secondary"} className="capitalize">{m.status}</Badge>
+      {(() => {
+        const all = moments.data ?? [];
+        const active = all.filter((m) => m.status !== "ended");
+        const past = all.filter((m) => m.status === "ended");
+        return (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {active.map((m) => <MomentCard key={m.id} m={m} onOpen={() => setSelected(m.id)} />)}
+              {all.length === 0 && <p className="text-sm text-muted-foreground">No live events yet. Create one to get started.</p>}
+            </div>
+            {past.length > 0 && (
+              <div className="mt-8">
+                <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Past events</h2>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {past.map((m) => <MomentCard key={m.id} m={m} onOpen={() => setSelected(m.id)} />)}
+                </div>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">/{m.slug}</p>
-              {m.match_multiplier > 1 && <p className="mt-2 text-xs text-amber-600">{m.match_multiplier}× match · {money(m.match_pool_cents)} pool</p>}
-            </CardContent>
-          </Card>
-        ))}
-        {moments.data?.length === 0 && <p className="text-sm text-muted-foreground">No live events yet. Create one to get started.</p>}
-      </div>
+            )}
+          </>
+        );
+      })()}
     </Layout>
+  );
+}
+
+function MomentCard({ m, onOpen }: { m: LiveMoment; onOpen: () => void }) {
+  const pct = m.goal_cents && m.goal_cents > 0 ? Math.min(100, Math.round(((m.raised_cents ?? 0) / m.goal_cents) * 100)) : 0;
+  return (
+    <Card className="cursor-pointer transition-colors hover:border-primary/50" onClick={onOpen}>
+      <CardContent className="p-5">
+        <div className="flex items-center justify-between">
+          <span className="font-semibold">{m.name}</span>
+          <Badge variant={m.status === "live" ? "default" : "secondary"} className="capitalize">{m.status}</Badge>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">/{m.slug}</p>
+        {(m.goal_cents ?? 0) > 0 && (
+          <div className="mt-3">
+            <div className="mb-1 flex items-center justify-between text-sm">
+              <span className="font-medium tabular-nums">{money(m.raised_cents ?? 0)}</span>
+              <span className="text-muted-foreground">of {money(m.goal_cents ?? 0)}</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
+          </div>
+        )}
+        {m.match_multiplier > 1 && <p className="mt-2 text-xs text-amber-600">{m.match_multiplier}× match · {money(m.match_pool_cents)} pool</p>}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -133,6 +164,7 @@ function Console({ momentId, onBack }: { momentId: string; onBack: () => void })
           ))}
           <DisplaySettings moment={m} onSaved={invalidate} />
           <ReportDialog moment={m} />
+          <SettlementDialog moment={m} />
           <a href={displayUrl} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" /> Open display</Button></a>
         </div>
       </div>
@@ -463,7 +495,7 @@ function AuctionPanel({ moment, onChange }: { moment: LiveMoment; onChange: () =
           <Input type="number" min="0" value={start} onChange={(e) => setStart(e.target.value)} placeholder="Start $" />
           <Input type="number" min="1" value={incr} onChange={(e) => setIncr(e.target.value)} placeholder="Incr $" />
           <Button disabled={!name || add.isPending} onClick={() => add.mutate()}><Plus className="h-4 w-4" /> Add</Button>
-          <Input className="sm:col-span-6" value={img} onChange={(e) => setImg(e.target.value)} placeholder="Image URL (optional)" />
+          <div className="sm:col-span-6"><ImageUploadField label="Item image (optional)" value={img} onChange={setImg} /></div>
         </div>
       </CardContent>
     </Card>
@@ -489,23 +521,52 @@ function SellControl({ item, onSold }: { item: AuctionItem; onSold: () => void }
   );
 }
 
+const FONTS = ["", "Georgia, serif", "'Helvetica Neue', Arial, sans-serif", "'Courier New', monospace", "Impact, sans-serif", "'Trebuchet MS', sans-serif"];
+
+function ImageUploadField({ label, value, onChange }: { label: string; value: string; onChange: (url: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    try { const { url } = await uploadImage(f); onChange(url); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex items-center gap-2">
+        {value && <img src={value} alt="" className="h-10 w-10 rounded object-cover" />}
+        <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="Image URL or upload →" />
+        <label className="shrink-0">
+          <input type="file" accept="image/*" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+          <span className="inline-flex h-9 cursor-pointer items-center rounded-md border px-3 text-sm hover:bg-accent">{busy ? "…" : "Upload"}</span>
+        </label>
+        {value && <button onClick={() => onChange("")} className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>}
+      </div>
+    </div>
+  );
+}
+
 function DisplaySettings({ moment, onSaved }: { moment: LiveMoment; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   // Prefill from the current snapshot's config.
   const snap = useQuery({ queryKey: ["moment-snap", moment.slug], queryFn: () => api.live.snapshot(moment.slug), enabled: open });
-  const cfg = (snap.data?.config ?? {}) as { headline?: string; subhead?: string; accent?: string };
-  const [headline, setHeadline] = useState("");
-  const [subhead, setSubhead] = useState("");
-  const [accent, setAccent] = useState("#34d399");
+  const cfg = snap.data?.config ?? {};
+  const [c, setC] = useState<Record<string, string>>({});
+  const set = (k: string, v: string) => setC((p) => ({ ...p, [k]: v }));
   // Sync once config loads.
-  const loadedKey = snap.data ? "1" : "0";
   const [synced, setSynced] = useState("");
-  if (open && loadedKey === "1" && synced !== moment.id) {
-    setHeadline(cfg.headline ?? ""); setSubhead(cfg.subhead ?? ""); setAccent(cfg.accent ?? "#34d399"); setSynced(moment.id);
+  if (open && snap.data && synced !== moment.id) {
+    setC({
+      headline: cfg.headline ?? "", subhead: cfg.subhead ?? "", accent: cfg.accent ?? "#34d399",
+      bg_color: cfg.bg_color ?? "", bg_image: cfg.bg_image ?? "", font: cfg.font ?? "", text_color: cfg.text_color ?? "",
+    });
+    setSynced(moment.id);
   }
 
   const save = useMutation({
-    mutationFn: () => api.live.updateMoment(moment.id, { display_config: { headline, subhead, accent } }),
+    mutationFn: () => api.live.updateMoment(moment.id, { display_config: c }),
     onSuccess: () => { toast.success("Display updated"); setOpen(false); setSynced(""); onSaved(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
@@ -513,24 +574,46 @@ function DisplaySettings({ moment, onSaved }: { moment: LiveMoment; onSaved: () 
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSynced(""); }}>
       <DialogTrigger asChild><Button size="sm" variant="outline"><Palette className="h-4 w-4" /> Display</Button></DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] overflow-auto">
         <DialogHeader><DialogTitle>Display theme &amp; branding</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div><Label>Headline</Label><Input value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder={moment.name} /></div>
-          <div><Label>Subhead</Label><Input value={subhead} onChange={(e) => setSubhead(e.target.value)} placeholder="Chonk Cat Collective" /></div>
-          <div>
-            <Label>Accent color</Label>
-            <div className="flex items-center gap-2">
-              <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} className="h-9 w-12 rounded border" />
-              <Input value={accent} onChange={(e) => setAccent(e.target.value)} className="font-mono" />
+          <div><Label>Headline</Label><Input value={c.headline ?? ""} onChange={(e) => set("headline", e.target.value)} placeholder={moment.name} /></div>
+          <div><Label>Subhead</Label><Input value={c.subhead ?? ""} onChange={(e) => set("subhead", e.target.value)} placeholder="Chonk Cat Collective" /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <ColorField label="Accent" value={c.accent ?? "#34d399"} onChange={(v) => set("accent", v)} />
+            <ColorField label="Text color" value={c.text_color || "#ffffff"} onChange={(v) => set("text_color", v)} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <ColorField label="Background color" value={c.bg_color || "#0a0a0a"} onChange={(v) => set("bg_color", v)} />
+            <div>
+              <Label>Font</Label>
+              <Select value={c.font ?? ""} onValueChange={(v) => set("font", v)}>
+                <SelectTrigger><SelectValue placeholder="Default" /></SelectTrigger>
+                <SelectContent>{FONTS.map((f) => <SelectItem key={f || "default"} value={f}>{f ? f.split(",")[0].replace(/'/g, "") : "Default"}</SelectItem>)}</SelectContent>
+              </Select>
             </div>
           </div>
+          <ImageUploadField label="Background image" value={c.bg_image ?? ""} onChange={(v) => set("bg_image", v)} />
+          <p className="text-xs text-muted-foreground">A background image overrides the background color. Open the display in a new tab to preview.</p>
         </div>
         <DialogFooter>
+          <a href={`/live/${moment.slug}`} target="_blank" rel="noreferrer" className="mr-auto text-sm text-muted-foreground hover:text-foreground">Preview ↗</a>
           <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex items-center gap-2">
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-10 shrink-0 rounded border" />
+        <Input value={value} onChange={(e) => onChange(e.target.value)} className="font-mono" />
+      </div>
+    </div>
   );
 }
 
@@ -591,6 +674,54 @@ function ReportDialog({ moment }: { moment: LiveMoment }) {
                 </div>
               </div>
             )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SettlementDialog({ moment }: { moment: LiveMoment }) {
+  const [open, setOpen] = useState(false);
+  const st = useQuery({ queryKey: ["settlement", moment.id], queryFn: () => api.live.settlement(moment.id), enabled: open });
+  const winners = st.data ?? [];
+  const grand = winners.reduce((s, w) => s + w.total_cents, 0);
+
+  const downloadCsv = () => {
+    const rows = [["Winner", "Email", "Phone", "Items", "Total"],
+      ...winners.map((w) => [w.name, w.email, w.phone, w.items.map((i) => i.name).join("; "), (w.total_cents / 100).toFixed(2)])];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${moment.slug}-settlement.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="outline"><Gavel className="h-4 w-4" /> Settlement</Button></DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Auction settlement — {moment.name}</DialogTitle></DialogHeader>
+        {!st.data ? <p className="text-sm text-muted-foreground">Loading…</p> : winners.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No sold items yet.</p>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">{winners.length} winner{winners.length === 1 ? "" : "s"} · {money(grand)} total</p>
+              <Button size="sm" variant="outline" onClick={downloadCsv}>Download CSV</Button>
+            </div>
+            {winners.map((w) => (
+              <div key={w.contact_id} className="rounded-lg border p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{w.name} <span className="text-sm text-muted-foreground">{w.email || w.phone}</span></span>
+                  <span className="font-semibold tabular-nums">{money(w.total_cents)}</span>
+                </div>
+                <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground">
+                  {w.items.map((it, i) => (
+                    <li key={i} className="flex items-center justify-between"><span>{it.name}</span><span className="tabular-nums">{money(it.amount_cents)}</span></li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         )}
       </DialogContent>

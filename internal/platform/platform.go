@@ -130,6 +130,12 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	switch cfg.SMSAdapter {
 	case "log":
 		p.SMS = local.NewLogSMS(log)
+	case "twilio":
+		if cfg.TwilioAccountSID == "" || cfg.TwilioAuthToken == "" || cfg.TwilioFrom == "" {
+			pool.Close()
+			return nil, fmt.Errorf("SMS_ADAPTER=twilio requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM")
+		}
+		p.SMS = local.NewTwilio(cfg.TwilioAccountSID, cfg.TwilioAuthToken, cfg.TwilioFrom)
 	default:
 		pool.Close()
 		return nil, fmt.Errorf("unsupported SMS_ADAPTER %q", cfg.SMSAdapter)

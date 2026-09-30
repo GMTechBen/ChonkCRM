@@ -45,6 +45,11 @@ type Config struct {
 	StripeSecretKey string
 	RecaptchaSecret string
 
+	// Twilio SMS (SMS_ADAPTER=twilio) — text-to-give confirmations + outbid alerts.
+	TwilioAccountSID string
+	TwilioAuthToken  string
+	TwilioFrom       string
+
 	// AI layer. Any OpenAI-compatible endpoint (OpenAI, Azure, Together, Groq,
 	// GMTech, Ollama/vLLM self-host). When AIBaseURL is empty the LLM adapter
 	// reports Enabled()=false and LLM features return 503 — the CRM runs fully
@@ -93,6 +98,9 @@ func Load() (Config, error) {
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
 		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),
 		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
+		TwilioAccountSID:   getenv("TWILIO_ACCOUNT_SID", ""),
+		TwilioAuthToken:    getenv("TWILIO_AUTH_TOKEN", ""),
+		TwilioFrom:         getenv("TWILIO_FROM", ""),
 		AIBaseURL:          getenv("AI_BASE_URL", ""),
 		AIAPIKey:           getenv("AI_API_KEY", ""),
 		AIAuthScheme:       getenv("AI_AUTH_SCHEME", "Bearer"),

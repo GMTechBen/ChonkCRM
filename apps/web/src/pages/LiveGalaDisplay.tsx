@@ -108,10 +108,24 @@ export function LiveGalaDisplay() {
 
   const matched = snap.match_multiplier > 1 && snap.match_pool_cents > 0;
   const cfg = snap.config ?? {};
-  const accent = typeof cfg.accent === "string" && cfg.accent ? cfg.accent : "";
+  const accent = cfg.accent || "";
+
+  // Editable theme: background (image or color), font, text color.
+  const rootStyle: React.CSSProperties = {};
+  if (cfg.font) rootStyle.fontFamily = cfg.font;
+  if (cfg.text_color) rootStyle.color = cfg.text_color;
+  if (cfg.bg_image) {
+    rootStyle.backgroundImage = `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.72)), url(${cfg.bg_image})`;
+    rootStyle.backgroundSize = "cover";
+    rootStyle.backgroundPosition = "center";
+    rootStyle.backgroundAttachment = "fixed";
+  } else if (cfg.bg_color) {
+    rootStyle.background = cfg.bg_color;
+  }
+  const customBg = !!(cfg.bg_image || cfg.bg_color);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-neutral-950 to-neutral-900 px-8 py-8 text-white">
+    <div className={`min-h-screen px-8 py-8 text-white ${customBg ? "" : "bg-gradient-to-b from-neutral-950 to-neutral-900"}`} style={rootStyle}>
       <div className="mx-auto max-w-6xl">
         {/* Header */}
         <div className="flex items-center justify-between">
