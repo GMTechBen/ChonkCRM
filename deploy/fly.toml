@@ -11,9 +11,10 @@ primary_region = "sea"         # Seattle — close to Chonk (WA); change as need
   dockerfile = "deploy/Dockerfile"
 
 # Apply DB migrations before each new release goes live (goose + migrations are in
-# the image; DATABASE_URL comes from the attached Postgres / a secret).
+# the image; DATABASE_URL comes from the attached Postgres / a secret). Fly runs
+# release_command via a shell, so $DATABASE_URL expands here.
 [deploy]
-  release_command = "sh -c 'goose -dir /app/db/migrations postgres \"$DATABASE_URL\" up'"
+  release_command = "goose -dir /app/db/migrations postgres \"$DATABASE_URL\" up"
 
 [env]
   APP_ENV = "production"
@@ -35,6 +36,13 @@ primary_region = "sea"         # Seattle — close to Chonk (WA); change as need
   auto_start_machines = true
   min_machines_running = 0
   processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/healthz"
 
 [processes]
   app = "/app/server"
