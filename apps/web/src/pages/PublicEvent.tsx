@@ -4,6 +4,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { CalendarDays, MapPin, Users } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,8 +18,10 @@ export function PublicEvent() {
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
   const [priceId, setPriceId] = useState("");
+  const [captcha, setCaptcha] = useState("");
+  const captchaRequired = useCaptchaRequired();
   const register = useMutation({
-    mutationFn: () => api.publicEvents.register(slug, { email, first_name: first, last_name: last, price_id: priceId || undefined }),
+    mutationFn: () => api.publicEvents.register(slug, { email, first_name: first, last_name: last, price_id: priceId || undefined, captcha_token: captcha || undefined }),
   });
 
   if (event.isLoading) return <PublicShell><p className="text-center text-muted-foreground">Loading…</p></PublicShell>;
@@ -59,8 +62,9 @@ export function PublicEvent() {
         </div>
         <div><Label>Email *</Label><Input type="email" value={email} onChange={(ev) => setEmail(ev.target.value)} /></div>
 
+        <Turnstile onToken={setCaptcha} action="event" />
         {register.isError && <p className="text-sm text-destructive">{register.error instanceof Error ? register.error.message : "Something went wrong."}</p>}
-        <Button className="w-full" size="lg" disabled={!email || full || (prices.length > 0 && !priceId) || register.isPending} onClick={() => register.mutate()}>
+        <Button className="w-full" size="lg" disabled={!email || full || (prices.length > 0 && !priceId) || register.isPending || (captchaRequired && !captcha)} onClick={() => register.mutate()}>
           {full ? "Event is full" : register.isPending ? "Registering…" : "Register"}
         </Button>
       </div>

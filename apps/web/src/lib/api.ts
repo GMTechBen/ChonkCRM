@@ -489,17 +489,17 @@ export const api = {
   },
   publicEvents: {
     get: (slug: string) => get<EventItem>(`/public/events/${slug}`),
-    register: (slug: string, body: { email: string; first_name?: string; last_name?: string; price_id?: string; method?: string; token?: string }) =>
+    register: (slug: string, body: { email: string; first_name?: string; last_name?: string; price_id?: string; method?: string; token?: string; captcha_token?: string }) =>
       post<{ status: string }>(`/public/events/${slug}/register`, body),
   },
   publicMemberships: {
     types: () => get<MembershipType[]>("/public/membership-types"),
-    join: (body: { email: string; first_name?: string; last_name?: string; type_id: string; method?: string; token?: string }) =>
+    join: (body: { email: string; first_name?: string; last_name?: string; type_id: string; method?: string; token?: string; captcha_token?: string }) =>
       post<{ status: string; end_date?: string }>("/public/memberships/join", body),
   },
   publicStore: {
     products: () => get<Product[]>("/public/products"),
-    buy: (body: { variant_id: string; quantity?: number; email: string; first_name?: string; last_name?: string; method?: string; token?: string; gift_card_code?: string; promo_code?: string }) =>
+    buy: (body: { variant_id: string; quantity?: number; email: string; first_name?: string; last_name?: string; method?: string; token?: string; gift_card_code?: string; promo_code?: string; captcha_token?: string }) =>
       post<{ order_id: string; status: string; total_cents: number }>("/public/buy", body),
     promoPreview: (code: string, subtotal_cents: number) =>
       post<{ discount_cents: number }>("/public/promo-preview", { code, subtotal_cents }),

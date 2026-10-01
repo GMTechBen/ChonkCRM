@@ -17,14 +17,32 @@ declare global {
 const SCRIPT_ID = "cf-turnstile-script";
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
-export function Turnstile({ onToken, action }: { onToken: (t: string) => void; action?: string }) {
+// Fetch the public config once per page load and share it (a form page mounts both
+// <Turnstile> and useCaptchaRequired — this avoids a duplicate request each).
+let configPromise: Promise<{ turnstile_sitekey: string }> | null = null;
+function loadConfig() {
+  if (!configPromise) configPromise = api.publicConfig().catch(() => ({ turnstile_sitekey: "" }));
+  return configPromise;
+}
+
+export function Turnstile({ onToken, action, resetSignal }: { onToken: (t: string) => void; action?: string; resetSignal?: number }) {
   const [sitekey, setSitekey] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    api.publicConfig().then((c) => setSitekey(c.turnstile_sitekey || "")).catch(() => {});
+    loadConfig().then((c) => setSitekey(c.turnstile_sitekey || ""));
   }, []);
+
+  // Tokens are single-use; after a submit the parent bumps resetSignal to get a
+  // fresh one (needed on pages that submit repeatedly, e.g. the auction).
+  useEffect(() => {
+    if (resetSignal && window.turnstile && widgetId.current !== undefined) {
+      window.turnstile.reset(widgetId.current);
+      onToken("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetSignal]);
 
   useEffect(() => {
     if (!sitekey || !ref.current) return;
@@ -61,7 +79,7 @@ export function Turnstile({ onToken, action }: { onToken: (t: string) => void; a
 export function useCaptchaRequired(): boolean {
   const [required, setRequired] = useState(false);
   useEffect(() => {
-    api.publicConfig().then((c) => setRequired(!!c.turnstile_sitekey)).catch(() => {});
+    loadConfig().then((c) => setRequired(!!c.turnstile_sitekey));
   }, []);
   return required;
 }

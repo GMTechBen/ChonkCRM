@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, money, type AuctionItem } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +22,9 @@ export function LiveAuction() {
   });
   const [email, setEmail] = useState("");
   const [myBids, setMyBids] = useState<Record<string, number>>({});
+  const [captcha, setCaptcha] = useState("");
+  const [resetSignal, setResetSignal] = useState(0);
+  const captchaRequired = useCaptchaRequired();
 
   // Instant updates: the moment's SSE stream fires on every bid/sale; refetch items.
   useEffect(() => {
@@ -41,13 +45,15 @@ export function LiveAuction() {
         <Label>Your email</Label>
         <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
         <p className="mt-1 text-xs text-muted-foreground">We’ll text you if you’re outbid.</p>
+        <Turnstile onToken={setCaptcha} action="bid" resetSignal={resetSignal} />
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         {list.map((it) => (
           <AuctionCard key={it.id} item={it} email={email}
+            captcha={captcha} captchaRequired={captchaRequired}
             myBid={myBids[it.id]}
-            onBid={(amt) => setMyBids((m) => ({ ...m, [it.id]: amt }))} />
+            onBid={(amt) => { setMyBids((m) => ({ ...m, [it.id]: amt })); setResetSignal((s) => s + 1); }} />
         ))}
         {list.length === 0 && <p className="text-sm text-muted-foreground">No items yet.</p>}
       </div>
@@ -55,11 +61,11 @@ export function LiveAuction() {
   );
 }
 
-function AuctionCard({ item, email, myBid, onBid }: { item: AuctionItem; email: string; myBid?: number; onBid: (amt: number) => void }) {
+function AuctionCard({ item, email, myBid, onBid, captcha, captchaRequired }: { item: AuctionItem; email: string; myBid?: number; onBid: (amt: number) => void; captcha: string; captchaRequired: boolean }) {
   const [amount, setAmount] = useState("");
   const cents = amount ? Math.round(parseFloat(amount) * 100) : 0;
   const bid = useMutation({
-    mutationFn: () => api.auction.bid(item.id, { email, amount_cents: cents }),
+    mutationFn: () => api.auction.bid(item.id, { email, amount_cents: cents, captcha_token: captcha || undefined }),
     onSuccess: () => { onBid(cents); setAmount(""); },
   });
 
@@ -99,7 +105,7 @@ function AuctionCard({ item, email, myBid, onBid }: { item: AuctionItem; email: 
           <div className="mt-2 flex gap-2">
             <Input type="number" min={item.min_next_bid_cents / 100} step="1" value={amount}
               onChange={(e) => setAmount(e.target.value)} placeholder={`${(item.min_next_bid_cents / 100).toFixed(0)}+`} />
-            <Button disabled={!email || cents < item.min_next_bid_cents || bid.isPending} onClick={() => bid.mutate()}>
+            <Button disabled={!email || cents < item.min_next_bid_cents || bid.isPending || (captchaRequired && !captcha)} onClick={() => bid.mutate()}>
               {bid.isPending ? "…" : "Bid"}
             </Button>
           </div>

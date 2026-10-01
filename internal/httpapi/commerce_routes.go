@@ -8,8 +8,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
-	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
 	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
+	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
 )
 
 // promoBody is the create/update payload for promo codes (avoids Huma treating
@@ -113,14 +114,24 @@ func registerCommerce(api huma.API, d Deps) {
 			SKU            *string `json:"sku,omitempty"`
 			OnHand         int     `json:"on_hand,omitempty"`
 		}
-	}) (*struct{ Body struct{ OK bool `json:"ok"` } }, error) {
+	}) (*struct {
+		Body struct {
+			OK bool `json:"ok"`
+		}
+	}, error) {
 		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
 			return nil, err
 		}
 		if err := d.Commerce.UpdateVariant(ctx, in.ID, in.Body.Name, in.Body.PriceCents, in.Body.CompareAtCents, in.Body.SKU, in.Body.OnHand); err != nil {
 			return nil, commerceErr(err)
 		}
-		return &struct{ Body struct{ OK bool `json:"ok"` } }{Body: struct{ OK bool `json:"ok"` }{OK: true}}, nil
+		return &struct {
+			Body struct {
+				OK bool `json:"ok"`
+			}
+		}{Body: struct {
+			OK bool `json:"ok"`
+		}{OK: true}}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -470,6 +481,7 @@ func registerCommerce(api huma.API, d Deps) {
 			Token        string `json:"token,omitempty"`
 			GiftCardCode string `json:"gift_card_code,omitempty"`
 			PromoCode    string `json:"promo_code,omitempty"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct {
 		Body struct {
@@ -478,6 +490,9 @@ func registerCommerce(api huma.API, d Deps) {
 			TotalCents int64  `json:"total_cents"`
 		}
 	}, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		// Resolve an optional gift card to a credit that offsets the store charge.
 		// The credit is capped at the post-promo total so a gift card + promo can
 		// never redeem more than the order is actually worth.

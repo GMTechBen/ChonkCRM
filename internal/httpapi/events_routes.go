@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/events"
+	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
 )
 
 func registerEvents(api huma.API, d Deps) {
@@ -223,19 +224,23 @@ func registerEvents(api huma.API, d Deps) {
 	}, func(ctx context.Context, in *struct {
 		Slug string `path:"slug"`
 		Body struct {
-			Email     string `json:"email" format:"email"`
-			FirstName string `json:"first_name,omitempty"`
-			LastName  string `json:"last_name,omitempty"`
-			PriceID   string `json:"price_id,omitempty"`
-			PromoCode string `json:"promo_code,omitempty"`
-			Method    string `json:"method,omitempty"`
-			Token     string `json:"token,omitempty"`
+			Email        string `json:"email" format:"email"`
+			FirstName    string `json:"first_name,omitempty"`
+			LastName     string `json:"last_name,omitempty"`
+			PriceID      string `json:"price_id,omitempty"`
+			PromoCode    string `json:"promo_code,omitempty"`
+			Method       string `json:"method,omitempty"`
+			Token        string `json:"token,omitempty"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct {
 		Body struct {
 			Status string `json:"status"`
 		}
 	}, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		r, err := d.Events.PublicRegister(ctx, in.Body.Email, in.Body.FirstName, in.Body.LastName,
 			in.Slug, in.Body.PriceID, in.Body.PromoCode, in.Body.Method, in.Body.Token)
 		if err != nil {

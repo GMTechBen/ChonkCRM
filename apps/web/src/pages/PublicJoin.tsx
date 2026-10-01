@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +21,9 @@ export function PublicJoin() {
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [email, setEmail] = useState("");
-  const join = useMutation({ mutationFn: () => api.publicMemberships.join({ email, first_name: first, last_name: last, type_id: typeId }) });
+  const [captcha, setCaptcha] = useState("");
+  const captchaRequired = useCaptchaRequired();
+  const join = useMutation({ mutationFn: () => api.publicMemberships.join({ email, first_name: first, last_name: last, type_id: typeId, captcha_token: captcha || undefined }) });
 
   if (join.isSuccess) return <PublicShell><PublicSuccess title="Welcome to Chonk!" note="Your membership is active. Check your email for a welcome message." /></PublicShell>;
   const list = (types.data ?? []).slice().sort((a, b) => a.price_cents - b.price_cents);
@@ -52,8 +55,9 @@ export function PublicJoin() {
           <div><Label>Last name</Label><Input value={last} onChange={(e) => setLast(e.target.value)} /></div>
         </div>
         <div><Label>Email *</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <Turnstile onToken={setCaptcha} action="join" />
         {join.isError && <p className="text-sm text-destructive">{join.error instanceof Error ? join.error.message : "Something went wrong."}</p>}
-        <Button className="w-full" size="lg" disabled={!email || !typeId || join.isPending} onClick={() => join.mutate()}>
+        <Button className="w-full" size="lg" disabled={!email || !typeId || join.isPending || (captchaRequired && !captcha)} onClick={() => join.mutate()}>
           {join.isPending ? "Joining…" : typeId ? `Join as ${list.find((t) => t.id === typeId)?.name}` : "Choose a membership"}
         </Button>
         <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>

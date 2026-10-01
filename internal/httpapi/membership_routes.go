@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
 )
 
 func registerMemberships(api huma.API, d Deps) {
@@ -296,19 +297,23 @@ func registerMemberships(api huma.API, d Deps) {
 		Summary: "Guest membership signup", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email     string `json:"email" format:"email"`
-			FirstName string `json:"first_name,omitempty"`
-			LastName  string `json:"last_name,omitempty"`
-			TypeID    string `json:"type_id" format:"uuid"`
-			Method    string `json:"method,omitempty"`
-			Token     string `json:"token,omitempty"`
+			Email        string `json:"email" format:"email"`
+			FirstName    string `json:"first_name,omitempty"`
+			LastName     string `json:"last_name,omitempty"`
+			TypeID       string `json:"type_id" format:"uuid"`
+			Method       string `json:"method,omitempty"`
+			Token        string `json:"token,omitempty"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct {
 		Body struct {
-			Status string `json:"status"`
+			Status  string `json:"status"`
 			EndDate any    `json:"end_date,omitempty"`
 		}
 	}, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		m, err := d.Membership.PublicJoin(ctx, in.Body.Email, in.Body.FirstName, in.Body.LastName,
 			in.Body.TypeID, in.Body.Method, in.Body.Token)
 		if err != nil {
@@ -316,7 +321,7 @@ func registerMemberships(api huma.API, d Deps) {
 		}
 		out := &struct {
 			Body struct {
-				Status string `json:"status"`
+				Status  string `json:"status"`
 				EndDate any    `json:"end_date,omitempty"`
 			}
 		}{}
