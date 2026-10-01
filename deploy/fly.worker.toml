@@ -1,0 +1,30 @@
+# Fly.io config for the OpenCRM background worker (apps/worker) — River jobs:
+# webhook delivery, automations, journeys, badge evaluation. Optional for a first
+# test deploy (the gala/auction flows + SSE run in the API); deploy it once you want
+# async automations/webhooks/emails-via-jobs to fire.
+#
+#   flyctl deploy --config deploy/fly.worker.toml --dockerfile deploy/Dockerfile --remote-only
+#
+# Shares the same image + Postgres as the API. No HTTP; keep one machine running so
+# queued jobs are processed (it can't be woken by traffic). No migrations here — the
+# API app's release_command owns schema.
+app = "opencrm-worker"         # CHANGE to your Fly app name
+primary_region = "sea"
+
+[build]
+  dockerfile = "deploy/Dockerfile"
+
+[env]
+  APP_ENV = "production"
+  BLOB_ADAPTER = "local"
+  BLOB_LOCAL_DIR = "/tmp/blobs"
+  MAIL_ADAPTER = "log"
+  SMS_ADAPTER = "log"
+
+[processes]
+  worker = "/app/worker"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+  processes = ["worker"]

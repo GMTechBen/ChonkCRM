@@ -6,7 +6,7 @@
 #                 Postgres/MailHog services (no Docker-in-Docker)
 #
 # Mirrors the local Makefile targets (make test / test-integration / test-js).
-stages: [check, test, integration, e2e]
+stages: [check, test, integration, e2e, deploy]
 
 variables:
   GOFLAGS: "-buildvcs=false"
@@ -174,3 +174,56 @@ e2e:
     when: always
     paths: [e2e/playwright-report/, e2e/test-results/]
     expire_in: 1 week
+
+# ---------- deploy (manual, main only) ----------
+# Fly.io for the API + worker, Cloudflare Pages for the SPAs. Each is a manual
+# "play" button on green main pipelines; flip `when: manual` to `on_success` to make
+# it continuous once proven. Required CI/CD variables (Settings → CI/CD → Variables,
+# masked): FLY_API_TOKEN, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
+# CF_PAGES_WEB, CF_PAGES_PORTAL, PUBLIC_API_URL (the deployed API origin).
+.deploy:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+.flyctl:
+  extends: .deploy
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache curl bash
+    - curl -fsSL https://fly.io/install.sh | sh
+    - export PATH="/root/.fly/bin:$PATH"
+
+deploy-api:
+  extends: .flyctl
+  script:
+    - export PATH="/root/.fly/bin:$PATH"
+    - flyctl deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile --remote-only
+
+deploy-worker:
+  extends: .flyctl
+  script:
+    - export PATH="/root/.fly/bin:$PATH"
+    - flyctl deploy --config deploy/fly.worker.toml --dockerfile deploy/Dockerfile --remote-only
+
+.pages:
+  extends: .deploy
+  image: node:22-bookworm
+  before_script:
+    - '[ -n "$PUBLIC_API_URL" ] || { echo "set PUBLIC_API_URL CI variable"; exit 1; }'
+
+deploy-web:
+  extends: .pages
+  script:
+    - cd apps/web && npm ci --no-audit --no-fund
+    - VITE_API_URL="$PUBLIC_API_URL" npm run build
+    - npx wrangler pages deploy dist --project-name "$CF_PAGES_WEB" --branch main
+
+deploy-portal:
+  extends: .pages
+  script:
+    - cd apps/portal && npm ci --no-audit --no-fund
+    - VITE_API_URL="$PUBLIC_API_URL" npm run build
+    - npx wrangler pages deploy dist --project-name "$CF_PAGES_PORTAL" --branch main
