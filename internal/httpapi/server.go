@@ -108,7 +108,7 @@ func New(d Deps) (http.Handler, huma.API) {
 		d.Live = newLiveHub(d.DB, d.Log, d.LiveGiving)
 	}
 
-	cfg := huma.DefaultConfig("OpenCRM API", "0.1.0")
+	cfg := huma.DefaultConfig("Chonk API", "0.1.0")
 	cfg.Info.Description = "Modern, open-source CRM — API-first, AI-agent-accessible. " +
 		"Interactive docs at /docs, OpenAPI spec at /openapi.json."
 	// Declare the bearer security scheme so /docs offers an Authorize button.

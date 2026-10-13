@@ -331,7 +331,7 @@ function RecurringManageDialog({ plan, onClose }: { plan: RecurringPlan; onClose
               {plan.status === "active" && <Button variant="outline" size="sm" disabled={save.isPending} onClick={() => save.mutate({ status: "paused" })}>Pause</Button>}
               {plan.status !== "cancelled" && <Button variant="destructive" size="sm" disabled={save.isPending} onClick={() => save.mutate({ status: "cancelled" })}>Cancel plan</Button>}
             </div>
-            {plan.processor !== "manual" && <p className="text-xs text-muted-foreground">This plan is billed via {plan.processor}. Changes apply to OpenCRM scheduling.</p>}
+            {plan.processor !== "manual" && <p className="text-xs text-muted-foreground">This plan is billed via {plan.processor}. Changes apply to Chonk scheduling.</p>}
           </div>
         </div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Close</Button></DialogFooter>

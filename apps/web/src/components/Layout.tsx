@@ -162,7 +162,7 @@ function Brand() {
       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
         <Mountain className="h-5 w-5" />
       </div>
-      <span className="text-base font-semibold tracking-tight">OpenCRM</span>
+      <span className="text-base font-semibold tracking-tight">Chonk</span>
     </div>
   );
 }

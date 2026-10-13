@@ -39,7 +39,7 @@ export function Login() {
             <div className="mb-2 flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Mountain className="h-5 w-5" /></div>
               <div>
-                <h1 className="text-lg font-semibold tracking-tight">OpenCRM</h1>
+                <h1 className="text-lg font-semibold tracking-tight">Chonk</h1>
                 <p className="text-xs text-muted-foreground">Sign in to your account</p>
               </div>
             </div>

@@ -13,7 +13,7 @@ export function PublicShell({ children, wide }: { children: React.ReactNode; wid
           <span className="text-base font-semibold tracking-tight">Chonk Cat Collective</span>
         </div>
         <div className="rounded-xl border bg-background p-6 shadow-sm sm:p-8">{children}</div>
-        <p className="mt-4 text-center text-xs text-muted-foreground">Powered by OpenCRM</p>
+        <p className="mt-4 text-center text-xs text-muted-foreground">Powered by Chonk</p>
       </div>
     </div>
   );
