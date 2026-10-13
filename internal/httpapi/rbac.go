@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // requirePrincipal returns the authenticated principal or a 401.

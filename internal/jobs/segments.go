@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/chonk/internal/domain/lists"
 )
 
 // SegmentAutomationArgs triggers a pass over segment-triggered automation rules.

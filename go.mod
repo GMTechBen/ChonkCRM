@@ -1,4 +1,4 @@
-module gitlab.com/gmtech1/opencrm
+module gitlab.com/gmtech1/chonk
 
 go 1.25.5
 

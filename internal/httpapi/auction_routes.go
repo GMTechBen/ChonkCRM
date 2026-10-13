@@ -9,9 +9,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/auction"
-	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/domain/auction"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // statementHTML renders a winner's auction statement email.

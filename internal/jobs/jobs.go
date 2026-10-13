@@ -18,13 +18,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
-	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
-	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
-	"gitlab.com/gmtech1/opencrm/internal/domain/pipeline"
-	"gitlab.com/gmtech1/opencrm/internal/domain/tasks"
+	"gitlab.com/gmtech1/chonk/internal/domain/cases"
+	"gitlab.com/gmtech1/chonk/internal/domain/comms"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/domain/lists"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/domain/pipeline"
+	"gitlab.com/gmtech1/chonk/internal/domain/tasks"
 )
 
 // ---------- Webhook delivery ----------
@@ -60,8 +60,8 @@ func (w *WebhookDeliverWorker) Work(ctx context.Context, job *river.Job[WebhookD
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-OpenCRM-Event", event)
-	req.Header.Set("X-OpenCRM-Signature", "sha256="+sig)
+	req.Header.Set("X-Chonk-Event", event)
+	req.Header.Set("X-Chonk-Signature", "sha256="+sig)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {

@@ -1,4 +1,4 @@
-# Deploying OpenCRM (dev/testing) — Fly.io + Cloudflare Pages
+# Deploying Chonk (dev/testing) — Fly.io + Cloudflare Pages
 
 Cheapest, simplest, no-lock-in target for getting a testable instance online:
 

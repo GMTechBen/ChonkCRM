@@ -7,11 +7,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
-	"gitlab.com/gmtech1/opencrm/internal/domain/community"
-	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
-	"gitlab.com/gmtech1/opencrm/internal/domain/publicgiving"
-	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
+	"gitlab.com/gmtech1/chonk/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
+	"gitlab.com/gmtech1/chonk/internal/domain/publicgiving"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 func registerPublic(api huma.API, d Deps) {

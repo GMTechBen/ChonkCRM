@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/grants"
+	"gitlab.com/gmtech1/chonk/internal/domain/grants"
 )
 
 type grantBody struct {

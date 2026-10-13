@@ -6,10 +6,10 @@ import (
 	"context"
 	"testing"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/events"
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
-	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/domain/events"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/domain/pledges"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestMembershipJoinAndTierChange: join a tier, then switch the record to another

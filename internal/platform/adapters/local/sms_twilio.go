@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // TwilioSMS sends real SMS via Twilio's REST API (SMS_ADAPTER=twilio). It mirrors

@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/auth"
 )
 
 // ErrNotFound / ValidationError mirror the other domains.

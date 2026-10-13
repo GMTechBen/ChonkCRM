@@ -31,7 +31,7 @@ test("create a contact and record a donation", async ({ page }) => {
   await expect(page.getByText("$25.00").first()).toBeVisible();
 
   // Cleanup: delete the contact via the API using the session token.
-  const tok = await page.evaluate(() => localStorage.getItem("opencrm.token"));
+  const tok = await page.evaluate(() => localStorage.getItem("chonk.token"));
   const resp = await page.request.delete(`${API}/contacts/${contactId}`, {
     headers: { Authorization: `Bearer ${tok}` },
   });

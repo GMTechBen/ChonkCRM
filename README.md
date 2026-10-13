@@ -1,4 +1,4 @@
-# OpenCRM
+# Chonk
 
 A modern, open-source CRM — the successor to CiviCRM. API-first, AI-agent-accessible (MCP),
 webhook- and connector-driven, fully documented. Handles nonprofit fundraising, events,
@@ -30,11 +30,11 @@ Then open:
 - Liveness: http://localhost:8080/healthz — Readiness: http://localhost:8080/readyz
 - MailHog: http://localhost:8025 — MinIO console: http://localhost:9001
 
-Log in with the seeded admin: `admin@opencrm.local` / `REDACTED`
+Log in with the seeded admin: `admin@chonk.local` / `REDACTED`
 
 ```bash
 curl -s -XPOST localhost:8080/auth/login -H 'content-type: application/json' \
-  -d '{"email":"admin@opencrm.local","password":"REDACTED"}'
+  -d '{"email":"admin@chonk.local","password":"REDACTED"}'
 ```
 
 ### Web admin (SPA)

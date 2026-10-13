@@ -6,7 +6,7 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/tiers"
+	"gitlab.com/gmtech1/chonk/internal/domain/tiers"
 )
 
 // TierReconcileArgs triggers a reconcile of every active tier ladder.

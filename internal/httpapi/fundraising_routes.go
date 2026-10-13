@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
-	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
 )
 
 func registerFundraising(api huma.API, d Deps) {

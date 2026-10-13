@@ -1,6 +1,6 @@
 // Minimal theme handling: toggles the `.dark` class on <html> and persists the
 // choice. Applied on load from main.tsx to avoid a flash of the wrong theme.
-const KEY = "opencrm.theme";
+const KEY = "chonk.theme";
 
 export function getTheme(): "light" | "dark" {
   return (localStorage.getItem(KEY) as "light" | "dark") || "light";

@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/comms"
+	"gitlab.com/gmtech1/chonk/internal/domain/comms"
 )
 
 func registerComms(api huma.API, d Deps) {

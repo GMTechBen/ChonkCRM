@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // ErrNotFound is returned when a card/code is missing.

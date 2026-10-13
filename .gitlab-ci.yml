@@ -1,4 +1,4 @@
-# GitLab CI for OpenCRM. On every push:
+# GitLab CI for Chonk. On every push:
 #   check       — go vet, sqlc freshness, go build
 #   test        — go unit tests; web + portal typecheck + Vitest (all DB-less)
 #   integration — go integration tests against an ephemeral pgvector Postgres
@@ -96,15 +96,15 @@ integration:
     - name: pgvector/pgvector:pg16
       alias: postgres
   variables:
-    POSTGRES_USER: opencrm
-    POSTGRES_PASSWORD: opencrm
-    POSTGRES_DB: opencrm
+    POSTGRES_USER: chonk
+    POSTGRES_PASSWORD: chonk
+    POSTGRES_DB: chonk
     POSTGRES_HOST_AUTH_METHOD: trust
-    OPENCRM_TEST_DSN: "postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable"
+    CHONK_TEST_DSN: "postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable"
   before_script:
     - apk add --no-cache git postgresql-client
-    - until pg_isready -h postgres -U opencrm; do echo "waiting for postgres"; sleep 1; done
-    - go run $GOOSE -dir db/migrations postgres "$OPENCRM_TEST_DSN" up
+    - until pg_isready -h postgres -U chonk; do echo "waiting for postgres"; sleep 1; done
+    - go run $GOOSE -dir db/migrations postgres "$CHONK_TEST_DSN" up
   script:
     - go test -tags=integration ./...
 
@@ -139,11 +139,11 @@ e2e:
     - name: mailhog/mailhog:latest
       alias: mailhog
   variables:
-    POSTGRES_USER: opencrm
-    POSTGRES_PASSWORD: opencrm
-    POSTGRES_DB: opencrm
+    POSTGRES_USER: chonk
+    POSTGRES_PASSWORD: chonk
+    POSTGRES_DB: chonk
     POSTGRES_HOST_AUTH_METHOD: trust
-    DSN: "postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable"
+    DSN: "postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable"
     PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.cache/ms-playwright"
   cache:
     - key:

@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // SecretStore reads secrets from environment variables.

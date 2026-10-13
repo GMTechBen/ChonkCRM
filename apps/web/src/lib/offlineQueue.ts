@@ -8,7 +8,7 @@ export type QueuedGift = {
   amount_cents: number; level_id?: string; kind: string; anonymous?: boolean; paddle_number?: number;
 };
 
-const key = (momentId: string) => `opencrm.gala.queue.${momentId}`;
+const key = (momentId: string) => `chonk.gala.queue.${momentId}`;
 
 export function readQueue(momentId: string): QueuedGift[] {
   try { return JSON.parse(localStorage.getItem(key(momentId)) || "[]"); } catch { return []; }

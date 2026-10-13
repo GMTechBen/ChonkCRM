@@ -1,4 +1,4 @@
-# Fly.io config for the OpenCRM background worker (apps/worker) — River jobs:
+# Fly.io config for the Chonk background worker (apps/worker) — River jobs:
 # webhook delivery, automations, journeys, badge evaluation. Optional for a first
 # test deploy (the gala/auction flows + SSE run in the API); deploy it once you want
 # async automations/webhooks/emails-via-jobs to fire.

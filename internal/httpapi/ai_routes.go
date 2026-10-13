@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/ai"
+	"gitlab.com/gmtech1/chonk/internal/domain/ai"
 )
 
 // aiEnabled guards LLM-backed endpoints: a clear 503 when no endpoint is

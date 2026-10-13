@@ -51,7 +51,7 @@ DECLARE
   cid uuid; oid uuid; pid uuid; mid uuid; i int; j int; k int; ndon int; amt int;
   created timestamptz; mjoin date; nm text; tierpick int; chpick uuid; primeoff int;
 BEGIN
-  SELECT id INTO admin_uid FROM users WHERE email='admin@opencrm.local' LIMIT 1;
+  SELECT id INTO admin_uid FROM users WHERE email='admin@chonk.local' LIMIT 1;
 
   -- ---------------------------------------------------------------------------
   -- clean prior demo data + normalize base catalog (tiers, chapter naming)

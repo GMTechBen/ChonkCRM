@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/surveys"
+	"gitlab.com/gmtech1/chonk/internal/domain/surveys"
 )
 
 func surveyErr(err error) error {

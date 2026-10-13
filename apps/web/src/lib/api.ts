@@ -1,9 +1,9 @@
-// API client for the OpenCRM backend. A fully typed client can be generated from
+// API client for the Chonk backend. A fully typed client can be generated from
 // the live OpenAPI spec via `pnpm gen:api` (openapi-typescript); this hand-written
 // layer keeps the app dependency-light for now.
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 export const apiBase = BASE;
-const TOKEN_KEY = "opencrm.token";
+const TOKEN_KEY = "chonk.token";
 
 export const token = {
   get: () => localStorage.getItem(TOKEN_KEY),

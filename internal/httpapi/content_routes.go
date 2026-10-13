@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/content"
+	"gitlab.com/gmtech1/chonk/internal/domain/content"
 )
 
 // contentBody is the admin create/update payload for a content item.

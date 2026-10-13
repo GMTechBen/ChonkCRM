@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/jobs"
+	"gitlab.com/gmtech1/chonk/internal/jobs"
 )
 
 // Bus publishes domain events.

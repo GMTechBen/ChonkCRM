@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 type ctxKey int

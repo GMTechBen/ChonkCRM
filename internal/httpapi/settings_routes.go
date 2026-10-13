@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/admin"
+	"gitlab.com/gmtech1/chonk/internal/domain/admin"
 )
 
 func adminErr(err error) error {

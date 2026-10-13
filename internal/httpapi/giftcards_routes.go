@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
+	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
 )
 
 func gcErr(err error) error {

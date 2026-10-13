@@ -1,9 +1,9 @@
-// Command mcp is the OpenCRM MCP (Model Context Protocol) server. It exposes the
-// CRM to AI agents (Claude, etc.) over stdio. Every tool calls the OpenCRM REST
+// Command mcp is the Chonk MCP (Model Context Protocol) server. It exposes the
+// CRM to AI agents (Claude, etc.) over stdio. Every tool calls the Chonk REST
 // API using an API key (X-API-Key), so all permission checks and audit logging
 // happen server-side — the agent only ever has the scope of its key.
 //
-// Run: OPENCRM_API_URL=... OPENCRM_API_KEY=ocrm_... mcp
+// Run: CHONK_API_URL=... CHONK_API_KEY=ocrm_... mcp
 //
 // Tools are grouped by module across tools_*.go; each register* function is
 // called from main below.
@@ -27,11 +27,11 @@ import (
 )
 
 func main() {
-	apiURL := getenv("OPENCRM_API_URL", "http://localhost:8080")
-	apiKey := os.Getenv("OPENCRM_API_KEY")
+	apiURL := getenv("CHONK_API_URL", "http://localhost:8080")
+	apiKey := os.Getenv("CHONK_API_KEY")
 	c := &client{base: apiURL, key: apiKey, http: &http.Client{Timeout: 30 * time.Second}}
 
-	s := server.NewMCPServer("OpenCRM", "0.2.0", server.WithToolCapabilities(true))
+	s := server.NewMCPServer("Chonk", "0.2.0", server.WithToolCapabilities(true))
 
 	registerContacts(s, c)
 	registerFundraising(s, c)

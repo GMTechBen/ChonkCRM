@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/geo"
+	"gitlab.com/gmtech1/chonk/internal/domain/geo"
 )
 
 func registerGeo(api huma.API, d Deps) {

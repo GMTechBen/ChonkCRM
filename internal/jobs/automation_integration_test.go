@@ -9,8 +9,8 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestAutomationTriggerToAction proves the trigger→action pipeline end-to-end

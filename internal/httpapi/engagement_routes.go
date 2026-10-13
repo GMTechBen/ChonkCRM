@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
 )
 
 func sec() []map[string][]string { return []map[string][]string{{"bearer": {}}} }

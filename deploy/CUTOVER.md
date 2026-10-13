@@ -1,4 +1,4 @@
-# CiviCRM → OpenCRM Cutover Runbook
+# CiviCRM → Chonk Cutover Runbook
 
 The migration is **import-first and idempotent**: every imported row carries
 `legacy_civi_id` + `legacy_table`, so the importer can run as many times as you
@@ -19,7 +19,7 @@ degrades gracefully across CiviCRM versions.
 - A **read-replica or dump** of the production CiviCRM MySQL DB. Never point the
   importer at the live primary.
 - `CIVI_MYSQL_DSN` — e.g. `user:pass@tcp(replica-host:3306)/civicrm`
-- `DATABASE_URL` — the target OpenCRM Postgres (migrations already applied).
+- `DATABASE_URL` — the target Chonk Postgres (migrations already applied).
 - (Optional) `CIVI_FILES_DIR` — a copy of CiviCRM's upload dir for attachment
   migration; `BLOB_LOCAL_DIR` / the configured `BlobStore` is the destination.
 - Stripe: the **same** Stripe account CiviCRM uses. We adopt existing
@@ -33,7 +33,7 @@ Recurring plans on a Stripe payment processor are imported with:
   (falling back to `trxn_id`)
 - `processor_customer_id` = Stripe customer id from `civicrm_stripe_customers`
 
-This means **the live subscriptions keep charging uninterrupted** — OpenCRM's
+This means **the live subscriptions keep charging uninterrupted** — Chonk's
 recurring-billing worker recognizes them by their existing subscription id and
 never re-creates or double-charges. The parity gate's `stripe_subs_adopted`
 line must equal the count of source recurs on the Stripe processor.
@@ -73,7 +73,7 @@ a cutover script so a red parity blocks the flip. Investigate every MISMATCH:
 
 ## Step 2 — Staff UAT
 
-With the staging import green, have staff verify in the OpenCRM admin: spot-check
+With the staging import green, have staff verify in the Chonk admin: spot-check
 major donors, the ~9,254 member count, a few recurring donors (confirm the
 Stripe subscription id shows on the plan), event rosters, and a couple of
 migrated attachments open from the 360° profile.
@@ -82,7 +82,7 @@ migrated attachments open from the 360° profile.
 
 1. Put CiviCRM in **maintenance/read-only** (stop new gifts/registrations).
 2. Take a final replica/dump.
-3. Run `migrate import` one last time against the **production** OpenCRM
+3. Run `migrate import` one last time against the **production** Chonk
    Postgres. Confirm **PARITY PASSED ✓**.
 4. Re-run once more — it must still pass with identical counts (idempotency
    check: no duplicates created).
@@ -96,9 +96,9 @@ migrated attachments open from the 360° profile.
 
 ## Step 5 — Flip DNS (Cloudflare)
 
-Cloudflare is **DNS only**. Point the app hostnames at the OpenCRM deploy
+Cloudflare is **DNS only**. Point the app hostnames at the Chonk deploy
 (Fly.io reference target). Keep the Hugo site on Cloudflare Pages; it now embeds
-OpenCRM widgets + the gate-worker hits the OpenCRM entitlements API.
+Chonk widgets + the gate-worker hits the Chonk entitlements API.
 
 - Lower TTLs ~24h beforehand so the flip propagates fast.
 - Flip the records; watch the API `/health` and the worker logs.

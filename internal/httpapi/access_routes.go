@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/community"
 )
 
 // registerAccess exposes staff management of ad-hoc access grants and the catalog

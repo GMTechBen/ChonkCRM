@@ -7,10 +7,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/commerce"
-	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
-	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
-	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
+	"gitlab.com/gmtech1/chonk/internal/domain/commerce"
+	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
+	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 // promoBody is the create/update payload for promo codes (avoids Huma treating

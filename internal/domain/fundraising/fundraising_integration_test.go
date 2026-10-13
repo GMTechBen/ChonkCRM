@@ -9,9 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
-	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/payments"
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/platform/adapters/payments"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 func newSvc(t *testing.T) (*Service, *pgxpool.Pool) {

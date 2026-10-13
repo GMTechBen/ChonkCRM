@@ -1,4 +1,4 @@
-# OpenCRM — project guide for Claude
+# Chonk — project guide for Claude
 
 Modern, open-source CRM replacing CiviCRM for **Chonk Cat Collective**
 (~9,254 members, ~11 chapters; trail days, youth camps, MTB lessons, events,
@@ -52,13 +52,13 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
 
 ## Dev workflow
 - Host `go` is 1.19 — **build/test/tidy in a container**:
-  `docker run --rm -v "$PWD":/src -w /src -v opencrm-gomod:/go/pkg/mod golang:1.25-alpine sh -c '<cmd>'`
+  `docker run --rm -v "$PWD":/src -w /src -v chonk-gomod:/go/pkg/mod golang:1.25-alpine sh -c '<cmd>'`
 - Full stack: `docker compose --env-file .env -f deploy/docker-compose.yml up -d`
   - Postgres host port **5455** (5432/5433 taken). API :8080 (`/docs`). MailHog
     :8025. MinIO :9001.
-- Seed admin + 11 chapters: `migrate seed` → `admin@opencrm.local` / `REDACTED`.
-- **Demo data** (for clicking around): `docker exec -i opencrm-postgres-1 psql -U
-  opencrm -d opencrm < db/demo_seed.sql` (idempotent; wipes+rebuilds `source='demo'`).
+- Seed admin + 11 chapters: `migrate seed` → `admin@chonk.local` / `REDACTED`.
+- **Demo data** (for clicking around): `docker exec -i chonk-postgres-1 psql -U
+  chonk -d chonk < db/demo_seed.sql` (idempotent; wipes+rebuilds `source='demo'`).
 - Web dev server: `cd apps/web && npx vite --port <port> --strictPort`. It calls the
   API at `VITE_API_URL` (default `http://localhost:8080`); add the web origin to
   `CORS_ORIGINS` on the API.
@@ -114,14 +114,14 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
   `docker compose -f deploy/docker-compose.yml down -v` + up + reseed.
 - **Dropped host port after a crash**: if the api container is Up + logs "listening"
   but host `curl :8080` returns 000, Docker's port-forward broke — `docker restart
-  opencrm-api-1` re-binds it.
+  chonk-api-1` re-binds it.
 - **Frontend deps**: install via editing `apps/web/package.json` + `rm -rf
   node_modules package-lock.json && npm install` — incremental `npm install <pkg>`
   hit an arborist "Cannot read properties of null (matches)" bug.
 - **git push**: if SSH :22 to gitlab.com times out, push over 443:
   `GIT_SSH_COMMAND="ssh -i REDACTED -o IdentitiesOnly=yes -o HostName=REDACTED -o Port=443" git push origin main`
 - Remote: `REDACTED` (SSH alias `gitlab.com-gmtech`,
-  key `REDACTED`). Module: `gitlab.com/gmtech1/opencrm`.
+  key `REDACTED`). Module: `gitlab.com/gmtech1/chonk`.
 
 ## Auth / RBAC
 - Staff JWT (HS256) + MFA + Google OAuth; constituents (portal) are a separate

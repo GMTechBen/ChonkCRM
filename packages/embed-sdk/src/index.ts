@@ -1,8 +1,8 @@
-// OpenCRM embeddable donation widget. Dependency-free; drop into any page:
+// Chonk embeddable donation widget. Dependency-free; drop into any page:
 //
 //   <div id="give"></div>
-//   <script src="https://cdn.example.org/opencrm-embed.js"></script>
-//   <script>OpenCRM.mountDonation('#give', { apiUrl: 'https://api.example.org', pageSlug: 'spring' })</script>
+//   <script src="https://cdn.example.org/chonk-embed.js"></script>
+//   <script>Chonk.mountDonation('#give', { apiUrl: 'https://api.example.org', pageSlug: 'spring' })</script>
 //
 // Talks only to the public API (/public/*). For card charges it currently sends a
 // placeholder token (works with the mock/manual processor); Stripe Elements
@@ -66,7 +66,7 @@ async function j<T>(url: string, init?: RequestInit): Promise<T> {
 
 export async function mountDonation(target: string | HTMLElement, opts: MountOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
-  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!root) throw new Error("Chonk: mount target not found");
   if (!document.getElementById("ocrm-style")) {
     const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
   }
@@ -179,7 +179,7 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
   };
   card.appendChild(give);
   card.appendChild(msg);
-  card.appendChild(el("p", { class: "ocrm-secure" }, "🔒 Secure donation • powered by OpenCRM"));
+  card.appendChild(el("p", { class: "ocrm-secure" }, "🔒 Secure donation • powered by Chonk"));
 
   const wrap = el("div", { class: "ocrm" });
   wrap.appendChild(card);
@@ -193,7 +193,7 @@ interface MembershipType { id: string; name: string; tier?: string; price_cents:
 // mountMembership renders a membership tier picker + guest signup.
 export async function mountMembership(target: string | HTMLElement, opts: MemberOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
-  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!root) throw new Error("Chonk: mount target not found");
   if (!document.getElementById("ocrm-style")) {
     const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
   }
@@ -260,7 +260,7 @@ interface EventInfo {
 // mountEventSignup renders an event registration form for a public event slug.
 export async function mountEventSignup(target: string | HTMLElement, opts: EventOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
-  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!root) throw new Error("Chonk: mount target not found");
   if (!document.getElementById("ocrm-style")) {
     const s = el("style"); s.id = "ocrm-style"; s.textContent = STYLE; document.head.appendChild(s);
   }
@@ -330,7 +330,7 @@ interface Product { slug: string; name: string; description?: string; variants?:
 // mountBuyButton renders a single-product buy widget for a product slug.
 export async function mountBuyButton(target: string | HTMLElement, opts: StoreOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
-  if (!root || !opts.productSlug) throw new Error("OpenCRM: mount target + productSlug required");
+  if (!root || !opts.productSlug) throw new Error("Chonk: mount target + productSlug required");
   ensureStyle();
   let p: Product;
   try { p = await j<Product>(`${opts.apiUrl}/public/products/${opts.productSlug}`); }
@@ -342,7 +342,7 @@ export async function mountBuyButton(target: string | HTMLElement, opts: StoreOp
 // mountStore renders a grid of active products, each with a buy form.
 export async function mountStore(target: string | HTMLElement, opts: StoreOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
-  if (!root) throw new Error("OpenCRM: mount target not found");
+  if (!root) throw new Error("Chonk: mount target not found");
   ensureStyle();
   let products: Product[] = [];
   try { products = await j<Product[]>(`${opts.apiUrl}/public/products`); } catch { /* ignore */ }

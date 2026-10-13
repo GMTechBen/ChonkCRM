@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/auth"
 )
 
 func randomSecret() string {

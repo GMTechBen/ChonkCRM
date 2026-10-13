@@ -1,4 +1,4 @@
-# Fly.io config for the OpenCRM API (apps/api). Deploy from the repo root:
+# Fly.io config for the Chonk API (apps/api). Deploy from the repo root:
 #   flyctl deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile --remote-only
 #
 # One-time: `flyctl launch --no-deploy --copy-config --config deploy/fly.toml` (pick a

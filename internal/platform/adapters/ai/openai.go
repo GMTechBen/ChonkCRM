@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/gmtech1/opencrm/internal/platform/ports"
+	"gitlab.com/gmtech1/chonk/internal/platform/ports"
 )
 
 // Config holds the endpoint settings for chat and (optionally) embeddings.

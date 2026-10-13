@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
+	"gitlab.com/gmtech1/chonk/internal/domain/pledges"
 )
 
 func pledgeErr(err error) error {

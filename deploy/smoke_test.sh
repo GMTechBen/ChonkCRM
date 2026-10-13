@@ -9,9 +9,9 @@
 set -uo pipefail
 
 API="${API:-http://localhost:8080}"
-EMAIL="${ADMIN_EMAIL:-admin@opencrm.local}"
+EMAIL="${ADMIN_EMAIL:-admin@chonk.local}"
 PASS="${ADMIN_PASS:-REDACTED}"
-PG="docker exec opencrm-postgres-1 psql -U opencrm -d opencrm -tAc"
+PG="docker exec chonk-postgres-1 psql -U chonk -d chonk -tAc"
 ok=0; bad=0
 say()  { printf "  %s\n" "$1"; }
 good() { printf "  \033[32mPASS\033[0m %s\n" "$1"; ok=$((ok+1)); }

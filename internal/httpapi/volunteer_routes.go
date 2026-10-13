@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/volunteer"
+	"gitlab.com/gmtech1/chonk/internal/domain/volunteer"
 )
 
 func registerVolunteer(api huma.API, d Deps) {

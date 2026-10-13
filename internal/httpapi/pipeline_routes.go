@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/pipeline"
+	"gitlab.com/gmtech1/chonk/internal/domain/pipeline"
 )
 
 type opportunityBody struct {

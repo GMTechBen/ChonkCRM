@@ -11,13 +11,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/livegiving"
+	"gitlab.com/gmtech1/chonk/internal/domain/livegiving"
 )
 
 // liveChannel is the Postgres LISTEN/NOTIFY channel carrying moment ids that
 // changed. Any API instance that records a gift NOTIFYs it; every instance's
 // listener wakes, rebuilds that moment's snapshot, and pushes to its SSE clients.
-const liveChannel = "opencrm_live"
+const liveChannel = "chonk_live"
 
 // liveHub fans out per-moment snapshot pushes to connected SSE clients (gala
 // displays). It needs no external broker — Postgres LISTEN/NOTIFY is the bus, so

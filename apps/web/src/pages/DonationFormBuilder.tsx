@@ -131,7 +131,7 @@ export function DonationFormBuilder() {
           <CardHeader className="pb-2"><CardTitle className="text-sm">Embed snippet</CardTitle></CardHeader>
           <CardContent>
             <code className="block overflow-x-auto rounded bg-foreground/90 p-2 text-xs text-background">
-              {`<div id="give"></div>\n<script src="${API_URL}/embed/opencrm-embed.js"></script>\n<script>OpenCRM.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
+              {`<div id="give"></div>\n<script src="${API_URL}/embed/chonk-embed.js"></script>\n<script>Chonk.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
             </code>
           </CardContent>
         </Card>

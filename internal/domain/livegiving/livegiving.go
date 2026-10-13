@@ -17,9 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
-	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
-	"gitlab.com/gmtech1/opencrm/internal/domain/pledges"
+	"gitlab.com/gmtech1/chonk/internal/domain/contact"
+	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
+	"gitlab.com/gmtech1/chonk/internal/domain/pledges"
 )
 
 // ErrNotFound is returned when a moment or level does not exist.

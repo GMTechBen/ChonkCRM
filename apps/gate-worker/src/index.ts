@@ -1,8 +1,8 @@
-// OpenCRM content-gating Cloudflare Worker.
+// Chonk content-gating Cloudflare Worker.
 //
 // Put this Worker in front of members-only paths on the Hugo site (via a route,
 // or as Cloudflare Pages middleware). It reads the constituent's portal token
-// (cookie `opencrm_portal` or Authorization: Bearer), asks the OpenCRM API which
+// (cookie `chonk_portal` or Authorization: Bearer), asks the Chonk API which
 // entitlements they hold, and either passes the request through to the origin or
 // redirects to login/join.
 //
@@ -10,7 +10,7 @@
 // the public entitlements API, so it stays cloud-agnostic (the API runs anywhere).
 
 export interface Env {
-  API_URL: string; // e.g. https://api.opencrm.example.org
+  API_URL: string; // e.g. https://api.chonk.example.org
   REQUIRED_ENTITLEMENT: string; // e.g. "member" or "member:builder"
   LOGIN_URL: string; // e.g. https://members.example.org/login
 }
@@ -49,7 +49,7 @@ function extractToken(request: Request): string | null {
   const auth = request.headers.get("Authorization");
   if (auth && auth.startsWith("Bearer ")) return auth.slice(7);
   const cookie = request.headers.get("Cookie") || "";
-  const match = cookie.match(/(?:^|;\s*)opencrm_portal=([^;]+)/);
+  const match = cookie.match(/(?:^|;\s*)chonk_portal=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : null;
 }
 

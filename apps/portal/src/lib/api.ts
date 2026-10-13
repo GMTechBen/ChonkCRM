@@ -1,8 +1,8 @@
 // Constituent (member) portal API client. Talks to /public/auth for login and
 // /portal/* for the signed-in member's own data.
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
-const TOKEN_KEY = "opencrm.portal.token";
-const REFRESH_KEY = "opencrm.portal.refresh";
+const TOKEN_KEY = "chonk.portal.token";
+const REFRESH_KEY = "chonk.portal.refresh";
 
 export const token = {
   get: () => localStorage.getItem(TOKEN_KEY),

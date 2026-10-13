@@ -1,20 +1,20 @@
 # Full local stack — `make up` (or `docker compose -f deploy/docker-compose.yml up`)
 # brings up the entire application with zero cloud dependencies.
-name: opencrm
+name: chonk
 
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: opencrm
-      POSTGRES_PASSWORD: opencrm
-      POSTGRES_DB: opencrm
+      POSTGRES_USER: chonk
+      POSTGRES_PASSWORD: chonk
+      POSTGRES_DB: chonk
     ports:
       - "5455:5432"   # host:5455 to avoid clashing with other local Postgres instances
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U opencrm -d opencrm"]
+      test: ["CMD-SHELL", "pg_isready -U chonk -d chonk"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -29,8 +29,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: opencrm
-      MINIO_ROOT_PASSWORD: opencrm123
+      MINIO_ROOT_USER: chonk
+      MINIO_ROOT_PASSWORD: chonk123
     ports:
       - "9000:9000"   # S3 API
       - "9001:9001"   # console
@@ -42,7 +42,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     command: ["goose", "-dir", "/app/db/migrations", "postgres",
-              "postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable", "up"]
+              "postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable", "up"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,7 +56,7 @@ services:
     environment:
       APP_ENV: local
       PORT: "8080"
-      DATABASE_URL: postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable
+      DATABASE_URL: postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable
       SMTP_ADDR: mailhog:1025
       PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:5174}
       BLOB_LOCAL_DIR: /data/blobs
@@ -90,7 +90,7 @@ services:
     command: ["/app/worker"]
     environment:
       APP_ENV: local
-      DATABASE_URL: postgres://opencrm:opencrm@postgres:5432/opencrm?sslmode=disable
+      DATABASE_URL: postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy

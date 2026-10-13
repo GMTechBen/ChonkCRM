@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/cases"
-	"gitlab.com/gmtech1/opencrm/internal/domain/crmcore"
-	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
-	"gitlab.com/gmtech1/opencrm/internal/domain/tasks"
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/domain/cases"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
+	"gitlab.com/gmtech1/chonk/internal/domain/lists"
+	"gitlab.com/gmtech1/chonk/internal/domain/tasks"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestActionRunnerActionTypes exercises several action types end-to-end so a

@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestSuppressionList verifies the three suppression sources are all surfaced with

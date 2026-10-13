@@ -17,13 +17,13 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 
-	"gitlab.com/gmtech1/opencrm/internal/config"
-	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
-	"gitlab.com/gmtech1/opencrm/internal/eventbus"
-	"gitlab.com/gmtech1/opencrm/internal/jobs"
-	"gitlab.com/gmtech1/opencrm/internal/observability"
-	"gitlab.com/gmtech1/opencrm/internal/platform"
+	"gitlab.com/gmtech1/chonk/internal/config"
+	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/eventbus"
+	"gitlab.com/gmtech1/chonk/internal/jobs"
+	"gitlab.com/gmtech1/chonk/internal/observability"
+	"gitlab.com/gmtech1/chonk/internal/platform"
 )
 
 // HeartbeatArgs is a trivial demo job.

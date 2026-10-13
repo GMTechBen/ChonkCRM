@@ -1,4 +1,4 @@
-// Command migrate is the OpenCRM data tool. Today it provides `seed` (sample
+// Command migrate is the Chonk data tool. Today it provides `seed` (sample
 // data for local dev). The CiviCRM ETL importer (`import`) lands in Phase 1+.
 package main
 
@@ -10,10 +10,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/config"
-	"gitlab.com/gmtech1/opencrm/internal/importer"
-	"gitlab.com/gmtech1/opencrm/internal/observability"
-	"gitlab.com/gmtech1/opencrm/internal/platform/adapters/local"
+	"gitlab.com/gmtech1/chonk/internal/config"
+	"gitlab.com/gmtech1/chonk/internal/importer"
+	"gitlab.com/gmtech1/chonk/internal/observability"
+	"gitlab.com/gmtech1/chonk/internal/platform/adapters/local"
 )
 
 func main() {

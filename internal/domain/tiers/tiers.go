@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/domain/lists"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
 )
 
 // ErrNotFound is returned when a ladder/level is missing.

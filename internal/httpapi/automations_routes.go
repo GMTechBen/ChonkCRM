@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/jobs"
+	"gitlab.com/gmtech1/chonk/internal/jobs"
 )
 
 // Automation is a Zapier-style rule: a trigger (a domain event, or a contact

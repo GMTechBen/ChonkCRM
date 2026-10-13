@@ -28,7 +28,7 @@ func TestPasswordHashAndCheck(t *testing.T) {
 
 func TestTokenIssueAndParse(t *testing.T) {
 	iss := NewTokenIssuer("test-secret", time.Hour)
-	tok, err := iss.Issue("user-1", "staff", "admin@opencrm.local")
+	tok, err := iss.Issue("user-1", "staff", "admin@chonk.local")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestTokenIssueAndParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.Subject != "user-1" || claims.Kind != "staff" || claims.Email != "admin@opencrm.local" {
+	if claims.Subject != "user-1" || claims.Kind != "staff" || claims.Email != "admin@chonk.local" {
 		t.Errorf("claims round-trip mismatch: %+v", claims)
 	}
 }

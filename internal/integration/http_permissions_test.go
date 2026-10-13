@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
-	"gitlab.com/gmtech1/opencrm/internal/httpapi"
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/httpapi"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestHTTPPermissionEnforcement stands up the real Huma router against the test DB

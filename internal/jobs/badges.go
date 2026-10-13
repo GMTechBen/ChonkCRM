@@ -6,7 +6,7 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/community"
 )
 
 // BadgeEvaluateArgs requests badge (re)evaluation. A ContactID awards that one

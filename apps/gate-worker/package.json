@@ -1,5 +1,5 @@
 {
-  "name": "@opencrm/gate-worker",
+  "name": "@chonk/gate-worker",
   "private": true,
   "version": "0.1.0",
   "scripts": {

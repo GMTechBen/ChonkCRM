@@ -85,7 +85,7 @@ func Load() (Config, error) {
 	c := Config{
 		Env:           getenv("APP_ENV", "local"),
 		Port:          getenvInt("PORT", 8080),
-		DatabaseURL:   getenv("DATABASE_URL", "postgres://opencrm:opencrm@localhost:5432/opencrm?sslmode=disable"),
+		DatabaseURL:   getenv("DATABASE_URL", "postgres://chonk:chonk@localhost:5432/chonk?sslmode=disable"),
 		BlobAdapter:   getenv("BLOB_ADAPTER", "local"),
 		MailAdapter:   getenv("MAIL_ADAPTER", "smtp"),
 		SMSAdapter:    getenv("SMS_ADAPTER", "log"),
@@ -93,7 +93,7 @@ func Load() (Config, error) {
 		PayAdapter:    getenv("PAY_ADAPTER", "manual"),
 		BlobLocalDir:  getenv("BLOB_LOCAL_DIR", "./.data/blobs"),
 		SMTPAddr:      getenv("SMTP_ADDR", "localhost:1025"),
-		MailFrom:      getenv("MAIL_FROM", "no-reply@opencrm.local"),
+		MailFrom:      getenv("MAIL_FROM", "no-reply@chonk.local"),
 		LogLevel:      getenv("LOG_LEVEL", "info"),
 		AppBaseURL:    getenv("APP_BASE_URL", "http://localhost:8080"),
 		PortalBaseURL: getenv("PORTAL_BASE_URL", "http://localhost:5174"),

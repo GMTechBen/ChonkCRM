@@ -1,13 +1,13 @@
-# OpenCRM developer Makefile.
+# Chonk developer Makefile.
 # Host Go may be older than 1.25, so build/tidy/generate run inside a golang:1.25
 # container by default. Set NATIVE=1 to use your local toolchain instead.
 
 COMPOSE      := docker compose -f deploy/docker-compose.yml
 GO_IMAGE     := golang:1.25-alpine
-DB_URL       ?= postgres://opencrm:opencrm@localhost:5455/opencrm?sslmode=disable
+DB_URL       ?= postgres://chonk:chonk@localhost:5455/chonk?sslmode=disable
 # From inside the test container the running Postgres is reached via the docker host.
-TEST_DSN     ?= postgres://opencrm:opencrm@host.docker.internal:5455/opencrm?sslmode=disable
-DOCKER_GO    := docker run --rm -v $(CURDIR):/src -w /src -v opencrm-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
+TEST_DSN     ?= postgres://chonk:chonk@host.docker.internal:5455/chonk?sslmode=disable
+DOCKER_GO    := docker run --rm -v $(CURDIR):/src -w /src -v chonk-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
 
 ifdef NATIVE
 GORUN :=
@@ -48,7 +48,7 @@ test: ## Run unit tests (DB-less; the CI path)
 	$(GORUN) go test ./...
 
 test-integration: ## Run DB integration tests (needs the stack up: make up)
-	$(DOCKER_GO) sh -c "OPENCRM_TEST_DSN='$(TEST_DSN)' go test -tags=integration ./..."
+	$(DOCKER_GO) sh -c "CHONK_TEST_DSN='$(TEST_DSN)' go test -tags=integration ./..."
 
 test-all: test test-integration ## Run Go unit + integration tests
 

@@ -230,7 +230,7 @@ export function Fundraising() {
                         </div>
                       </div>
                       <code className="mt-2 block overflow-x-auto rounded bg-foreground/90 p-2 text-xs text-background">
-                        {`<div id="give"></div>\n<script src="${API_URL}/embed/opencrm-embed.js"></script>\n<script>OpenCRM.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
+                        {`<div id="give"></div>\n<script src="${API_URL}/embed/chonk-embed.js"></script>\n<script>Chonk.mountDonation('#give',{apiUrl:'${API_URL}',pageSlug:'${p.slug}'})</script>`}
                       </code>
                     </li>
                   ))}

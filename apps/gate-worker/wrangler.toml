@@ -1,11 +1,11 @@
-name = "opencrm-gate"
+name = "chonk-gate"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
 
 # Configure per environment. REQUIRED_ENTITLEMENT gates the routed paths;
 # use "member" for any active member, or "member:builder" for a specific tier.
 [vars]
-API_URL = "https://api.opencrm.example.org"
+API_URL = "https://api.chonk.example.org"
 REQUIRED_ENTITLEMENT = "member"
 LOGIN_URL = "https://members.example.org/login"
 

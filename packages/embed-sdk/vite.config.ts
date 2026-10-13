@@ -5,9 +5,9 @@ export default defineConfig({
   build: {
     lib: {
       entry: "src/index.ts",
-      name: "OpenCRM",
+      name: "Chonk",
       formats: ["iife"],
-      fileName: () => "opencrm-embed.js",
+      fileName: () => "chonk-embed.js",
     },
     outDir: "dist",
     emptyOutDir: true,

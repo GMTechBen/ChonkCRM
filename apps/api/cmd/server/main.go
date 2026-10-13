@@ -1,4 +1,4 @@
-// Command server is the OpenCRM HTTP API. It wires configuration, logging,
+// Command server is the Chonk HTTP API. It wires configuration, logging,
 // provider adapters, and the Huma API, then serves with graceful shutdown.
 package main
 
@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"gitlab.com/gmtech1/opencrm/internal/config"
-	"gitlab.com/gmtech1/opencrm/internal/httpapi"
-	"gitlab.com/gmtech1/opencrm/internal/observability"
-	"gitlab.com/gmtech1/opencrm/internal/platform"
+	"gitlab.com/gmtech1/chonk/internal/config"
+	"gitlab.com/gmtech1/chonk/internal/httpapi"
+	"gitlab.com/gmtech1/chonk/internal/observability"
+	"gitlab.com/gmtech1/chonk/internal/platform"
 )
 
 func main() {

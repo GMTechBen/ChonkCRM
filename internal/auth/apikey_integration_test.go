@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"gitlab.com/gmtech1/opencrm/internal/testutil"
+	"gitlab.com/gmtech1/chonk/internal/testutil"
 )
 
 // TestAPIKeyVerifyResolvesOwner locks in the fix for the actor-attribution bug:

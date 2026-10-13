@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gitlab.com/gmtech1/opencrm/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/auth"
 )
 
 // Chonk's regional chapters (from the CiviCRM event-location list).
@@ -46,7 +46,7 @@ var permissions = []string{
 }
 
 const (
-	adminEmail    = "admin@opencrm.local"
+	adminEmail    = "admin@chonk.local"
 	adminPassword = "REDACTED" // dev only
 	adminRole     = "Administrator"
 )

@@ -6,11 +6,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/community"
-	"gitlab.com/gmtech1/opencrm/internal/domain/events"
-	"gitlab.com/gmtech1/opencrm/internal/domain/fundraising"
-	"gitlab.com/gmtech1/opencrm/internal/domain/giftcards"
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/events"
+	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
+	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
 )
 
 // registerPortal exposes constituent-facing self-service endpoints. All require

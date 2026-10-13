@@ -9,7 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
+	"gitlab.com/gmtech1/chonk/internal/domain/contact"
 )
 
 // ContactHistoryEntry is one audit_log row scoped to a contact.

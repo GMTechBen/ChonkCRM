@@ -7,8 +7,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/membership"
-	"gitlab.com/gmtech1/opencrm/internal/platform/captcha"
+	"gitlab.com/gmtech1/chonk/internal/domain/membership"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 func registerMemberships(api huma.API, d Deps) {

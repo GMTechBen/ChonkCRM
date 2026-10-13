@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 
 export function Login() {
   const nav = useNavigate();
-  const [email, setEmail] = useState("admin@opencrm.local");
+  const [email, setEmail] = useState("admin@chonk.local");
   const [password, setPassword] = useState("REDACTED");
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [code, setCode] = useState("");

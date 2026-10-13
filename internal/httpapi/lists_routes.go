@@ -7,8 +7,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"gitlab.com/gmtech1/opencrm/internal/domain/contact"
-	"gitlab.com/gmtech1/opencrm/internal/domain/lists"
+	"gitlab.com/gmtech1/chonk/internal/domain/contact"
+	"gitlab.com/gmtech1/chonk/internal/domain/lists"
 )
 
 func registerLists(api huma.API, d Deps) {

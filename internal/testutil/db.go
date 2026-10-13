@@ -4,7 +4,7 @@
 // tests. These tests are gated behind the `integration` build tag so the default
 // `go test ./...` (DB-less CI) skips them. Run against the dev stack with:
 //
-//	OPENCRM_TEST_DSN=postgres://opencrm:opencrm@host.docker.internal:5455/opencrm?sslmode=disable \
+//	CHONK_TEST_DSN=postgres://chonk:chonk@host.docker.internal:5455/chonk?sslmode=disable \
 //	  go test -tags=integration ./...
 //
 // Every fixture uses a random suffix and is cleaned up via t.Cleanup, so tests
@@ -22,12 +22,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const defaultDSN = "postgres://opencrm:opencrm@host.docker.internal:5455/opencrm?sslmode=disable"
+const defaultDSN = "postgres://chonk:chonk@host.docker.internal:5455/chonk?sslmode=disable"
 
 // Pool connects to the test database, skipping the test if unreachable.
 func Pool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("OPENCRM_TEST_DSN")
+	dsn := os.Getenv("CHONK_TEST_DSN")
 	if dsn == "" {
 		dsn = defaultDSN
 	}
