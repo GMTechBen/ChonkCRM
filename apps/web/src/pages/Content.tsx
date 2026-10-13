@@ -122,7 +122,7 @@ export function Content() {
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label>Slug</Label>
-                <Input value={draft.slug} onChange={(e) => { setSlugTouched(true); setDraft((d) => ({ ...d, slug: e.target.value })); }} placeholder="bike-shop-discount" />
+                <Input value={draft.slug} onChange={(e) => { setSlugTouched(true); setDraft((d) => ({ ...d, slug: e.target.value })); }} placeholder="catnip-discount" />
               </div>
               <div className="grid gap-2">
                 <Label>Section</Label>

@@ -31,21 +31,32 @@ DECLARE
   camp_bag uuid[]; cmp uuid;
   evs uuid[]; ev_paid uuid[]; vshifts uuid[];
   admin_uid uuid;
-  -- cat name pools (66 firsts / 48 lasts — lengths MUST match the index modulos)
+  -- cat name pools (indexed by array_length below, so add freely). 120 x 90 =
+  -- 10,800 combos → much more realistic variety than a short list repeated.
   firsts text[] := array[
-    'Mittens','Whiskers','Biscuit','Noodle','Pumpkin','Waffles','Mochi','Pickles','Tofu','Bean',
-    'Oreo','Gizmo','Simba','Luna','Cleo','Jasper','Milo','Nala','Felix','Salem',
-    'Binx','Chonk','Marshmallow','Peanut','Butterscotch','Nugget','Dumpling','Tater','Meatball','Sushi',
-    'Gravy','Biscotti','Cannoli','Muffin','Cupcake','Pancake','Waddles','Snickers','Taco','Nacho',
-    'Pepper','Ginger','Clover','Hazel','Olive','Poppy','Maple','Willow','Smokey','Shadow',
-    'Boots','Socks','Patches','Domino','Dusty','Rusty','Cosmo','Zorro','Bandit','Pounce',
-    'Sir Pounce','Lady Paws','Cheddar','Biscat','Zoomies','Pawsley'];
+    'Mittens','Whiskers','Shadow','Smokey','Boots','Socks','Patches','Domino','Oreo','Felix',
+    'Simba','Luna','Cleo','Nala','Salem','Binx','Jasper','Milo','Ginger','Pepper',
+    'Clover','Hazel','Olive','Poppy','Maple','Willow','Rusty','Dusty','Cosmo','Zorro',
+    'Bandit','Pounce','Biscuit','Noodle','Pumpkin','Waffles','Mochi','Pickles','Tofu','Bean',
+    'Marshmallow','Peanut','Butterscotch','Nugget','Dumpling','Tater','Meatball','Sushi','Gravy','Biscotti',
+    'Cannoli','Muffin','Cupcake','Pancake','Taco','Nacho','Cheddar','Toast','Bagel','Pretzel',
+    'Churro','Pudding','Jellybean','Ravioli','Gnocchi','Pesto','Basil','Clementine','Mango','Kiwi',
+    'Papaya','Truffle','Caramel','Toffee','Fudge','Mocha','Latte','Espresso','Cookie','Brownie',
+    'Honey','Sugar','Cinnamon','Nutmeg','Saffron','Peaches','Plum','Cherry','Berry','Custard',
+    'Chonk','Waddles','Snickers','Zoomies','Pawsley','Biscat','Tiny','Biggie','Smalls','Moose',
+    'Bear','Pippin','Wiggles','Floof','Loki','Thor','Zeus','Apollo','Atlas','Orion',
+    'Leo','Nova','Comet','Eclipse','Pharaoh','Duchess','Baron','Admiral','Gizmo','Reggie'];
   lasts text[]  := array[
     'Pawsworth','Whiskerton','Fluffington','Clawford','Purrkins','Mittens','Scratchley','Furbottom','Meowley','Tabbington',
     'Snugglesworth','Biscuits','Chonkington','Pounceworthy','Hairball','Napworth','Zoomington','Catsby','Purrsalot','Whiskerstein',
     'McFluff','Von Scratch','Paws','Toebeans','Floofson','Kibbleton','Litterton','Purrington','Cattington','Mewington',
     'Boopsnoot','Breadloaf','Croissant','Marmalade','Sprinkles','Thunderpaws','Whiskerby','Clawson','Furguson','Pawdrey',
-    'Meowgan','Catson','Purrez','Scratchowski','Fuzzgerald','Pawlentino','Chonksley','Nipsworth'];
+    'Meowgan','Catson','Purrez','Scratchowski','Fuzzgerald','Pawlentino','Chonksley','Nipsworth','Boopkins','Snifflepaw',
+    'Murdermittens','Biscuitbottom','Floofernutter','Pawficer','Whiskerfield','Catzenberg','Purrlock','Scratchowitz','Meowsers','Tumblewhisker',
+    'Grumblepurr','Snoozington','Loafman','Zoomquist','Cuddlebug','Yowlerton','Hissington','Biteworth','Napstable','Clawdia',
+    'Purrlington','Whiskermeyer','Pounceabella','Toeworth','Beanington','Scratchmore','Meowington','Puddington','Chonkenstein','Snackwell',
+    'Tabbyson','Purrcival','Whiskeroux','Catloaf','Mittensby','Pawlendale','Nipsley','Boxworth','Snackington','Floofenpaw',
+    'Zoomsalot'];  -- 91 lasts: coprime to 120 firsts so first/last indices decorrelate
   lifecycles text[] := array['donor','member','volunteer','prospect','lapsed'];
   cities text[] := array['Catattle','Meowlington','Pawtland','Whiskerton','Litter Rock','Napville','Purrlando','Tabbyton','Chonkford','Hissboro','Mewberg','Cuddlewick','Boxton','Snugglefield','Yarnwood'];
   streets text[] := array['Sunbeam','Catnip','Windowsill','Yarn','Whisker','Litterbox','Zoomie','Kibble','Tuna','Napnook','Cardboard','Toe Bean'];
@@ -233,11 +244,11 @@ BEGIN
   FOR i IN 1..N LOOP
     created := now() - ((((N - i)::bigint * SPAN_DAYS) / N) + (i % 150) || ' days')::interval;
     tenure  := now() - created;
-    nm := firsts[1+(i % 66)] || ' ' || lasts[1+((i*17 + i/66) % 48)];
+    nm := firsts[1+(i % array_length(firsts,1))] || ' ' || lasts[1+((i*17 + i/7) % array_length(lasts,1))];
     chpick := chap_bag[1 + (i % array_length(chap_bag,1))];
 
     INSERT INTO contacts (kind, first_name, last_name, display_name, lifecycle_stage, source, primary_chapter_id, created_at, custom)
-      VALUES ('person', firsts[1+(i % 66)], lasts[1+((i*17 + i/66) % 48)], nm, lifecycles[1+(i%5)], 'bulkseed', chpick, created,
+      VALUES ('person', firsts[1+(i % array_length(firsts,1))], lasts[1+((i*17 + i/7) % array_length(lasts,1))], nm, lifecycles[1+(i%5)], 'bulkseed', chpick, created,
         jsonb_build_object(
           'breed', breeds[1+(i % array_length(breeds,1))],
           'tricks', to_jsonb(array[ tricks[1+(i % 10)], tricks[1+((i*3+1) % 10)] ]),
@@ -245,7 +256,7 @@ BEGIN
           'training', trainings[1+(i % array_length(trainings,1))]))
       RETURNING id INTO cid;
     INSERT INTO emails (contact_id, address, is_primary)
-      VALUES (cid, lower(regexp_replace(firsts[1+(i%66)]||'.'||lasts[1+((i*17+i/66)%48)],'[^a-z.]','','gi'))||i||'@chonkmail.example', true);
+      VALUES (cid, lower(regexp_replace(firsts[1+(i%array_length(firsts,1))]||'.'||lasts[1+((i*17+i/7)%array_length(lasts,1))],'[^a-z.]','','gi'))||i||'@chonkmail.example', true);
     INSERT INTO phones (contact_id, number_e164, is_primary)
       VALUES (cid, '+1206'||lpad((5550000 + i)::text,7,'0'), true);
     IF i % 2 = 0 THEN

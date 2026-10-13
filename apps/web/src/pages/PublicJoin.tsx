@@ -10,9 +10,9 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const PERKS: Record<string, string[]> = {
-  basic: ["Member newsletter", "Adoption fair invites", "10% shop discount"],
-  builder: ["Everything in Basic", "Chonk sticker pack", "Free Kitten Mittens", "Early event access"],
-  epic: ["Everything in Builder", "Team Epic jersey", "VIP ride days & gala seats"],
+  basic: ["Member newsletter", "Adoption fair invites", "10% treat-shop discount"],
+  builder: ["Everything in Kitten", "Chonk sticker pack", "Free Kitten Mittens", "Early event access"],
+  epic: ["Everything in Housecat", "Embroidered cat bandana", "VIP catnip lounge & gala seats"],
 };
 
 export function PublicJoin() {
