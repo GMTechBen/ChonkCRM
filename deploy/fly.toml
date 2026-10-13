@@ -4,7 +4,7 @@
 # One-time: `flyctl launch --no-deploy --copy-config --config deploy/fly.toml` (pick a
 # name + region), create the blob volume, attach Postgres, and set secrets — see
 # deploy/DEPLOY.md. The worker runs as a separate app (deploy/fly.worker.toml).
-app = "opencrm-api"            # CHANGE to your Fly app name
+app = "chonk-api"            # CHANGE to your Fly app name
 primary_region = "sea"         # Seattle — close to Chonk (WA); change as needed
 
 [build]
@@ -52,7 +52,7 @@ primary_region = "sea"         # Seattle — close to Chonk (WA); change as need
   memory = "512mb"
 
 # Persistent storage for uploaded images (the local blob adapter writes here).
-# Create once: `flyctl volumes create opencrm_data --region sea --size 1`.
+# Create once: `flyctl volumes create chonk_data --region sea --size 1`.
 [mounts]
-  source = "opencrm_data"
+  source = "chonk_data"
   destination = "/data"

@@ -8,7 +8,7 @@
 # Shares the same image + Postgres as the API. No HTTP; keep one machine running so
 # queued jobs are processed (it can't be woken by traffic). No migrations here — the
 # API app's release_command owns schema.
-app = "opencrm-worker"         # CHANGE to your Fly app name
+app = "chonk-worker"         # CHANGE to your Fly app name
 primary_region = "sea"
 
 [build]
