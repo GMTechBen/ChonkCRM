@@ -1,0 +1,12 @@
+# The Go image only needs Go source + db/migrations. Keep JS/build/VCS cruft out of
+# the build context so remote builds upload MBs, not hundreds of MBs.
+**/node_modules
+**/dist
+.git
+e2e
+apps/web/public
+apps/portal/public
+packages/*/demo
+**/*.log
+.data
+.env

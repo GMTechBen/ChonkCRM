@@ -58,6 +58,20 @@ func (m *SMTPMailer) Send(_ context.Context, msg ports.Email) error {
 
 var _ ports.Mailer = (*SMTPMailer)(nil)
 
+// LogMailer "sends" mail by logging a one-line summary — the no-op mailer for
+// environments without an SMTP server (e.g. a cheap test deploy). Email bodies are
+// not logged (they can contain reset tokens); inspect subjects/recipients only.
+type LogMailer struct{ log *slog.Logger }
+
+func NewLogMailer(log *slog.Logger) *LogMailer { return &LogMailer{log: log} }
+
+func (m *LogMailer) Send(_ context.Context, msg ports.Email) error {
+	m.log.Info("mail.send (log adapter)", "to", strings.Join(msg.To, ", "), "subject", msg.Subject)
+	return nil
+}
+
+var _ ports.Mailer = (*LogMailer)(nil)
+
 // LogSMS "sends" SMS by logging it — the default dev/no-op SMS sender.
 type LogSMS struct{ log *slog.Logger }
 

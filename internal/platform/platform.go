@@ -122,6 +122,8 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	switch cfg.MailAdapter {
 	case "smtp":
 		p.Mail = local.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom)
+	case "log":
+		p.Mail = local.NewLogMailer(log)
 	default:
 		pool.Close()
 		return nil, fmt.Errorf("unsupported MAIL_ADAPTER %q", cfg.MailAdapter)

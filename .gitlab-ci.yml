@@ -200,13 +200,16 @@ deploy-api:
   extends: .flyctl
   script:
     - export PATH="/root/.fly/bin:$PATH"
-    - flyctl deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile --remote-only
+    # Context is the repo root (positional `.`); the Dockerfile path lives in fly.toml's
+    # [build] relative to deploy/. Don't pass --dockerfile — it resolves against the
+    # config dir and doubles to deploy/deploy/Dockerfile.
+    - flyctl deploy . --config deploy/fly.toml --remote-only
 
 deploy-worker:
   extends: .flyctl
   script:
     - export PATH="/root/.fly/bin:$PATH"
-    - flyctl deploy --config deploy/fly.worker.toml --dockerfile deploy/Dockerfile --remote-only
+    - flyctl deploy . --config deploy/fly.worker.toml --remote-only
 
 .pages:
   extends: .deploy

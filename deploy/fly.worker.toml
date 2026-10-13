@@ -9,10 +9,10 @@
 # queued jobs are processed (it can't be woken by traffic). No migrations here — the
 # API app's release_command owns schema.
 app = "chonk-worker"         # CHANGE to your Fly app name
-primary_region = "sea"
+primary_region = "sjc"
 
 [build]
-  dockerfile = "deploy/Dockerfile"
+  dockerfile = "Dockerfile"
 
 [env]
   APP_ENV = "production"

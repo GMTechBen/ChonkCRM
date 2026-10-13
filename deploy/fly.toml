@@ -5,16 +5,20 @@
 # name + region), create the blob volume, attach Postgres, and set secrets — see
 # deploy/DEPLOY.md. The worker runs as a separate app (deploy/fly.worker.toml).
 app = "chonk-api"            # CHANGE to your Fly app name
-primary_region = "sea"         # Seattle — close to Chonk (WA); change as needed
+primary_region = "sjc"         # San Jose — closest available to Neon us-west-2; change as needed
 
 [build]
-  dockerfile = "deploy/Dockerfile"
+  # Relative to this fly.toml's directory (deploy/). Build context is the repo root
+  # passed as the positional arg to `flyctl deploy .` so the Dockerfile's COPYs resolve.
+  dockerfile = "Dockerfile"
 
 # Apply DB migrations before each new release goes live (goose + migrations are in
 # the image; DATABASE_URL comes from the attached Postgres / a secret). Fly runs
 # release_command via a shell, so $DATABASE_URL expands here.
 [deploy]
-  release_command = "goose -dir /app/db/migrations postgres \"$DATABASE_URL\" up"
+  # Wrapped in sh -c so $DATABASE_URL (a secret) expands — Fly execs release_command
+  # directly without a shell otherwise, and goose would receive the literal string.
+  release_command = "sh -c 'goose -dir /app/db/migrations postgres \"$DATABASE_URL\" up'"
 
 [env]
   APP_ENV = "production"
