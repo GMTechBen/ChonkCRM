@@ -47,6 +47,36 @@ func TestLoadAIOverride(t *testing.T) {
 	}
 }
 
+func TestProductionJWTGuard(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("APP_ENV", "production")
+
+	// Default/unset secret must be rejected in production.
+	t.Setenv("AUTH_JWT_SECRET", "")
+	if _, err := Load(); err == nil {
+		t.Error("production boot should fail with the default JWT secret")
+	}
+
+	// Too-short secret must be rejected too.
+	t.Setenv("AUTH_JWT_SECRET", "short")
+	if _, err := Load(); err == nil {
+		t.Error("production boot should fail with a too-short JWT secret")
+	}
+
+	// A strong secret is accepted.
+	t.Setenv("AUTH_JWT_SECRET", "a-sufficiently-long-production-secret")
+	if _, err := Load(); err != nil {
+		t.Errorf("strong secret should be accepted: %v", err)
+	}
+
+	// The same default is fine for local dev (no guard).
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("AUTH_JWT_SECRET", "")
+	if _, err := Load(); err != nil {
+		t.Errorf("local dev should allow the default secret: %v", err)
+	}
+}
+
 func TestSplitCSV(t *testing.T) {
 	got := splitCSV("http://a.com, http://b.com ,,http://c.com")
 	if len(got) != 3 {

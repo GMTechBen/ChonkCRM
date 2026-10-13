@@ -74,7 +74,7 @@ export function Events() {
 
   return (
     <Layout>
-      <PageHeader title="Events" description="Trail days, camps, classes & registrations" />
+      <PageHeader title="Events" description="Adoption fairs, clinics, socials & registrations" />
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <KpiTile label="Upcoming events" value={String(viz.upcoming)} icon={Calendar} />
@@ -102,9 +102,9 @@ export function Events() {
             <DialogContent>
               <DialogHeader><DialogTitle>New event</DialogTitle></DialogHeader>
               <div className="space-y-3">
-                <div className="space-y-1.5"><Label>Title</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Trail Work Day" /></div>
+                <div className="space-y-1.5"><Label>Title</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Adoption Fair" /></div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5"><Label>Slug</Label><Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="trail-day" /></div>
+                  <div className="space-y-1.5"><Label>Slug</Label><Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="adoption-fair" /></div>
                   <div className="space-y-1.5"><Label>Capacity</Label><Input type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="0" /></div>
                 </div>
               </div>

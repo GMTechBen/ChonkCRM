@@ -19,7 +19,7 @@ import { toast } from "@/components/ui/sonner";
 const regStatus: Record<string, "success" | "warning" | "muted"> = {
   attended: "success", registered: "warning", waitlisted: "warning", cancelled: "muted", no_show: "muted",
 };
-const EVENT_TYPES = ["trail_day", "camp", "class", "fundraiser", "ride", "education", "event", "advocacy"];
+const EVENT_TYPES = ["adoption", "clinic", "class", "fundraiser", "social", "volunteer_day", "event", "other"];
 const EVENT_STATUSES = ["draft", "active", "cancelled", "completed"];
 const toLocalInput = (iso?: string) => {
   if (!iso) return "";

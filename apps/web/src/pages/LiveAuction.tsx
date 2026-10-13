@@ -40,7 +40,7 @@ export function LiveAuction() {
   return (
     <PublicShell wide>
       <h1 className="text-2xl font-semibold tracking-tight">Auction</h1>
-      <p className="mt-2 text-muted-foreground">Bid to support Chonk’s trails.</p>
+      <p className="mt-2 text-muted-foreground">Bid to keep the cats chonky.</p>
       <div className="mt-4">
         <Label>Your email</Label>
         <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />

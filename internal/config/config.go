@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+// defaultJWTSecret is the insecure fallback used for local dev only. Load()
+// refuses to boot with this (or any too-short secret) when APP_ENV=production,
+// so a misconfigured deploy fails fast instead of signing forgeable tokens.
+const defaultJWTSecret = "dev-insecure-change-me"
+
 // Config is the fully-resolved application configuration.
 type Config struct {
 	Env  string // "local" | "staging" | "production"
@@ -97,7 +102,7 @@ func Load() (Config, error) {
 		LogLevel:      getenv("LOG_LEVEL", "info"),
 		AppBaseURL:    getenv("APP_BASE_URL", "http://localhost:8080"),
 		PortalBaseURL: getenv("PORTAL_BASE_URL", "http://localhost:5174"),
-		JWTSecret:     getenv("AUTH_JWT_SECRET", "dev-insecure-change-me"),
+		JWTSecret:     getenv("AUTH_JWT_SECRET", defaultJWTSecret),
 		JWTTTL:        getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
 		ConstituentRefreshTTL: getenvDuration("CONSTITUENT_REFRESH_TTL", 720*time.Hour), // 30 days
 		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
@@ -122,6 +127,13 @@ func Load() (Config, error) {
 	}
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL is required")
+	}
+	// Fail fast on insecure production config rather than silently signing
+	// forgeable JWTs. Only enforced for production so local/staging stays easy.
+	if c.Env == "production" {
+		if c.JWTSecret == defaultJWTSecret || len(c.JWTSecret) < 16 {
+			return c, fmt.Errorf("AUTH_JWT_SECRET must be set to a strong value (>=16 chars) when APP_ENV=production")
+		}
 	}
 	return c, nil
 }

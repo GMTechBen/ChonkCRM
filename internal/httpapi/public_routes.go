@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -146,12 +148,16 @@ func registerPublic(api huma.API, d Deps) {
 		Summary: "Register a constituent account", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email     string `json:"email" format:"email"`
-			Password  string `json:"password"`
-			FirstName string `json:"first_name,omitempty"`
-			LastName  string `json:"last_name,omitempty"`
+			Email        string `json:"email" format:"email"`
+			Password     string `json:"password"`
+			FirstName    string `json:"first_name,omitempty"`
+			LastName     string `json:"last_name,omitempty"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct{ Body constituentTokens }, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		res, err := d.Constituent.Register(ctx, in.Body.Email, in.Body.Password, in.Body.FirstName, in.Body.LastName)
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
@@ -167,10 +173,20 @@ func registerPublic(api huma.API, d Deps) {
 		Summary: "Constituent login", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email    string `json:"email" format:"email"`
-			Password string `json:"password"`
+			Email        string `json:"email" format:"email"`
+			Password     string `json:"password"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct{ Body constituentTokens }, error) {
+		// Per-email throttle (cheap, in-memory) before the captcha network call —
+		// blunts credential stuffing against one account even from rotating IPs.
+		email := strings.TrimSpace(strings.ToLower(in.Body.Email))
+		if d.loginLimiter != nil && email != "" && !d.loginLimiter.allow("login:"+email, time.Now()) {
+			return nil, huma.Error429TooManyRequests("too many login attempts — please wait a few minutes")
+		}
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		res, err := d.Constituent.Login(ctx, in.Body.Email, in.Body.Password)
 		if err != nil {
 			return nil, huma.Error401Unauthorized("invalid credentials")
@@ -226,9 +242,13 @@ func registerPublic(api huma.API, d Deps) {
 		Summary: "Resend the email verification link", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email string `json:"email" format:"email"`
+			Email        string `json:"email" format:"email"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct{ Body statusBody }, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		_ = d.Constituent.ResendVerification(ctx, in.Body.Email)
 		return &struct{ Body statusBody }{Body: statusBody{Status: "sent"}}, nil
 	})
@@ -238,9 +258,13 @@ func registerPublic(api huma.API, d Deps) {
 		Summary: "Request a password-reset email", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email string `json:"email" format:"email"`
+			Email        string `json:"email" format:"email"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
 		}
 	}) (*struct{ Body statusBody }, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		_ = d.Constituent.RequestPasswordReset(ctx, in.Body.Email)
 		return &struct{ Body statusBody }{Body: statusBody{Status: "sent"}}, nil
 	})

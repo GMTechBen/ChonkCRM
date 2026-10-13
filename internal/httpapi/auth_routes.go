@@ -4,17 +4,21 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/chonk/internal/auth"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 // LoginInput carries email/password credentials.
 type LoginInput struct {
 	Body struct {
-		Email    string `json:"email" format:"email" doc:"Staff email"`
-		Password string `json:"password" doc:"Password"`
+		Email        string `json:"email" format:"email" doc:"Staff email"`
+		Password     string `json:"password" doc:"Password"`
+		CaptchaToken string `json:"captcha_token,omitempty"`
 	}
 }
 
@@ -58,6 +62,15 @@ func registerAuth(api huma.API, d Deps) {
 		OperationID: "login", Method: http.MethodPost, Path: "/auth/login",
 		Summary: "Password login", Tags: []string{"auth"},
 	}, func(ctx context.Context, in *LoginInput) (*TokenOutput, error) {
+		// Staff login grants the highest privilege in the system, so it gets the
+		// same protection as the public forms: a per-email throttle then captcha.
+		email := strings.TrimSpace(strings.ToLower(in.Body.Email))
+		if d.loginLimiter != nil && email != "" && !d.loginLimiter.allow("stafflogin:"+email, time.Now()) {
+			return nil, huma.Error429TooManyRequests("too many login attempts — please wait a few minutes")
+		}
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		res, err := d.Auth.Login(ctx, in.Body.Email, in.Body.Password)
 		if err != nil {
 			return nil, loginError(err)

@@ -27,7 +27,7 @@ func TestAPIKeyVerifyResolvesOwner(t *testing.T) {
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, uid) })
 
 	// Owned key → SubjectID resolves to the owner user.
-	keyID, raw, err := auth.Generate(ctx, "itest owned", []string{"contacts.read"}, "", uid)
+	keyID, raw, err := auth.Generate(ctx, "itest owned", []string{"contacts.read"}, "", uid, nil)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestAPIKeyVerifyResolvesOwner(t *testing.T) {
 	}
 
 	// Ownerless key → SubjectID empty (falls back to NULL in FK writes, no error).
-	keyID2, raw2, err := auth.Generate(ctx, "itest ownerless", []string{"contacts.read"}, "", "")
+	keyID2, raw2, err := auth.Generate(ctx, "itest ownerless", []string{"contacts.read"}, "", "", nil)
 	if err != nil {
 		t.Fatalf("generate ownerless: %v", err)
 	}

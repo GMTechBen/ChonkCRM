@@ -226,7 +226,7 @@ function ProfileCard({ initial }: { initial: ProfileSettings }) {
 
 export function ShareRow({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
-  const text = encodeURIComponent("Check out my Chonk trail community profile!");
+  const text = encodeURIComponent("Check out my Chonk cat community profile!");
   const enc = encodeURIComponent(url);
   return (
     <div className="flex flex-wrap items-center gap-2">

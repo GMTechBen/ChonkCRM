@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,11 +23,12 @@ func NewAPIKeyAuth(db *pgxpool.Pool) *APIKeyAuth { return &APIKeyAuth{db: db} }
 
 // APIKeyInfo is a non-secret view of a key.
 type APIKeyInfo struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Prefix      string   `json:"prefix"`
-	Permissions []string `json:"permissions"`
-	Revoked     bool     `json:"revoked"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Prefix      string     `json:"prefix"`
+	Permissions []string   `json:"permissions"`
+	Revoked     bool       `json:"revoked"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 }
 
 func hashKey(raw string) string {
@@ -35,7 +37,8 @@ func hashKey(raw string) string {
 }
 
 // Generate creates a key and returns (id, fullSecret). The secret is not stored.
-func (a *APIKeyAuth) Generate(ctx context.Context, name string, permissions []string, chapterID, createdBy string) (string, string, error) {
+// expiresAt is optional; nil means the key never expires.
+func (a *APIKeyAuth) Generate(ctx context.Context, name string, permissions []string, chapterID, createdBy string, expiresAt *time.Time) (string, string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", "", err
@@ -46,9 +49,9 @@ func (a *APIKeyAuth) Generate(ctx context.Context, name string, permissions []st
 		permissions = []string{}
 	}
 	var id string
-	err := a.db.QueryRow(ctx, `INSERT INTO api_keys (name, prefix, key_hash, permissions, chapter_id, created_by)
-		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid) RETURNING id::text`,
-		name, prefix, hashKey(full), permissions, chapterID, createdBy).Scan(&id)
+	err := a.db.QueryRow(ctx, `INSERT INTO api_keys (name, prefix, key_hash, permissions, chapter_id, created_by, expires_at)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid,$7) RETURNING id::text`,
+		name, prefix, hashKey(full), permissions, chapterID, createdBy, expiresAt).Scan(&id)
 	if err != nil {
 		return "", "", err
 	}
@@ -66,7 +69,8 @@ func (a *APIKeyAuth) Verify(ctx context.Context, raw string) (*ports.Principal, 
 	var perms []string
 	err := a.db.QueryRow(ctx,
 		`SELECT id::text, permissions, COALESCE(chapter_id::text,''), COALESCE(created_by::text,'') FROM api_keys
-		 WHERE key_hash=$1 AND revoked_at IS NULL`, hashKey(raw)).Scan(&id, &perms, &chapterID, &ownerID)
+		 WHERE key_hash=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`,
+		hashKey(raw)).Scan(&id, &perms, &chapterID, &ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInvalidCredentials
 	}
@@ -84,7 +88,7 @@ func (a *APIKeyAuth) Verify(ctx context.Context, raw string) (*ports.Principal, 
 // List returns non-secret key info.
 func (a *APIKeyAuth) List(ctx context.Context) ([]APIKeyInfo, error) {
 	rows, err := a.db.Query(ctx,
-		`SELECT id::text, name, prefix, permissions, revoked_at IS NOT NULL FROM api_keys ORDER BY created_at DESC`)
+		`SELECT id::text, name, prefix, permissions, revoked_at IS NOT NULL, expires_at FROM api_keys ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +96,7 @@ func (a *APIKeyAuth) List(ctx context.Context) ([]APIKeyInfo, error) {
 	out := []APIKeyInfo{}
 	for rows.Next() {
 		var k APIKeyInfo
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Permissions, &k.Revoked); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Permissions, &k.Revoked, &k.ExpiresAt); err != nil {
 			return nil, err
 		}
 		out = append(out, k)

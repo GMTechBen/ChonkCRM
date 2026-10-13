@@ -93,8 +93,8 @@ function NewUserDialog() {
       <DialogContent>
         <DialogHeader><DialogTitle>Add staff user</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="staff@chonkcrm.com" /></div>
-          <div className="space-y-1.5"><Label>Display name</Label><Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="Jane Trailbuilder" /></div>
+          <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="staff@chonk.example" /></div>
+          <div className="space-y-1.5"><Label>Display name</Label><Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="Mittens Pawsworth" /></div>
           <div className="space-y-1.5"><Label>Temporary password</Label><Input type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="6+ characters" /><p className="text-xs text-muted-foreground">Share securely; they can change it after signing in.</p></div>
           <div className="space-y-1.5"><Label>Roles</Label>
             <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
@@ -168,7 +168,7 @@ function TeamsTab() {
         <DialogContent>
           <DialogHeader><DialogTitle>New team</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="space-y-1.5"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Trail Crew" /></div>
+            <div className="space-y-1.5"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Cuddle Crew" /></div>
             <div className="space-y-1.5"><Label>Chapter (optional)</Label>
               <Select value={form.chapter_id || "none"} onValueChange={(v) => setForm({ ...form, chapter_id: v === "none" ? "" : v })}>
                 <SelectTrigger><SelectValue placeholder="No chapter" /></SelectTrigger>

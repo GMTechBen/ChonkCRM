@@ -56,7 +56,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
         <Card>
           <WidgetHead emoji="🛠️" label="Volunteer hours" />
           <p className="mt-1 text-4xl font-bold accent-text">{s.volunteer_hours}</p>
-          <p className="text-sm text-slate-500">{s.trail_days} trail day{s.trail_days === 1 ? "" : "s"}{s.upcoming_shifts ? ` · ${s.upcoming_shifts} upcoming` : ""}</p>
+          <p className="text-sm text-slate-500">{s.trail_days} cuddle shift{s.trail_days === 1 ? "" : "s"}{s.upcoming_shifts ? ` · ${s.upcoming_shifts} upcoming` : ""}</p>
         </Card>
       );
 

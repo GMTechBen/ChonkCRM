@@ -192,7 +192,7 @@ export function Fundraising() {
                 <DialogContent>
                   <DialogHeader><DialogTitle>New campaign</DialogTitle></DialogHeader>
                   <div className="space-y-3">
-                    <div className="space-y-1.5"><Label>Name</Label><Input value={cname} onChange={(e) => setCname(e.target.value)} placeholder="2026 Trail Fund" /></div>
+                    <div className="space-y-1.5"><Label>Name</Label><Input value={cname} onChange={(e) => setCname(e.target.value)} placeholder="2026 Treat Fund" /></div>
                     <div className="space-y-1.5"><Label>Goal ($)</Label><Input type="number" value={cgoal} onChange={(e) => setCgoal(e.target.value)} placeholder="50000" /></div>
                   </div>
                   <DialogFooter><Button disabled={!cname || createCampaign.isPending} onClick={() => createCampaign.mutate()}>Create & edit</Button></DialogFooter>
@@ -267,9 +267,9 @@ function FundDialog({ fund, onClose }: { fund: Fund | null; onClose: () => void 
       <DialogContent>
         <DialogHeader><DialogTitle>{fund ? "Edit fund" : "New fund"}</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Trail Fund" /></div>
+          <div className="space-y-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Treat Fund" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="TRAIL" /></div>
+            <div className="space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="TREATS" /></div>
             <div className="space-y-1.5"><Label>GL code</Label><Input value={glCode} onChange={(e) => setGlCode(e.target.value)} placeholder="4000" /></div>
           </div>
           <div className="flex flex-wrap gap-4 pt-1">

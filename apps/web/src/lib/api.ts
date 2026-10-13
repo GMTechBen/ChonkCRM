@@ -382,7 +382,7 @@ export interface FloorGiftResult { kind: string; contact_id: string; pledge_id?:
 export interface LiveFeedItem { id: string; kind: string; name: string; amount_cents: number; at: string; anonymous: boolean; hidden: boolean }
 
 export const api = {
-  login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
+  login: (email: string, password: string, captchaToken?: string) => post<TokenResponse>("/auth/login", { email, password, captcha_token: captchaToken || undefined }),
   verifyMfa: (mfa_token: string, code: string) => post<TokenResponse>("/auth/mfa/verify", { mfa_token, code }),
   me: () => get<Me>("/me"),
   googleStartUrl: () => `${BASE}/auth/google/start`,
@@ -478,7 +478,7 @@ export const api = {
   },
   publicSurveys: {
     get: (slug: string) => get<Survey>(`/public/surveys/${slug}`),
-    submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string }) =>
+    submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string; captcha_token?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
   publicConfig: () => get<{ turnstile_sitekey: string }>("/public/config"),

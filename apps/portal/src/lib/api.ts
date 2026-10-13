@@ -87,16 +87,16 @@ export interface ContentItem {
 }
 
 export const api = {
-  register: async (email: string, password: string, first: string, last: string) => {
+  register: async (email: string, password: string, first: string, last: string, captchaToken?: string) => {
     const r = await request<{ access_token: string; refresh_token: string }>("/public/auth/register", {
-      method: "POST", body: JSON.stringify({ email, password, first_name: first, last_name: last }),
+      method: "POST", body: JSON.stringify({ email, password, first_name: first, last_name: last, captcha_token: captchaToken || undefined }),
     });
     setSession(r);
     return r;
   },
-  login: async (email: string, password: string) => {
+  login: async (email: string, password: string, captchaToken?: string) => {
     const r = await request<{ access_token: string; refresh_token: string }>("/public/auth/login", {
-      method: "POST", body: JSON.stringify({ email, password }),
+      method: "POST", body: JSON.stringify({ email, password, captcha_token: captchaToken || undefined }),
     });
     setSession(r);
     return r;
@@ -115,8 +115,8 @@ export const api = {
   contentSections: () => request<ContentSection[]>("/portal/content-sections"),
   content: (section?: string) => request<ContentItem[]>(`/portal/content${section ? `?section=${encodeURIComponent(section)}` : ""}`),
   verifyEmail: (token: string) => request<{ status: string }>("/public/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
-  resendVerification: (email: string) => request<{ status: string }>("/public/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) }),
-  forgotPassword: (email: string) => request<{ status: string }>("/public/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+  resendVerification: (email: string, captchaToken?: string) => request<{ status: string }>("/public/auth/resend-verification", { method: "POST", body: JSON.stringify({ email, captcha_token: captchaToken || undefined }) }),
+  forgotPassword: (email: string, captchaToken?: string) => request<{ status: string }>("/public/auth/forgot-password", { method: "POST", body: JSON.stringify({ email, captcha_token: captchaToken || undefined }) }),
   resetPassword: (token: string, new_password: string) => request<{ status: string }>("/public/auth/reset-password", { method: "POST", body: JSON.stringify({ token, new_password }) }),
   logout: () => { const rt = refreshToken.get(); if (rt) request("/public/auth/logout", { method: "POST", body: JSON.stringify({ refresh_token: rt }) }).catch(() => {}); token.clear(); },
   dashboard: () => request<DashboardConfig>("/portal/dashboard"),

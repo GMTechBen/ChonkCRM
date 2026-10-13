@@ -10,8 +10,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const PERKS: Record<string, string[]> = {
-  basic: ["Member newsletter", "Trail day invites", "10% shop discount"],
-  builder: ["Everything in Basic", "Chonk sticker pack", "Early event access"],
+  basic: ["Member newsletter", "Adoption fair invites", "10% shop discount"],
+  builder: ["Everything in Basic", "Chonk sticker pack", "Free Kitten Mittens", "Early event access"],
   epic: ["Everything in Builder", "Team Epic jersey", "VIP ride days & gala seats"],
 };
 
@@ -31,7 +31,7 @@ export function PublicJoin() {
   return (
     <PublicShell wide>
       <h1 className="text-2xl font-semibold tracking-tight">Become a member</h1>
-      <p className="mt-2 text-muted-foreground">Join the alliance and help build and protect Washington’s trails.</p>
+      <p className="mt-2 text-muted-foreground">Join the club and help keep every cat fed, treated, and thoroughly napped.</p>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {list.map((t) => (

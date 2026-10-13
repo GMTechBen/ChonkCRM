@@ -461,7 +461,7 @@ func (s *Service) DraftEmail(ctx context.Context, contactID, instruction string)
 		return nil, err
 	}
 	out, err := s.llm.Chat(ctx, []ports.ChatMessage{
-		{Role: "system", Content: "You draft warm, personal fundraising and stewardship emails for Chonk Cat Collective. " +
+		{Role: "system", Content: "You draft warm, personal fundraising and stewardship emails for Chonk Cat Collective, a cat-rescue nonprofit. " +
 			"Return the email as: first line 'Subject: <subject>', then a blank line, then the body. " +
 			"Address the recipient by first name. Keep it under 180 words. Do not invent specific facts."},
 		{Role: "user", Content: fmt.Sprintf("Recipient brief:\n%s\n\nInstruction: %s", brief, instruction)},

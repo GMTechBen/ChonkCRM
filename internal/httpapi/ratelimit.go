@@ -77,6 +77,31 @@ func liveRateLimit(rl *rateLimiter, next http.Handler) http.Handler {
 	})
 }
 
+// isAuthPath matches every credential-bearing auth surface: the constituent
+// (portal) auth endpoints AND the staff login + MFA verify. These are
+// credential-stuffing / email-abuse targets, so they get a tighter per-IP ceiling
+// than the general /public/ limit. Scoped to the exact staff paths (not all
+// /auth/*) so routine authed calls like /me aren't throttled.
+func isAuthPath(p string) bool {
+	return strings.HasPrefix(p, "/public/auth/") ||
+		p == "/auth/login" || strings.HasPrefix(p, "/auth/mfa/")
+}
+
+// authRateLimit applies a strict per-IP limiter to /public/auth/* on top of the
+// general public limiter. The per-email login throttle (handler-level, in the
+// login route) complements this to blunt distributed/NAT'd brute force.
+func authRateLimit(rl *rateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if isAuthPath(req.URL.Path) {
+			if !rl.allow("auth:"+clientIP(req), time.Now()) {
+				http.Error(w, "too many requests — please wait a minute", http.StatusTooManyRequests)
+				return
+			}
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		if i := indexByte(xff, ','); i >= 0 {

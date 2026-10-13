@@ -40,7 +40,7 @@ export function LiveGive() {
   return (
     <PublicShell>
       <h1 className="text-2xl font-semibold tracking-tight">{snap.data?.name ?? "Give"}</h1>
-      <p className="mt-2 text-muted-foreground">Every gift supports Chonk’s trails.</p>
+      <p className="mt-2 text-muted-foreground">Every gift keeps the cats fed and chonky.</p>
       {snap.data && snap.data.match_multiplier > 1 && snap.data.matched_cents < snap.data.match_pool_cents && (
         <div className="mt-4 rounded-lg bg-amber-50 p-3 text-center text-sm font-medium text-amber-700">
           🔥 Your gift is {snap.data.match_multiplier}× matched right now

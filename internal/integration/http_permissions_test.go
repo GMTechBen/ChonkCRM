@@ -43,7 +43,7 @@ func TestHTTPPermissionEnforcement(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	mkKey := func(perms ...string) string {
-		id, raw, err := keys.Generate(ctx, "itest "+testutil.Rand(), perms, "", "")
+		id, raw, err := keys.Generate(ctx, "itest "+testutil.Rand(), perms, "", "", nil)
 		if err != nil {
 			t.Fatalf("generate key: %v", err)
 		}

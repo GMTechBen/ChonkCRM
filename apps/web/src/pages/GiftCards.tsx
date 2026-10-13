@@ -111,7 +111,7 @@ function IssueDialog({ onDone }: { onDone: () => void }) {
             <div className="space-y-1.5"><Label>Recipient name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Recipient email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
           </div>
-          <div className="space-y-1.5"><Label>Message (optional)</Label><Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Happy trails!" /></div>
+          <div className="space-y-1.5"><Label>Message (optional)</Label><Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Happy naps!" /></div>
           <div className="space-y-1.5"><Label>Expires (optional)</Label><Input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={charge} onChange={(e) => setCharge(e.target.checked)} /> Charge a card for this purchase (uncheck to comp)</label>
         </div>

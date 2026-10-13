@@ -17,7 +17,7 @@ import (
 // statementHTML renders a winner's auction statement email.
 func statementHTML(w auction.WinnerStatement) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "<p>Hi %s,</p><p>Thank you for supporting Chonk’s trails! Here are the items you won:</p><ul>", w.Name)
+	fmt.Fprintf(&b, "<p>Hi %s,</p><p>Thank you for supporting the cats! Here are the items you won:</p><ul>", w.Name)
 	for _, it := range w.Items {
 		fmt.Fprintf(&b, "<li>%s — %s</li>", it.Name, dollars(it.AmountCents))
 	}

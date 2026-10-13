@@ -58,7 +58,7 @@ export function Store() {
             <DialogContent>
               <DialogHeader><DialogTitle>New product</DialogTitle></DialogHeader>
               <div className="space-y-3">
-                <div className="space-y-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Trail Water Bottle" /></div>
+                <div className="space-y-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Catnip Fountain" /></div>
                 <div className="space-y-1.5"><Label>Slug</Label><Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="water-bottle" /></div>
               </div>
               <DialogFooter><Button disabled={!slug || !name || create.isPending} onClick={() => create.mutate()}>Create</Button></DialogFooter>
@@ -168,7 +168,7 @@ function PromoDialog({ promo, onClose }: { promo: PromoCode | null; onClose: () 
       <DialogContent>
         <DialogHeader><DialogTitle>{promo ? "Edit promo code" : "New promo code"}</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="TRAIL20" /></div>
+          <div className="space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="TREATS20" /></div>
           <div className="space-y-1.5"><Label>Description</Label><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Spring sale" /></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Type</Label>

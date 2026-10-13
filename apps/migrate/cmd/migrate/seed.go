@@ -9,19 +9,20 @@ import (
 	"gitlab.com/gmtech1/chonk/internal/auth"
 )
 
-// Chonk's regional chapters (from the CiviCRM event-location list).
+// Chapters are silly cat "clowders" (joke filler content — see db/bulk_seed.sql).
+// Slugs are kept stable as internal ids; only the display names are cat-themed.
 var chapters = []struct{ name, slug, region string }{
-	{"All Chapters", "all-chapters", "Statewide"},
-	{"Cascades to Sound", "cascades-to-sound", "Central Puget Sound"},
-	{"West Sound", "west-sound", "Kitsap"},
-	{"South Sound", "south-sound", "Pierce/Thurston"},
-	{"Central", "central", "Central WA"},
-	{"East", "east", "Eastern WA"},
-	{"Southwest", "southwest", "SW WA"},
-	{"Methow", "methow", "Methow Valley"},
-	{"Cowlitz-Naches", "cowlitz-naches", "Cowlitz/Naches"},
-	{"Columbia Basin", "columbia-basin", "Columbia Basin"},
-	{"Kittitas", "kittitas", "Kittitas"},
+	{"All Clowders", "all-chapters", "Everywhere cats nap"},
+	{"Sunbeam Society", "cascades-to-sound", "Warmest windowsills"},
+	{"Box Fort Brigade", "west-sound", "Cardboard district"},
+	{"Midnight Zoomies Club", "south-sound", "3am territory"},
+	{"The Loaf Lounge", "central", "Bread-shaped quarter"},
+	{"Scratching Post Posse", "east", "Upholstery hills"},
+	{"Toe Bean Township", "southwest", "Jellybean flats"},
+	{"Catnip Gardens", "methow", "The herb district"},
+	{"Hairball Heights", "cowlitz-naches", "Upper coughlands"},
+	{"Windowsill Watchers", "columbia-basin", "Bird-TV borough"},
+	{"Purr Valley", "kittitas", "Rumble country"},
 }
 
 var permissions = []string{
@@ -56,7 +57,7 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 	for _, c := range chapters {
 		if _, err := db.Exec(ctx,
 			`INSERT INTO chapters (name, slug, region) VALUES ($1,$2,$3)
-			 ON CONFLICT (slug) DO NOTHING`, c.name, c.slug, c.region); err != nil {
+			 ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name, region=EXCLUDED.region`, c.name, c.slug, c.region); err != nil {
 			return fmt.Errorf("seed chapter %s: %w", c.slug, err)
 		}
 	}
@@ -114,9 +115,12 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 	customFields := []struct {
 		key, label, dataType, group, options string
 	}{
-		{"shirt_size", "Shirt Size", "select", "Merch", `["S","M","L","XL"]`},
-		{"trail_skills", "Trail Skills", "multiselect", "Volunteer",
-			`["sawyer","builder","ride_leader","first_aid"]`},
+		{"breed", "Breed", "select", "Cat Profile",
+			`["Tabby","Maine Coon","Siamese","Ragdoll","Persian","Bengal","Sphynx","Orange Tabby","Tuxedo","Calico","Void (Solid Black)","Russian Blue","British Shorthair","Scottish Fold","Munchkin","Chonky Shorthair","Dumpster Gremlin","Business-Casual Tux","Discount Leopard","Single Brain Cell"]`},
+		{"tricks", "Tricks Learned", "multiselect", "Cat Profile",
+			`["High Five","Sit","Fetch a Hair Tie","Zoomies on Command","Toilet Trained","Opens Doors","Plays Dead for Treats","Knocks Things Off Tables","Comes When Ignored","Advanced Loafing"]`},
+		{"collar_size", "Collar Size", "select", "Cat Profile", `["S","M","L","Chonk"]`},
+		{"training", "Training Achievement", "text", "Cat Profile", `[]`},
 	}
 	for _, f := range customFields {
 		if _, err := db.Exec(ctx,
@@ -133,8 +137,8 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 	var methow string
 	_ = db.QueryRow(ctx, `SELECT id FROM chapters WHERE slug='methow'`).Scan(&methow)
 	sampleContacts := []struct{ first, last, email string }{
-		{"Dale", "Ramsey", "dale@example.org"},
-		{"Priya", "Okafor", "priya@example.org"},
+		{"Mittens", "Pawsworth", "mittens@chonkmail.example"},
+		{"Chonk", "Supreme", "chonk.supreme@chonkmail.example"},
 	}
 	for _, sc := range sampleContacts {
 		// Idempotent: skip if a contact with this seed email already exists.

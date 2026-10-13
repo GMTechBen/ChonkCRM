@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { Turnstile, useCaptchaRequired } from "../components/Turnstile";
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -35,9 +36,21 @@ export function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [captcha, setCaptcha] = useState("");
+  const [capReset, setCapReset] = useState(0);
+  const captchaRequired = useCaptchaRequired();
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true);
-    try { await api.forgotPassword(email); } finally { setBusy(false); setSent(true); }
+    e.preventDefault(); setError(null);
+    if (captchaRequired && !captcha) { setError("Please complete the verification below"); return; }
+    setBusy(true);
+    try {
+      await api.forgotPassword(email, captcha);
+      setSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+      setCaptcha(""); setCapReset((n) => n + 1); // single-use token — refresh for retry
+    } finally { setBusy(false); }
   }
   return (
     <Shell>
@@ -46,12 +59,14 @@ export function ForgotPassword() {
         <p className="text-sm text-slate-600">If an account exists for {email}, we've sent a reset link. Check your inbox.</p>
       ) : (
         <form onSubmit={submit} className="space-y-4">
+          {error && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">Email</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <button disabled={busy} className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+          <Turnstile onToken={setCaptcha} action="portal_forgot" resetSignal={capReset} />
+          <button disabled={busy || (captchaRequired && !captcha)} className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
             {busy ? "…" : "Send reset link"}
           </button>
         </form>

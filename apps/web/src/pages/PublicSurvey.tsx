@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Mountain, CheckCircle2 } from "lucide-react";
+import { Cat, CheckCircle2 } from "lucide-react";
 import { api, type SurveyField } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 
 const asStr = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 const asArr = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
@@ -21,13 +22,18 @@ export function PublicSurvey() {
   const [comment, setComment] = useState("");
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [done, setDone] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  const [capReset, setCapReset] = useState(0);
+  const captchaRequired = useCaptchaRequired();
 
   const submit = useMutation({
     mutationFn: () => api.publicSurveys.submit(slug, {
       first_name: first, last_name: last, email, comment,
       answers: JSON.stringify(answers),
+      captcha_token: captcha || undefined,
     }),
     onSuccess: () => setDone(true),
+    onError: () => { setCaptcha(""); setCapReset((n) => n + 1); }, // single-use token — refresh for retry
   });
 
   if (survey.isLoading) return <Shell><p className="text-center text-muted-foreground">Loading…</p></Shell>;
@@ -49,7 +55,7 @@ export function PublicSurvey() {
   }
 
   const setAns = (id: string, v: string | string[]) => setAnswers((a) => ({ ...a, [id]: v }));
-  const canSubmit = isPetition ? !!(first && email) : true;
+  const canSubmit = (isPetition ? !!(first && email) : true) && !(captchaRequired && !captcha);
 
   return (
     <Shell>
@@ -72,6 +78,7 @@ export function PublicSurvey() {
         )}
 
         {submit.isError && <p className="text-sm text-destructive">{submit.error instanceof Error ? submit.error.message : "Something went wrong."}</p>}
+        <Turnstile onToken={setCaptcha} action="survey_submit" resetSignal={capReset} />
         <Button className="w-full" size="lg" disabled={!canSubmit || submit.isPending} onClick={() => submit.mutate()}>
           {isPetition ? "Add my name" : "Submit"}
         </Button>
@@ -124,8 +131,8 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-muted/30">
       <div className="mx-auto flex max-w-xl flex-col px-4 py-10">
         <div className="mb-6 flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Mountain className="h-5 w-5" /></div>
-          <span className="text-base font-semibold tracking-tight">Chonk MTB</span>
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Cat className="h-5 w-5" /></div>
+          <span className="text-base font-semibold tracking-tight">Chonk</span>
         </div>
         <div className="rounded-xl border bg-background p-6 shadow-sm sm:p-8">{children}</div>
         <p className="mt-4 text-center text-xs text-muted-foreground">Powered by Chonk</p>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { Turnstile, useCaptchaRequired } from "../components/Turnstile";
 
 export function Login() {
   const nav = useNavigate();
@@ -11,16 +12,22 @@ export function Login() {
   const [last, setLast] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  const [capReset, setCapReset] = useState(0);
+  const captchaRequired = useCaptchaRequired();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null); setBusy(true);
+    setError(null);
+    if (captchaRequired && !captcha) { setError("Please complete the verification below"); return; }
+    setBusy(true);
     try {
-      if (mode === "login") await api.login(email, password);
-      else await api.register(email, password, first, last);
+      if (mode === "login") await api.login(email, password, captcha);
+      else await api.register(email, password, first, last, captcha);
       nav("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
+      setCaptcha(""); setCapReset((n) => n + 1); // single-use token — refresh for retry
     } finally { setBusy(false); }
   }
 
@@ -40,7 +47,8 @@ export function Login() {
         )}
         <Field label="Email" type="email" value={email} onChange={setEmail} />
         <Field label="Password" type="password" value={password} onChange={setPassword} />
-        <button type="submit" disabled={busy} className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
+        <Turnstile onToken={setCaptcha} action="portal_auth" resetSignal={capReset} />
+        <button type="submit" disabled={busy || (captchaRequired && !captcha)} className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
           {busy ? "…" : mode === "login" ? "Sign in" : "Create account"}
         </button>
         <button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")} className="w-full text-center text-sm text-blue-700 hover:underline">

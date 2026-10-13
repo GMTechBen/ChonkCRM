@@ -55,7 +55,7 @@ export function AIPanel({ contactId }: { contactId: string }) {
 
         <div className="mt-4">
           <label className="mb-1 block text-xs font-medium text-muted-foreground">Draft an email</label>
-          <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} placeholder="Instruction, e.g. invite them to the Methow trail day" />
+          <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} placeholder="Instruction, e.g. invite them to the Catnip Gardens adoption fair" />
           <Button size="sm" className="mt-1" onClick={() => draft.mutate()} disabled={draft.isPending || !instruction.trim()}>
             {draft.isPending ? "Drafting…" : "Draft email"}
           </Button>

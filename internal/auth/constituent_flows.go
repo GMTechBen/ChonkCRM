@@ -32,7 +32,7 @@ func (c *ConstituentAuth) sendVerification(ctx context.Context, constituentID, e
 	}
 	link := fmt.Sprintf("%s/verify?token=%s", c.portalBase, tok)
 	html := fmt.Sprintf(
-		`<p>Welcome to the Chonk community!</p>
+		`<p>Welcome to the Chonk cattery!</p>
 		 <p>Please confirm your email by clicking the link below:</p>
 		 <p><a href="%s">Verify my email</a></p>
 		 <p>This link expires in 48 hours.</p>`, link)

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -273,9 +274,10 @@ func registerPlatform(api huma.API, d Deps) {
 		Summary: "Create an API key (secret shown once)", Tags: []string{"platform"}, Security: sec()},
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Name        string   `json:"name"`
-				Permissions []string `json:"permissions,omitempty"`
-				ChapterID   string   `json:"chapter_id,omitempty"`
+				Name          string   `json:"name"`
+				Permissions   []string `json:"permissions,omitempty"`
+				ChapterID     string   `json:"chapter_id,omitempty"`
+				ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never expires
 			}
 		}) (*struct {
 			Body struct {
@@ -287,7 +289,12 @@ func registerPlatform(api huma.API, d Deps) {
 			if err != nil {
 				return nil, err
 			}
-			id, full, err := d.APIKeys.Generate(ctx, in.Body.Name, in.Body.Permissions, in.Body.ChapterID, p.SubjectID)
+			var expiresAt *time.Time
+			if in.Body.ExpiresInDays > 0 {
+				t := time.Now().Add(time.Duration(in.Body.ExpiresInDays) * 24 * time.Hour)
+				expiresAt = &t
+			}
+			id, full, err := d.APIKeys.Generate(ctx, in.Body.Name, in.Body.Permissions, in.Body.ChapterID, p.SubjectID, expiresAt)
 			if err != nil {
 				return nil, err
 			}

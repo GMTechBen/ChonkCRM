@@ -62,7 +62,7 @@ export function PublicProfile() {
           </div>
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-400">🌲 Chonk Cat Collective</p>
+        <p className="mt-6 text-center text-xs text-slate-400">🐈 Chonk Cat Collective</p>
       </div>
     </div>
   );

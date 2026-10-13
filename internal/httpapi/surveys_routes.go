@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/chonk/internal/domain/surveys"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 func surveyErr(err error) error {
@@ -181,17 +182,21 @@ func registerSurveys(api huma.API, d Deps) {
 		func(ctx context.Context, in *struct {
 			Slug string `path:"slug"`
 			Body struct {
-				FirstName string `json:"first_name,omitempty"`
-				LastName  string `json:"last_name,omitempty"`
-				Email     string `json:"email,omitempty"`
-				Answers   string `json:"answers,omitempty" doc:"JSON object keyed by field id"`
-				Comment   string `json:"comment,omitempty"`
+				FirstName    string `json:"first_name,omitempty"`
+				LastName     string `json:"last_name,omitempty"`
+				Email        string `json:"email,omitempty"`
+				Answers      string `json:"answers,omitempty" doc:"JSON object keyed by field id"`
+				Comment      string `json:"comment,omitempty"`
+				CaptchaToken string `json:"captcha_token,omitempty"`
 			}
 		}) (*struct {
 			Body struct {
 				Status string `json:"status"`
 			}
 		}, error) {
+			if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+				return nil, huma.Error400BadRequest("captcha verification failed")
+			}
 			resp, err := d.Surveys.Submit(ctx, in.Slug, surveys.SubmitInput{FirstName: in.Body.FirstName,
 				LastName: in.Body.LastName, Email: in.Body.Email, Answers: in.Body.Answers, Comment: in.Body.Comment})
 			if err != nil {

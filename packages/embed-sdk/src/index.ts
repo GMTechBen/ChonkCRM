@@ -64,6 +64,81 @@ async function j<T>(url: string, init?: RequestInit): Promise<T> {
   return r.json();
 }
 
+// ---- Cloudflare Turnstile ---------------------------------------------------
+// The public API verifies a Turnstile token on every submit when TURNSTILE_SECRET
+// is set (and passes through when it isn't). These helpers fetch the sitekey from
+// the API's /public/config, load Cloudflare's script, render a widget, and expose
+// the latest token. When no sitekey is configured they're a no-op, so the widget
+// simply never appears and the backend pass-through accepts the submit.
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+      reset: (id?: string) => void;
+    };
+  }
+}
+
+interface PublicConfig { turnstile_sitekey: string }
+let configPromise: Promise<PublicConfig> | null = null;
+function publicConfig(apiUrl: string): Promise<PublicConfig> {
+  if (!configPromise) {
+    configPromise = j<PublicConfig>(`${apiUrl}/public/config`).catch(() => ({ turnstile_sitekey: "" }));
+  }
+  return configPromise;
+}
+
+let scriptPromise: Promise<void> | null = null;
+function loadTurnstileScript(): Promise<void> {
+  if (window.turnstile) return Promise.resolve();
+  if (!scriptPromise) {
+    scriptPromise = new Promise<void>((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async = true; s.defer = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("Turnstile script failed to load"));
+      document.head.appendChild(s);
+    });
+  }
+  return scriptPromise;
+}
+
+function waitFor(cond: () => boolean, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const tick = () => { if (cond() || Date.now() - start > ms) resolve(); else setTimeout(tick, 100); };
+    tick();
+  });
+}
+
+interface CaptchaHandle { required: boolean; token: () => string; reset: () => void }
+const NO_CAPTCHA: CaptchaHandle = { required: false, token: () => "", reset: () => {} };
+
+async function mountCaptcha(holder: HTMLElement, apiUrl: string, action: string): Promise<CaptchaHandle> {
+  const { turnstile_sitekey } = await publicConfig(apiUrl);
+  if (!turnstile_sitekey) return NO_CAPTCHA;
+  let tok = "";
+  let id: string | undefined;
+  holder.style.marginTop = "12px";
+  try {
+    await loadTurnstileScript();
+    await waitFor(() => !!window.turnstile, 3000); // explicit-render script may still be initializing
+    id = window.turnstile!.render(holder, {
+      sitekey: turnstile_sitekey,
+      action,
+      callback: (t: string) => { tok = t; },
+      "expired-callback": () => { tok = ""; },
+      "error-callback": () => { tok = ""; },
+    });
+  } catch { /* leave required=true with no token; submit will prompt the donor */ }
+  return {
+    required: true,
+    token: () => tok,
+    reset: () => { tok = ""; if (id && window.turnstile) window.turnstile.reset(id); },
+  };
+}
+
 export async function mountDonation(target: string | HTMLElement, opts: MountOptions): Promise<void> {
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
   if (!root) throw new Error("Chonk: mount target not found");
@@ -141,12 +216,18 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
   const name = el("input", { type: "text", placeholder: "First Last" });
   card.appendChild(name);
 
+  // Captcha widget (renders only when the API has a Turnstile sitekey configured).
+  const capHolder = el("div");
+  card.appendChild(capHolder);
+  const captcha = await mountCaptcha(capHolder, opts.apiUrl, "donate");
+
   const msg = el("div");
   const give = el("button", { class: "ocrm-give" }, "Donate");
   give.onclick = async () => {
     msg.className = ""; msg.textContent = "";
     if (!email.value) { showErr(msg, "Please enter your email"); return; }
     if (state.amount <= 0) { showErr(msg, "Please choose an amount"); return; }
+    if (captcha.required && !captcha.token()) { showErr(msg, "Please complete the verification"); return; }
     give.disabled = true; give.textContent = "Processing…";
     const [first, ...rest] = name.value.trim().split(" ");
     try {
@@ -166,6 +247,7 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
           chapter_id: chapterSelect?.value || undefined,
           method: "card",
           token: "tok_embed_demo",
+          captcha_token: captcha.token() || undefined,
         }),
       });
       showOk(msg, `Thank you! Your ${state.recurring ? "monthly " : ""}gift of ${fmt(state.amount, currency)} was received (${res.status}).`);
@@ -175,6 +257,7 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
       give.textContent = "Donate";
     } finally {
       give.disabled = false;
+      captcha.reset(); // single-use token — refresh for the next submit
     }
   };
   card.appendChild(give);
@@ -224,23 +307,28 @@ export async function mountMembership(target: string | HTMLElement, opts: Member
   const name = el("input", { type: "text", placeholder: "First Last" });
   card.appendChild(name);
 
+  const capHolder = el("div");
+  card.appendChild(capHolder);
+  const captcha = await mountCaptcha(capHolder, opts.apiUrl, "membership");
+
   const msg = el("div");
   const join = el("button", { class: "ocrm-give" }, "Join");
   join.onclick = async () => {
     msg.className = ""; msg.textContent = "";
     if (!email.value || !state.typeId) { showErr(msg, "Choose a tier and enter your email"); return; }
+    if (captcha.required && !captcha.token()) { showErr(msg, "Please complete the verification"); return; }
     join.disabled = true; join.textContent = "Processing…";
     const [first, ...rest] = name.value.trim().split(" ");
     try {
       const res = await j<{ status: string }>(`${opts.apiUrl}/public/memberships/join`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), type_id: state.typeId, method: "card", token: "tok_embed_demo" }),
+        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), type_id: state.typeId, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, `Welcome! Your membership is ${res.status}.`);
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
       join.textContent = "Join";
-    } finally { join.disabled = false; }
+    } finally { join.disabled = false; captcha.reset(); }
   };
   card.appendChild(join);
   card.appendChild(msg);
@@ -296,23 +384,28 @@ export async function mountEventSignup(target: string | HTMLElement, opts: Event
   const name = el("input", { type: "text", placeholder: "First Last" });
   card.appendChild(name);
 
+  const capHolder = el("div");
+  card.appendChild(capHolder);
+  const captcha = await mountCaptcha(capHolder, opts.apiUrl, "event");
+
   const msg = el("div");
   const reg = el("button", { class: "ocrm-give" }, "Register");
   reg.onclick = async () => {
     msg.className = ""; msg.textContent = "";
     if (!email.value) { showErr(msg, "Enter your email"); return; }
+    if (captcha.required && !captcha.token()) { showErr(msg, "Please complete the verification"); return; }
     reg.disabled = true; reg.textContent = "Registering…";
     const [first, ...rest] = name.value.trim().split(" ");
     try {
       const res = await j<{ status: string }>(`${opts.apiUrl}/public/events/${opts.slug}/register`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), price_id: state.priceId || undefined, method: "card", token: "tok_embed_demo" }),
+        body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), price_id: state.priceId || undefined, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, res.status === "waitlisted" ? "You're on the waitlist — we'll be in touch!" : "You're registered! See you there.");
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
       reg.textContent = "Register";
-    } finally { reg.disabled = false; }
+    } finally { reg.disabled = false; captcha.reset(); }
   };
   card.appendChild(reg);
   card.appendChild(msg);
@@ -365,16 +458,24 @@ function buyCard(apiUrl: string, p: Product): HTMLElement {
   card.appendChild(el("label", {}, "Email"));
   const email = el("input", { type: "email", placeholder: "you@example.org" });
   card.appendChild(email);
+  // buyCard is synchronous; mount the captcha in the background and capture the
+  // handle once ready. The backend still enforces, so a submit before it resolves
+  // is rejected server-side rather than slipping through.
+  const capHolder = el("div");
+  card.appendChild(capHolder);
+  let captcha: CaptchaHandle = NO_CAPTCHA;
+  void mountCaptcha(capHolder, apiUrl, "store").then((h) => { captcha = h; });
   const msg = el("div");
   const buy = el("button", { class: "ocrm-give" }, `Buy · ${fmt(v.price_cents, v.currency)}`);
   buy.onclick = async () => {
     msg.className = ""; msg.textContent = "";
     if (!email.value) { showErr(msg, "Enter your email"); return; }
+    if (captcha.required && !captcha.token()) { showErr(msg, "Please complete the verification"); return; }
     buy.disabled = true; buy.textContent = "Processing…";
     try {
       await j(`${apiUrl}/public/buy`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variant_id: v.id, quantity: 1, email: email.value, method: "card", token: "tok_embed_demo" }),
+        body: JSON.stringify({ variant_id: v.id, quantity: 1, email: email.value, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, "Thank you! Your order is confirmed.");
       buy.textContent = "Bought ✓";
@@ -382,6 +483,7 @@ function buyCard(apiUrl: string, p: Product): HTMLElement {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
       buy.textContent = `Buy · ${fmt(v.price_cents, v.currency)}`;
       buy.disabled = false;
+      captcha.reset(); // single-use token — refresh for the retry
     }
   };
   card.appendChild(buy);

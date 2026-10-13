@@ -69,7 +69,7 @@ export function AskAI() {
           <CardHeader className="pb-3"><CardTitle className="text-sm">Semantic contact search</CardTitle></CardHeader>
           <CardContent>
             <form onSubmit={(e) => { e.preventDefault(); if (term.trim()) search.mutate(term); }} className="flex gap-2">
-              <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="certified sawyers who volunteer on trail days" />
+              <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="cats who volunteer at adoption fairs" />
               <Button type="submit" disabled={search.isPending || !term.trim()}>{search.isPending ? "…" : "Search"}</Button>
             </form>
             {search.data && (

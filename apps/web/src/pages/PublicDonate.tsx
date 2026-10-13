@@ -38,7 +38,7 @@ export function PublicDonate() {
   if (page.isError || !page.data) return <PublicShell><p className="text-center text-muted-foreground">This donation page isn’t available.</p></PublicShell>;
   const p = page.data;
   if (donate.isSuccess) {
-    return <PublicShell><PublicSuccess title="Thank you for your gift!" note={`Your ${recurring ? "monthly " : ""}donation of ${money(donate.data.amount_cents)} keeps our trails rolling.`} /></PublicShell>;
+    return <PublicShell><PublicSuccess title="Thank you for your gift!" note={`Your ${recurring ? "monthly " : ""}donation of ${money(donate.data.amount_cents)} keeps the treats coming.`} /></PublicShell>;
   }
   const presets = p.config?.preset_amounts?.length ? p.config.preset_amounts : DEFAULT_PRESETS;
   const effective = custom ? Math.round((parseFloat(custom) || 0) * 100) : amount;

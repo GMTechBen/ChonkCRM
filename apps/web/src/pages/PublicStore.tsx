@@ -35,8 +35,8 @@ export function PublicStore() {
 
   return (
     <PublicShell wide>
-      <h1 className="text-2xl font-semibold tracking-tight">Chonk Shop</h1>
-      <p className="mt-2 text-muted-foreground">Gear up — every purchase supports the trails.</p>
+      <h1 className="text-2xl font-semibold tracking-tight">Chonk Cat Shop</h1>
+      <p className="mt-2 text-muted-foreground">Treat yourself — every purchase feeds a hungry cat.</p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         {list.map((p) => {
@@ -67,7 +67,7 @@ export function PublicStore() {
           <div>
             <Label>Promo code (optional)</Label>
             <div className="flex gap-2">
-              <Input value={promo} onChange={(e) => { setPromo(e.target.value.toUpperCase()); setDiscount(0); }} placeholder="TRAIL20" className="font-mono" />
+              <Input value={promo} onChange={(e) => { setPromo(e.target.value.toUpperCase()); setDiscount(0); }} placeholder="TREATS20" className="font-mono" />
               <Button variant="outline" disabled={!promo.trim() || applyPromo.isPending} onClick={() => applyPromo.mutate()}>Apply</Button>
             </div>
             {applyPromo.isError && <p className="mt-1 text-xs text-destructive">{applyPromo.error instanceof Error ? applyPromo.error.message : "Invalid code"}</p>}

@@ -31,7 +31,7 @@ export function ContactVolunteerProfile({ contactId }: { contactId: string }) {
         {form.waiver_signed && <Badge variant="success" dot>Waiver signed</Badge>}
       </CardHeader>
       <CardContent className="space-y-2.5">
-        <div className="space-y-1"><Label className="text-xs">Interests</Label><Input value={form.interests} onChange={(e) => set("interests", e.target.value)} placeholder="Trail work, ride leading…" /></div>
+        <div className="space-y-1"><Label className="text-xs">Interests</Label><Input value={form.interests} onChange={(e) => set("interests", e.target.value)} placeholder="Napping, treat testing…" /></div>
         <div className="space-y-1"><Label className="text-xs">Availability</Label><Input value={form.availability} onChange={(e) => set("availability", e.target.value)} placeholder="Weekends, evenings" /></div>
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1"><Label className="text-xs">Emergency contact</Label><Input value={form.emergency_name} onChange={(e) => set("emergency_name", e.target.value)} placeholder="Name" /></div>

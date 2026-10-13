@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
+	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
 func gcErr(err error) error {
@@ -32,6 +33,7 @@ type gcIssueBody struct {
 	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
 	Method             string     `json:"method,omitempty"`
 	Token              string     `json:"token,omitempty"`
+	CaptchaToken       string     `json:"captcha_token,omitempty"` // only read by the public purchase route
 }
 
 func (b gcIssueBody) toInput(actor string) giftcards.IssueInput {
@@ -244,6 +246,9 @@ func registerGiftCards(api huma.API, d Deps) {
 			BalanceCents int64  `json:"balance_cents"`
 		}
 	}, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
 		c, err := d.GiftCards.Purchase(ctx, giftcards.PurchaseInput{
 			IssueInput: in.Body.toInput(""), Method: "card", Token: in.Body.Token,
 		})

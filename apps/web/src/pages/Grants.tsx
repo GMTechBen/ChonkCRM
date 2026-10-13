@@ -89,7 +89,7 @@ export function Grants() {
             <DialogContent>
               <DialogHeader><DialogTitle>New grant</DialogTitle></DialogHeader>
               <div className="space-y-3">
-                <div className="space-y-1.5"><Label>Grant name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="2026 Trail Stewardship" /></div>
+                <div className="space-y-1.5"><Label>Grant name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="2026 Catnip Garden Grant" /></div>
                 <div className="space-y-1.5"><Label>Grantor</Label><Input value={grantor} onChange={(e) => setGrantor(e.target.value)} placeholder="REI Cooperative Action Fund" /></div>
                 <div className="space-y-1.5"><Label>Amount requested ($)</Label><Input type="number" value={requested} onChange={(e) => setRequested(e.target.value)} placeholder="50000" /></div>
               </div>

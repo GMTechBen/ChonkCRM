@@ -27,7 +27,7 @@ export function Volunteers() {
   const certs = useQuery({ queryKey: ["certCat"], queryFn: api.volunteer.certs });
 
   const [title, setTitle] = useState("");
-  const [type, setType] = useState("trail_day");
+  const [type, setType] = useState("event");
   const createOpp = useMutation({ mutationFn: () => api.volunteer.createOpportunity({ title, type }), onSuccess: () => { setTitle(""); qc.invalidateQueries({ queryKey: ["opportunities"] }); toast.success("Opportunity created"); } });
   const [skillName, setSkillName] = useState("");
   const createSkill = useMutation({ mutationFn: () => api.volunteer.createSkill(skillName), onSuccess: () => { setSkillName(""); qc.invalidateQueries({ queryKey: ["skillCat"] }); } });
@@ -83,11 +83,11 @@ export function Volunteers() {
           <Panel title="Opportunities">
             <div className="mb-3 flex flex-wrap items-end gap-2">
               <div className="flex-1"><Label className="mb-1 block">Title</Label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Trail Day" /></div>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Spring Cuddle Day" /></div>
               <div><Label className="mb-1 block">Type</Label>
                 <Select value={type} onValueChange={setType}>
                   <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-                  <SelectContent>{["trail_day", "camp", "education", "event", "other"].map((t) => <SelectItem key={t} value={t} className="capitalize">{t.replace("_", " ")}</SelectItem>)}</SelectContent>
+                  <SelectContent>{["adoption", "clinic", "social", "event", "other"].map((t) => <SelectItem key={t} value={t} className="capitalize">{t.replace("_", " ")}</SelectItem>)}</SelectContent>
                 </Select></div>
               <Button disabled={!title || createOpp.isPending} onClick={() => createOpp.mutate()}>Create</Button>
             </div>
@@ -108,7 +108,7 @@ export function Volunteers() {
         <div className="space-y-6">
           <Panel title="Skills catalog">
             <div className="mb-2 flex gap-1">
-              <Input className="h-8" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Sawyer" />
+              <Input className="h-8" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Lap Warming" />
               <Button size="sm" disabled={!skillName} onClick={() => createSkill.mutate()}>Add</Button>
             </div>
             <div className="flex flex-wrap gap-1">{skills.data?.map((s) => <Badge key={s.id} variant="secondary">{s.name}</Badge>)}</div>
