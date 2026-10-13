@@ -7,6 +7,9 @@ memberships, volunteer/education/camp/trail-day management, and a merch storefro
 Built for Chonk Cat Collective; designed so any nonprofit can self-host it on any
 Postgres and any container host.
 
+> 🚀 **Live dev environment + test login** (admin URL, member portal, API, credentials):
+> see **[ONBOARDING.md](ONBOARDING.md)**.
+
 ## Stack
 
 - **Backend:** Go — Huma v2 (OpenAPI-first), pgx v5 + sqlc, goose migrations, River (in-Postgres jobs)
@@ -60,7 +63,13 @@ deploy/     Dockerfile, docker-compose.yml (+ fly.toml / helm / terraform later)
 docs/       documentation site + generated OpenAPI reference
 ```
 
-## Roadmap
+## Status
 
-See the phased build plan (Phases 0–12) in the project plan. This repository is currently at
-**Phase 0 — Foundations**.
+All 12 build phases are complete (foundations → contacts → fundraising → public embed →
+memberships → events → commerce → portal → volunteers → platform → communications → AI →
+migration), plus a live "raise-the-paddle" fundraising/auction platform. The stack is
+**deployed and running** on Fly.io (API + worker), Neon (Postgres), and Cloudflare Pages
+(admin + portal SPAs) — see **[ONBOARDING.md](ONBOARDING.md)** for URLs and
+[`deploy/DEPLOY.md`](deploy/DEPLOY.md) for the deploy runbook.
+
+Contributor guide (conventions, migration/sqlc workflow, gotchas): [`CLAUDE.md`](CLAUDE.md).
