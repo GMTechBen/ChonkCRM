@@ -6,6 +6,7 @@ import { api, money } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
 import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { RegFields, missingRequired, type Answers } from "@/components/RegFields";
+import { useStripeCard, StripeCardField } from "@/components/StripeCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,12 +32,18 @@ export function PublicEvent() {
   const [answers, setAnswers] = useState<Answers>({});
   const [captcha, setCaptcha] = useState("");
   const captchaRequired = useCaptchaRequired();
+  const card = useStripeCard();
   const register = useMutation({
-    mutationFn: () => api.publicEvents.register(slug, {
-      email, first_name: first, last_name: last,
-      price_id: priceId || undefined, occurrence_id: occurrenceId || undefined, answers,
-      captcha_token: captcha || undefined,
-    }),
+    mutationFn: async () => {
+      const paid = (event.data?.prices?.length ?? 0) > 0 && !!priceId;
+      const token = card.enabled && paid ? await card.tokenize() : undefined;
+      return api.publicEvents.register(slug, {
+        email, first_name: first, last_name: last,
+        price_id: priceId || undefined, occurrence_id: occurrenceId || undefined, answers,
+        method: card.enabled && paid ? "card" : undefined, token,
+        captcha_token: captcha || undefined,
+      });
+    },
   });
 
   if (event.isLoading) return <PublicShell><p className="text-center text-muted-foreground">Loading…</p></PublicShell>;
@@ -111,6 +118,7 @@ export function PublicEvent() {
 
         {fields.length > 0 && <div className="border-t pt-5"><RegFields fields={fields} answers={answers} onChange={setAnswers} /></div>}
 
+        {prices.length > 0 && priceId !== "" && <StripeCardField cardRef={card.ref} />}
         <Turnstile onToken={setCaptcha} action="event" />
         {register.isError && <p className="text-sm text-destructive">{register.error instanceof Error ? register.error.message : "Something went wrong."}</p>}
         <Button className="w-full" size="lg" disabled={blocked} onClick={() => register.mutate()}>

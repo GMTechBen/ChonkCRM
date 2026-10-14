@@ -47,8 +47,9 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 
-	StripeSecretKey string
-	RecaptchaSecret string
+	StripeSecretKey     string
+	StripeWebhookSecret string // verifies inbound Stripe webhooks (empty = webhook endpoint inert)
+	RecaptchaSecret     string
 
 	// Cloudflare Turnstile CAPTCHA for public forms. Secret verifies tokens
 	// server-side; sitekey is served to the frontend to render the widget. Empty =
@@ -107,7 +108,8 @@ func Load() (Config, error) {
 		ConstituentRefreshTTL: getenvDuration("CONSTITUENT_REFRESH_TTL", 720*time.Hour), // 30 days
 		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
-		StripeSecretKey:    getenv("STRIPE_SECRET_KEY", ""),
+		StripeSecretKey:     getenv("STRIPE_SECRET_KEY", ""),
+		StripeWebhookSecret: getenv("STRIPE_WEBHOOK_SECRET", ""),
 		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
 		TwilioAccountSID:   getenv("TWILIO_ACCOUNT_SID", ""),
 		TwilioAuthToken:    getenv("TWILIO_AUTH_TOKEN", ""),

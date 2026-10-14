@@ -49,18 +49,32 @@ func (s *Stripe) Charge(ctx context.Context, req ports.ChargeRequest) (ports.Cha
 	for k, v := range req.Metadata {
 		form.Set("metadata["+k+"]", v)
 	}
+	// Expand the balance transaction so we get real processor fees back.
+	form.Add("expand[]", "latest_charge.balance_transaction")
 
 	var out struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
+		ID           string `json:"id"`
+		Status       string `json:"status"`
+		LatestCharge struct {
+			BalanceTransaction struct {
+				Fee int64 `json:"fee"`
+				Net int64 `json:"net"`
+			} `json:"balance_transaction"`
+		} `json:"latest_charge"`
 	}
 	if err := s.post(ctx, "/v1/payment_intents", form, &out); err != nil {
 		return ports.ChargeResult{}, err
 	}
+	fee := out.LatestCharge.BalanceTransaction.Fee
+	net := out.LatestCharge.BalanceTransaction.Net
+	if net == 0 {
+		net = req.AmountCents - fee // not yet settled; approximate
+	}
 	return ports.ChargeResult{
 		ProcessorTxnID: out.ID,
 		Status:         mapStatus(out.Status),
-		NetCents:       req.AmountCents, // fee resolved via balance-transaction expansion later
+		FeeCents:       fee,
+		NetCents:       net,
 	}, nil
 }
 

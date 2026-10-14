@@ -4,6 +4,7 @@ import { ShoppingBag } from "lucide-react";
 import { api, money, type Product } from "@/lib/api";
 import { PublicShell, PublicSuccess } from "@/components/PublicShell";
 import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
+import { useStripeCard, StripeCardField } from "@/components/StripeCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,8 +27,12 @@ export function PublicStore() {
   const net = Math.max(0, (variant?.price_cents ?? 0) - discount);
   const [captcha, setCaptcha] = useState("");
   const captchaRequired = useCaptchaRequired();
+  const card = useStripeCard();
   const buy = useMutation({
-    mutationFn: () => api.publicStore.buy({ variant_id: variant!.id, quantity: 1, email, first_name: first, last_name: last, gift_card_code: giftCode.trim() || undefined, promo_code: promo.trim() || undefined, captcha_token: captcha || undefined }),
+    mutationFn: async () => {
+      const token = card.enabled && net > 0 ? await card.tokenize() : undefined;
+      return api.publicStore.buy({ variant_id: variant!.id, quantity: 1, email, first_name: first, last_name: last, gift_card_code: giftCode.trim() || undefined, promo_code: promo.trim() || undefined, method: card.enabled && net > 0 ? "card" : undefined, token, captcha_token: captcha || undefined });
+    },
   });
 
   if (buy.isSuccess) return <PublicShell><PublicSuccess title="Order placed!" note={`Thanks — your ${selected?.name} is on the way. Total ${money(buy.data.total_cents)}.`} /></PublicShell>;
@@ -73,12 +78,13 @@ export function PublicStore() {
             {applyPromo.isError && <p className="mt-1 text-xs text-destructive">{applyPromo.error instanceof Error ? applyPromo.error.message : "Invalid code"}</p>}
             {discount > 0 && <p className="mt-1 text-xs text-emerald-600">−{money(discount)} applied</p>}
           </div>
+          {net > 0 && <StripeCardField cardRef={card.ref} />}
           <Turnstile onToken={setCaptcha} action="store" />
           {buy.isError && <p className="text-sm text-destructive">{buy.error instanceof Error ? buy.error.message : "Something went wrong."}</p>}
           <Button className="w-full" size="lg" disabled={!email || buy.isPending || (captchaRequired && !captcha)} onClick={() => buy.mutate()}>
             {buy.isPending ? "Placing order…" : `Buy for ${money(net)}`}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>
+          {!card.enabled && <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>}
         </div>
       )}
     </PublicShell>

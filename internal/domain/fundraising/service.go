@@ -999,6 +999,49 @@ func (s *Service) ListRecurring(ctx context.Context, contactID string) ([]Recurr
 // UpdateRecurringPlan applies partial edits to a plan (amount change, pause,
 // resume, cancel, reschedule). Resuming a plan with no next_run_at schedules it
 // one interval out so the biller can pick it up.
+// MarkPaymentByTxn updates a payment (and its order) by processor transaction id.
+// Used by the Stripe webhook to sync async charge outcomes. Unknown txns are ignored.
+func (s *Service) MarkPaymentByTxn(ctx context.Context, processorTxnID, status string) error {
+	if processorTxnID == "" {
+		return nil
+	}
+	orderStatus := map[string]string{"completed": "completed", "failed": "failed", "refunded": "refunded"}[status]
+	if orderStatus == "" {
+		orderStatus = "pending"
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var orderID string
+	err = tx.QueryRow(ctx,
+		`UPDATE payments SET status=$1 WHERE processor_txn_id=$2 RETURNING order_id::text`,
+		status, processorTxnID).Scan(&orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // txn we didn't originate — ignore
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET status=$1, updated_at=now() WHERE id=$2`, orderStatus, orderID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SetRecurringStatusBySubscription updates a recurring plan by its Stripe subscription
+// id — used by the webhook for adopted Stripe subscriptions.
+func (s *Service) SetRecurringStatusBySubscription(ctx context.Context, subID, status string) error {
+	if subID == "" {
+		return nil
+	}
+	_, err := s.db.Exec(ctx,
+		`UPDATE recurring_plans SET status=$1, updated_at=now() WHERE processor_subscription_id=$2`,
+		status, subID)
+	return err
+}
+
 func (s *Service) UpdateRecurringPlan(ctx context.Context, id string, in RecurringUpdateInput) (*RecurringPlan, error) {
 	cur, err := s.getRecurring(ctx, id)
 	if err != nil {

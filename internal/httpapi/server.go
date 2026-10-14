@@ -90,6 +90,7 @@ type Deps struct {
 	RecaptchaSecret string
 	TurnstileSecret string
 	TurnstileSitekey string
+	StripeWebhookSecret string
 	CORSOrigins []string
 
 	// loginLimiter throttles constituent login attempts per email (set in New).
@@ -176,6 +177,10 @@ func New(d Deps) (http.Handler, huma.API) {
 		// Dedicated LISTEN/NOTIFY consumer for the process lifetime.
 		go d.Live.listen(context.Background())
 	}
+
+	// Inbound Stripe webhooks — raw handler so the signature covers the exact body
+	// bytes. Inert (503) until STRIPE_WEBHOOK_SECRET is configured.
+	mux.HandleFunc("POST /webhooks/stripe", stripeWebhookHandler(d))
 
 	var handler http.Handler = mux
 	handler = auditMiddleware(d.DB, d.Log, handler)

@@ -486,7 +486,7 @@ export const api = {
   publicConfig: () => get<{ turnstile_sitekey: string }>("/public/config"),
   publicGiving: {
     page: (slug: string) => get<PublicDonationPage>(`/public/donation-pages/${slug}`),
-    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string; captcha_token?: string }) =>
+    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string; method?: string; token?: string; captcha_token?: string }) =>
       post<DonateResult>("/public/donations", body),
   },
   publicEvents: {

@@ -78,6 +78,40 @@ flyctl secrets set --app <api-app> TURNSTILE_SECRET="<secret>" TURNSTILE_SITEKEY
 # so no frontend env is strictly required — the widget reads it at runtime).
 ```
 
+## 5b. Stripe (optional — payments are stubbed, inert until activated)
+Chonk ships a **ready-to-activate Stripe stub**. With no keys set, every public
+form (donate / join / event / store) uses the mock processor and the
+`/webhooks/stripe` endpoint returns **503** — nothing touches Stripe. Flip it on
+by adding four values (no code change):
+```sh
+# API + worker: select the Stripe adapter and give it the keys
+flyctl secrets set --app <api-app> \
+  PAY_ADAPTER=stripe \
+  STRIPE_SECRET_KEY="sk_live_…" \
+  STRIPE_WEBHOOK_SECRET="whsec_…"
+flyctl secrets set --app <worker-app> PAY_ADAPTER=stripe STRIPE_SECRET_KEY="sk_live_…"
+```
+Then point a Stripe webhook at `https://<api-app>.fly.dev/webhooks/stripe`
+(events: `payment_intent.succeeded`, `payment_intent.payment_failed`,
+`charge.refunded`, `customer.subscription.updated`, `customer.subscription.deleted`)
+and copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+
+Frontend card entry (Stripe Elements) is gated on a **publishable** key — rebuild
+the web app with it set and the card field renders in place of the mock note:
+```sh
+cd apps/web && VITE_API_URL="https://<api-app>.fly.dev" \
+  VITE_STRIPE_PUBLISHABLE_KEY="pk_live_…" npm run build \
+  && npx wrangler pages deploy dist --project-name chonk-web
+```
+Notes:
+- **Subscriptions are adopted, never recreated** on migration — recurring plans
+  keep their `processor_subscription_id` / `processor_customer_id` so live Stripe
+  subs charge uninterrupted (see `CUTOVER.md`).
+- The webhook verifies the `t=…,v1=…` signature (5-min tolerance) before touching
+  any row; a bad/missing secret → 503, a bad signature → 400.
+- Real processor fees are captured per charge (`fee_cents` / `net_cents`).
+- Verify inert: `curl -XPOST https://<api-app>.fly.dev/webhooks/stripe` → 503.
+
 ## 6. CI/CD (GitLab → manual deploy on green `main`)
 Set these masked CI/CD variables (Settings → CI/CD → Variables):
 

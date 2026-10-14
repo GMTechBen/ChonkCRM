@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useStripeCard, StripeCardField } from "@/components/StripeCard";
 
 const DEFAULT_PRESETS = [2500, 5000, 10000, 25000];
 
@@ -24,14 +25,19 @@ export function PublicDonate() {
   const [giftCode, setGiftCode] = useState("");
   const [captcha, setCaptcha] = useState("");
   const captchaRequired = useCaptchaRequired();
+  const card = useStripeCard();
   const donate = useMutation({
-    mutationFn: () => api.publicGiving.donate({
-      page_slug: slug, email, first_name: first, last_name: last,
-      amount_cents: custom ? Math.round(parseFloat(custom) * 100) : amount,
-      recurring, frequency: recurring ? "month" : undefined,
-      gift_card_code: giftCode.trim() || undefined,
-      captcha_token: captcha || undefined,
-    }),
+    mutationFn: async () => {
+      const token = await card.tokenize();
+      return api.publicGiving.donate({
+        page_slug: slug, email, first_name: first, last_name: last,
+        amount_cents: custom ? Math.round(parseFloat(custom) * 100) : amount,
+        recurring, frequency: recurring ? "month" : undefined,
+        gift_card_code: giftCode.trim() || undefined,
+        method: card.enabled ? "card" : undefined, token,
+        captcha_token: captcha || undefined,
+      });
+    },
   });
 
   if (page.isLoading) return <PublicShell><p className="text-center text-muted-foreground">Loading…</p></PublicShell>;
@@ -80,12 +86,13 @@ export function PublicDonate() {
         <div><Label>Email *</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         <div><Label>Gift card code (optional)</Label><Input value={giftCode} onChange={(e) => setGiftCode(e.target.value.toUpperCase())} placeholder="CHONK-XXXX-XXXX-XXXX" className="font-mono" /></div>
 
+        <StripeCardField cardRef={card.ref} />
         <Turnstile onToken={setCaptcha} action="donate" />
         {donate.isError && <p className="text-sm text-destructive">{donate.error instanceof Error ? donate.error.message : "Something went wrong."}</p>}
         <Button className="w-full" size="lg" disabled={!email || effective <= 0 || donate.isPending || (captchaRequired && !captcha)} onClick={() => donate.mutate()}>
           {donate.isPending ? "Processing…" : `Donate ${money(effective)}${recurring ? "/mo" : ""}`}
         </Button>
-        <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>
+        {!card.enabled && <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>}
       </div>
     </PublicShell>
   );
