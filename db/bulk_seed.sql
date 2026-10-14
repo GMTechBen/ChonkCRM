@@ -209,6 +209,40 @@ BEGIN
            CASE event_type WHEN 'class' THEN 4500 ELSE 12500 END, 'USD'
     FROM events WHERE legacy_table='bulkseed' AND event_type IN ('class','fundraiser');
 
+  -- UPCOMING active public events (the ones above are all completed/past), so the
+  -- public /events index + member portal have real things to register for.
+  -- (Registrations are added at the very end, once contacts exist.)
+  INSERT INTO events (slug,title,event_type,status,is_public,capacity,start_at,location,chapter_id,legacy_table) VALUES
+    ('bulk-up-adoption','Kitten Adoption Fair — Spring','event','active',true,60, now()+interval '14 days','Catattle Cat Café', chap_all,'bulkseed'),
+    ('bulk-up-boxfort', 'Box Fort Building Day',        'event','active',true,30, now()+interval '10 days','Box Fort Brigade HQ', c_boxfort,'bulkseed'),
+    ('bulk-up-zoomies', 'Advanced Zoomies Workshop',    'class','active',true,16, now()+interval '21 days','Midnight Zoomies Arena', c_zoomies,'bulkseed'),
+    ('bulk-up-grooming','Grooming 101 Clinic',          'class','active',true,16, now()+interval '40 days','Purrfect Grooming Co', c_sunbeam,'bulkseed'),
+    ('bulk-up-social',  'Catnip Social & Mixer',        'event','active',true,80, now()+interval '30 days','The Loaf Lounge', c_loaf,'bulkseed'),
+    ('bulk-up-gala',    'Annual Treat Gala 2027',       'fundraiser','active',true,200, now()+interval '60 days','Catattle Grand Cattery', chap_all,'bulkseed');
+  INSERT INTO event_prices (event_id,label,amount_cents,currency)
+    SELECT id, CASE event_type WHEN 'fundraiser' THEN 'Gala ticket' ELSE 'Seat' END,
+           CASE slug WHEN 'bulk-up-gala' THEN 12500 WHEN 'bulk-up-zoomies' THEN 2500 WHEN 'bulk-up-grooming' THEN 2000 ELSE 1500 END, 'USD'
+    FROM events WHERE slug IN ('bulk-up-zoomies','bulk-up-grooming','bulk-up-social','bulk-up-gala');
+
+  -- A kids' (kittens') summer camp: multi-day SESSIONS + a custom REGISTRATION FORM
+  -- (child info + allergies + t-shirt + a liability WAIVER). Demonstrates the whole
+  -- configurable-registration feature.
+  INSERT INTO events (slug,title,event_type,status,is_public,capacity,start_at,end_at,location,chapter_id,legacy_table,config) VALUES
+    ('bulk-up-camp','Kitten Summer Camp','camp','active',true,24,
+     now()+interval '45 days', now()+interval '49 days','Catnip Gardens Day Camp', c_catnip,'bulkseed',
+     jsonb_build_object('registration_fields', jsonb_build_array(
+       jsonb_build_object('id','kcname','type','short_text','props', jsonb_build_object('label','Kitten''s name','required',true)),
+       jsonb_build_object('id','kcage','type','number','props', jsonb_build_object('label','Age (months)','required',true)),
+       jsonb_build_object('id','kcemerg','type','short_text','props', jsonb_build_object('label','Emergency contact & phone','required',true)),
+       jsonb_build_object('id','kcallerg','type','long_text','props', jsonb_build_object('label','Allergies / medical notes')),
+       jsonb_build_object('id','kcshirt','type','dropdown','props', jsonb_build_object('label','T-shirt size','options', jsonb_build_array('XS','S','M','L'))),
+       jsonb_build_object('id','kcwaiver','type','waiver','props', jsonb_build_object('label','Liability Waiver','text','I release Chonk Cat Collective from all liability for zoomies, scratches, and spontaneous naps during camp. I confirm my kitten is current on shots and snacks.'))
+     )));
+  INSERT INTO event_occurrences (event_id, start_at, end_at, capacity, location)
+  SELECT e.id, (current_date + 45 + g)::timestamptz + interval '9 hours',
+               (current_date + 45 + g)::timestamptz + interval '15 hours', 24, 'Catnip Gardens Day Camp'
+  FROM (SELECT id FROM events WHERE slug='bulk-up-camp') e CROSS JOIN generate_series(0,4) g;
+
   -- ---------------------------------------------------------------------------
   -- catalog: volunteer opportunities ("cuddle crews") + shifts, with history
   -- ---------------------------------------------------------------------------
@@ -450,6 +484,25 @@ BEGIN
     '', now()-((c.rn::int%60)::text||' days')::interval
   FROM (SELECT id, display_name, row_number() OVER () rn FROM contacts WHERE source='bulkseed' AND kind='person' ORDER BY display_name LIMIT 200) c
   CROSS JOIN (SELECT id FROM surveys WHERE slug='bulk-cat-survey') sv;
+
+  -- pre-register ~60 members across the 6 upcoming events (~10 each) so rosters +
+  -- "X registered" counts aren't empty.
+  INSERT INTO registrations (event_id, contact_id, status, role, source)
+  SELECT ue.id, c.id, 'registered', 'attendee', 'bulkseed'
+  FROM (SELECT id, row_number() OVER (ORDER BY start_at) rn FROM events WHERE slug LIKE 'bulk-up-%') ue
+  JOIN (SELECT id, row_number() OVER (ORDER BY display_name) rn FROM contacts WHERE source='bulkseed' AND kind='person' LIMIT 60) c
+    ON ((c.rn - 1) % 6) + 1 = ue.rn;
+
+  -- Camp registrations with full answers (shows the admin roster + responses view).
+  INSERT INTO registrations (event_id, contact_id, status, role, source, answers)
+  SELECT e.id, c.id, 'registered', 'attendee', 'bulkseed',
+    jsonb_build_object(
+      'kcname', c.first_name||' Jr', 'kcage', (6 + (c.rn::int % 18))::text,
+      'kcemerg', 'Mama '||c.last_name||' · 555-0'||lpad((100+c.rn::int)::text,3,'0'),
+      'kcshirt', (array['XS','S','M','L'])[1+(c.rn::int % 4)], 'kcwaiver', 'accepted')
+  FROM (SELECT id FROM events WHERE slug='bulk-up-camp') e
+  CROSS JOIN (SELECT id, first_name, last_name, row_number() OVER (ORDER BY display_name) rn
+              FROM contacts WHERE source='bulkseed' AND kind='person' LIMIT 8) c;
 
   RAISE NOTICE 'Bulk CHONK cat seed complete: % cats + % cat orgs across 11 clowders, 12 years of treats/memberships/adoption fairs/cuddle hours, grants, pledges, pipeline, comms, survey. Maximum chonk. 🐈', N, array_length(orgs,1);
 END $$;

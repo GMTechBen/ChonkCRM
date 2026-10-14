@@ -64,6 +64,16 @@ export interface GiftCard { id: string; code: string; balance_cents: number; ini
 export interface CommPref { topic: string; channel: string; subscribed: boolean }
 export interface RecurringPlan { id: string; amount_cents: number; currency: string; frequency: string; status: string; next_run_at?: string; processor: string }
 export interface Registration { id: string; contact_name?: string; status: string; amount_cents: number }
+export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
+export interface FormField { id: string; type: string; props?: Record<string, unknown> }
+export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
+export interface EventItem {
+  id: string; slug: string; title: string; event_type?: string; description?: string;
+  status: string; capacity: number; registered: number;
+  start_at?: string; end_at?: string; location?: string; chapter_id?: string; prices?: EventPrice[];
+  config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[];
+}
+export interface PortalEvents { events: EventItem[]; registered: Record<string, string> }
 export interface Cert { name: string; expires_at?: string }
 export interface Badge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
 export interface Stats {
@@ -112,6 +122,9 @@ export const api = {
   setPreference: (body: { topic: string; channel: string; subscribed: boolean }) =>
     request<void>("/portal/preferences", { method: "POST", body: JSON.stringify(body) }),
   registrations: () => request<Registration[]>("/portal/registrations"),
+  events: () => request<PortalEvents>("/portal/events"),
+  registerForEvent: (id: string, body: { price_id?: string; occurrence_id?: string; answers?: Record<string, unknown> }) =>
+    request<Registration>(`/portal/events/${id}/register`, { method: "POST", body: JSON.stringify(body) }),
   contentSections: () => request<ContentSection[]>("/portal/content-sections"),
   content: (section?: string) => request<ContentItem[]>(`/portal/content${section ? `?section=${encodeURIComponent(section)}` : ""}`),
   verifyEmail: (token: string) => request<{ status: string }>("/public/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),

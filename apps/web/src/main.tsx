@@ -40,6 +40,7 @@ import { SurveyDetail } from "./pages/SurveyDetail";
 import { PublicSurvey } from "./pages/PublicSurvey";
 import { PublicDonate } from "./pages/PublicDonate";
 import { PublicEvent } from "./pages/PublicEvent";
+import { PublicEvents } from "./pages/PublicEvents";
 import { PublicJoin } from "./pages/PublicJoin";
 import { PublicStore } from "./pages/PublicStore";
 import { LiveGalaDisplay } from "./pages/LiveGalaDisplay";
@@ -82,6 +83,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/login" element={<Login />} />
           <Route path="/s/:slug" element={<PublicSurvey />} />
           <Route path="/give/:slug" element={<PublicDonate />} />
+          <Route path="/e" element={<PublicEvents />} />
           <Route path="/e/:slug" element={<PublicEvent />} />
           <Route path="/join" element={<PublicJoin />} />
           <Route path="/shop" element={<PublicStore />} />

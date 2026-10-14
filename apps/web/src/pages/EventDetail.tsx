@@ -15,6 +15,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
+import { RegFormEditor } from "@/components/RegFormEditor";
+import { SessionsEditor } from "@/components/SessionsEditor";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
 const regStatus: Record<string, "success" | "warning" | "muted"> = {
   attended: "success", registered: "warning", waitlisted: "warning", cancelled: "muted", no_show: "muted",
@@ -107,6 +111,11 @@ export function EventDetail() {
   const checkin = useMutation({ mutationFn: (regId: string) => api.events.checkin(regId), onSuccess: () => { qc.invalidateQueries({ queryKey: ["participants", id] }); toast.success("Checked in"); } });
 
   const e = event.data;
+  const fieldLabels: Record<string, string> = Object.fromEntries((e?.config?.registration_fields ?? []).map((f) => [f.id, String(f.props?.label ?? f.id)]));
+  const sessionLabel = (oid?: string) => {
+    const s = (e?.occurrences ?? []).find((o) => o.id === oid);
+    return s ? new Date(s.start_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "a session";
+  };
   return (
     <DetailShell backTo="/events" backLabel="Events" loading={event.isLoading}
       title={e?.title ?? "Event"}
@@ -129,6 +138,24 @@ export function EventDetail() {
                 <Input value={priceLabel} onChange={(ev) => setPriceLabel(ev.target.value)} placeholder="Label" />
                 <Input className="w-20" value={priceAmt} onChange={(ev) => setPriceAmt(ev.target.value)} placeholder="$" />
                 <Button disabled={!priceLabel || addPrice.isPending} onClick={() => addPrice.mutate()}>Add</Button>
+              </div>
+            </Panel>
+
+            <Panel title="Sessions"><SessionsEditor event={e} /></Panel>
+
+            <Panel title="Registration form"><RegFormEditor event={e} /></Panel>
+
+            <Panel title="Public registration">
+              <p className="mb-2 text-sm text-muted-foreground">Share this link — anyone can register, no login needed.</p>
+              <div className="flex gap-2">
+                <Input readOnly value={`${window.location.origin}/e/${e.slug}`} className="font-mono text-xs" onFocus={(ev) => ev.currentTarget.select()} />
+                <Button variant="outline" onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/e/${e.slug}`); toast.success("Link copied"); }}>Copy</Button>
+              </div>
+              <a href={`/e/${e.slug}`} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-primary hover:underline">Open registration page ↗</a>
+              <div className="mt-3">
+                <Label className="text-xs text-muted-foreground">Embed on your site</Label>
+                <code className="mt-1 block overflow-x-auto whitespace-pre rounded bg-foreground/90 p-2 text-[11px] text-background">{`<div id="evt"></div>\n<script src="${API_URL}/embed/chonk-embed.js"></script>\n<script>Chonk.mountEventSignup('#evt',{apiUrl:'${API_URL}',slug:'${e.slug}'})</script>`}</code>
+                <Button variant="ghost" size="sm" className="mt-1" onClick={() => { navigator.clipboard.writeText(`<div id="evt"></div>\n<script src="${API_URL}/embed/chonk-embed.js"></script>\n<script>Chonk.mountEventSignup('#evt',{apiUrl:'${API_URL}',slug:'${e.slug}'})</script>`); toast.success("Snippet copied"); }}>Copy snippet</Button>
               </div>
             </Panel>
 
@@ -164,6 +191,14 @@ export function EventDetail() {
                           <Avatar className="h-7 w-7"><AvatarFallback className="text-[10px] font-medium">{initials(r.contact_name)}</AvatarFallback></Avatar>
                           <span className="font-medium">{r.contact_name}</span>
                         </div>
+                        {(r.occurrence_id || (r.answers && Object.keys(r.answers).length > 0)) && (
+                          <div className="mt-1 space-y-0.5 pl-9 text-xs text-muted-foreground">
+                            {r.occurrence_id && <div>📅 {sessionLabel(r.occurrence_id)}</div>}
+                            {Object.entries(r.answers ?? {}).map(([k, v]) => (
+                              <div key={k}><span className="font-medium">{fieldLabels[k] ?? k}:</span> {Array.isArray(v) ? v.join(", ") : String(v)}</div>
+                            ))}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell><Badge variant={regStatus[r.status] ?? "muted"} dot className="capitalize">{r.status.replace("_", " ")}</Badge></TableCell>
                       <TableCell className="text-muted-foreground">{r.amount_cents > 0 ? money(r.amount_cents) : "—"}</TableCell>

@@ -4,6 +4,7 @@ package events
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -54,6 +55,11 @@ type Event struct {
 	Location    *string    `json:"location,omitempty"`
 	Prices      []Price    `json:"prices,omitempty"`
 	Registered  int        `json:"registered"`
+	// Config carries the raw event config JSONB (holds registration_fields). Occurrences
+	// are the dated sessions for multi-day events (camps, class series). Both are loaded
+	// on detail/upcoming fetches, not on the plain admin list.
+	Config      json.RawMessage `json:"config,omitempty"`
+	Occurrences []Occurrence    `json:"occurrences,omitempty"`
 }
 
 // Price is a fee level.
@@ -64,17 +70,43 @@ type Price struct {
 	Currency    string `json:"currency"`
 }
 
+// Occurrence is one dated session of a multi-day event.
+type Occurrence struct {
+	ID       string     `json:"id"`
+	StartAt  time.Time  `json:"start_at"`
+	EndAt    *time.Time `json:"end_at,omitempty"`
+	Capacity int        `json:"capacity"`
+	Location *string    `json:"location,omitempty"`
+}
+
+// OccurrenceInput adds a session.
+type OccurrenceInput struct {
+	StartAt  time.Time  `json:"start_at"`
+	EndAt    *time.Time `json:"end_at,omitempty"`
+	Capacity int        `json:"capacity,omitempty"`
+	Location *string    `json:"location,omitempty"`
+}
+
+// FormField is one custom registration-form field (same shape as survey fields).
+type FormField struct {
+	ID    string         `json:"id"`
+	Type  string         `json:"type"`
+	Props map[string]any `json:"props,omitempty"`
+}
+
 // Registration is a participant record.
 type Registration struct {
-	ID          string     `json:"id"`
-	EventID     string     `json:"event_id"`
-	ContactID   string     `json:"contact_id"`
-	ContactName string     `json:"contact_name,omitempty"`
-	Status      string     `json:"status"`
-	Role        string     `json:"role"`
-	AmountCents int64      `json:"amount_cents"`
-	CheckedInAt *time.Time `json:"checked_in_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID           string          `json:"id"`
+	EventID      string          `json:"event_id"`
+	OccurrenceID *string         `json:"occurrence_id,omitempty"`
+	ContactID    string          `json:"contact_id"`
+	ContactName  string          `json:"contact_name,omitempty"`
+	Status       string          `json:"status"`
+	Role         string          `json:"role"`
+	AmountCents  int64           `json:"amount_cents"`
+	Answers      json.RawMessage `json:"answers,omitempty"`
+	CheckedInAt  *time.Time      `json:"checked_in_at,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
 }
 
 // EventInput creates/updates an event.
@@ -94,14 +126,16 @@ type EventInput struct {
 
 // RegisterInput registers a contact.
 type RegisterInput struct {
-	ContactID string `json:"contact_id"`
-	EventID   string `json:"event_id,omitempty"` // set from the path on the staff route
-	PriceID   string `json:"price_id,omitempty"`
-	Role      string `json:"role,omitempty"`
-	PromoCode string `json:"promo_code,omitempty"`
-	Method    string `json:"method,omitempty"`
-	Token     string `json:"token,omitempty"`
-	Source    string `json:"source,omitempty"`
+	ContactID    string          `json:"contact_id"`
+	EventID      string          `json:"event_id,omitempty"` // set from the path on the staff route
+	OccurrenceID string          `json:"occurrence_id,omitempty"`
+	PriceID      string          `json:"price_id,omitempty"`
+	Role         string          `json:"role,omitempty"`
+	PromoCode    string          `json:"promo_code,omitempty"`
+	Method       string          `json:"method,omitempty"`
+	Token        string          `json:"token,omitempty"`
+	Source       string          `json:"source,omitempty"`
+	Answers      json.RawMessage `json:"answers,omitempty"` // {field_id: value}
 }
 
 // ---------- Events ----------
@@ -197,6 +231,50 @@ func (s *Service) ListEvents(ctx context.Context, publicOnly bool) ([]Event, err
 	return out, nil
 }
 
+// ListUpcoming returns public, active events that haven't ended yet — soonest
+// first, with prices + registered count loaded. Powers the public events index
+// and the member portal's browse-and-register.
+func (s *Service) ListUpcoming(ctx context.Context) ([]Event, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
+		 capacity, has_waitlist, start_at, end_at, location FROM events
+		 WHERE is_public AND status='active'
+		   AND (coalesce(end_at, start_at) IS NULL OR coalesce(end_at, start_at) >= now())
+		 ORDER BY start_at ASC NULLS LAST, created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Event{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		_ = s.loadPrices(ctx, &out[i])
+		_ = s.loadConfig(ctx, &out[i])
+		_ = s.loadOccurrences(ctx, &out[i])
+		out[i].Registered = s.registeredCount(ctx, out[i].ID)
+	}
+	return out, nil
+}
+
+// IsRegistered reports whether a contact already holds a live (non-cancelled)
+// registration for an event — used to block duplicate self-registrations.
+func (s *Service) IsRegistered(ctx context.Context, eventID, contactID string) (bool, error) {
+	var exists bool
+	err := s.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM registrations WHERE event_id=$1 AND contact_id=$2 AND status<>'cancelled')`,
+		eventID, contactID).Scan(&exists)
+	return exists, err
+}
+
 // GetEvent returns an event with prices + registered count.
 func (s *Service) GetEvent(ctx context.Context, id string) (*Event, error) {
 	e, err := scanEvent(s.db.QueryRow(ctx,
@@ -211,6 +289,8 @@ func (s *Service) GetEvent(ctx context.Context, id string) (*Event, error) {
 	if err := s.loadPrices(ctx, e); err != nil {
 		return nil, err
 	}
+	_ = s.loadConfig(ctx, e)
+	_ = s.loadOccurrences(ctx, e)
 	e.Registered = s.registeredCount(ctx, e.ID)
 	return e, nil
 }
@@ -375,11 +455,15 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string
 	if pr != nil {
 		promoID = pr.id
 	}
+	answers := string(in.Answers)
+	if answers == "" {
+		answers = "{}"
+	}
 	var id string
 	err = s.db.QueryRow(ctx, `INSERT INTO registrations
-		(event_id, contact_id, status, role, price_id, amount_cents, order_id, promo_code_id, source)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id::text`,
-		in.EventID, in.ContactID, status, role, priceID, amount, orderID, promoID, nzStr(in.Source, "manual")).Scan(&id)
+		(event_id, occurrence_id, contact_id, status, role, price_id, amount_cents, order_id, promo_code_id, source, answers)
+		VALUES ($1,NULLIF($2,'')::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING id::text`,
+		in.EventID, in.OccurrenceID, in.ContactID, status, role, priceID, amount, orderID, promoID, nzStr(in.Source, "manual"), answers).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +478,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string
 }
 
 // PublicRegister is the guest signup path.
-func (s *Service) PublicRegister(ctx context.Context, email, first, last, eventSlug, priceID, promoCode, method, token string) (*Registration, error) {
+func (s *Service) PublicRegister(ctx context.Context, email, first, last, eventSlug, priceID, promoCode, method, token, occurrenceID string, answers json.RawMessage) (*Registration, error) {
 	e, err := s.GetEventBySlug(ctx, eventSlug)
 	if err != nil {
 		return nil, err
@@ -408,8 +492,8 @@ func (s *Service) PublicRegister(ctx context.Context, email, first, last, eventS
 		m = "card"
 	}
 	return s.Register(ctx, RegisterInput{
-		ContactID: contactID, EventID: e.ID, PriceID: priceID, PromoCode: promoCode,
-		Method: m, Token: token, Source: "public",
+		ContactID: contactID, EventID: e.ID, OccurrenceID: occurrenceID, PriceID: priceID, PromoCode: promoCode,
+		Method: m, Token: token, Source: "public", Answers: answers,
 	}, "")
 }
 
@@ -442,8 +526,8 @@ func (s *Service) Cancel(ctx context.Context, registrationID string) error {
 
 // Participants lists an event's registrations.
 func (s *Service) Participants(ctx context.Context, eventID string) ([]Registration, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
-		c.display_name, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.occurrence_id::text, r.contact_id::text,
+		c.display_name, r.status, r.role, r.amount_cents, r.answers, r.checked_in_at, r.created_at
 		FROM registrations r JOIN contacts c ON c.id=r.contact_id
 		WHERE r.event_id=$1 ORDER BY r.created_at`, eventID)
 	if err != nil {
@@ -453,8 +537,8 @@ func (s *Service) Participants(ctx context.Context, eventID string) ([]Registrat
 	out := []Registration{}
 	for rows.Next() {
 		var r Registration
-		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
-			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.EventID, &r.OccurrenceID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.Answers, &r.CheckedInAt, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -486,15 +570,80 @@ func (s *Service) ForContact(ctx context.Context, contactID string) ([]Registrat
 
 func (s *Service) getRegistration(ctx context.Context, id string) (*Registration, error) {
 	var r Registration
-	err := s.db.QueryRow(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
-		c.display_name, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+	err := s.db.QueryRow(ctx, `SELECT r.id::text, r.event_id::text, r.occurrence_id::text, r.contact_id::text,
+		c.display_name, r.status, r.role, r.amount_cents, r.answers, r.checked_in_at, r.created_at
 		FROM registrations r JOIN contacts c ON c.id=r.contact_id WHERE r.id=$1`, id).
-		Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
-			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt)
+		Scan(&r.ID, &r.EventID, &r.OccurrenceID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.Answers, &r.CheckedInAt, &r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &r, err
+}
+
+// loadConfig loads the raw event config JSONB (holds registration_fields).
+func (s *Service) loadConfig(ctx context.Context, e *Event) error {
+	return s.db.QueryRow(ctx, `SELECT config FROM events WHERE id=$1`, e.ID).Scan(&e.Config)
+}
+
+// loadOccurrences loads an event's dated sessions.
+func (s *Service) loadOccurrences(ctx context.Context, e *Event) error {
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, start_at, end_at, capacity, location FROM event_occurrences
+		 WHERE event_id=$1 ORDER BY start_at`, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	e.Occurrences = []Occurrence{}
+	for rows.Next() {
+		var o Occurrence
+		if err := rows.Scan(&o.ID, &o.StartAt, &o.EndAt, &o.Capacity, &o.Location); err != nil {
+			return err
+		}
+		e.Occurrences = append(e.Occurrences, o)
+	}
+	return rows.Err()
+}
+
+// AddOccurrence adds a dated session to an event.
+func (s *Service) AddOccurrence(ctx context.Context, eventID string, in OccurrenceInput) (*Occurrence, error) {
+	var o Occurrence
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO event_occurrences (event_id, start_at, end_at, capacity, location)
+		 VALUES ($1,$2,$3,$4,$5) RETURNING id::text, start_at, end_at, capacity, location`,
+		eventID, in.StartAt, in.EndAt, in.Capacity, in.Location).Scan(&o.ID, &o.StartAt, &o.EndAt, &o.Capacity, &o.Location)
+	return &o, err
+}
+
+// DeleteOccurrence removes a session.
+func (s *Service) DeleteOccurrence(ctx context.Context, id string) error {
+	ct, err := s.db.Exec(ctx, `DELETE FROM event_occurrences WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetRegistrationForm stores the custom registration fields in the event config.
+func (s *Service) SetRegistrationForm(ctx context.Context, eventID string, fields []FormField) error {
+	fj, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	ct, err := s.db.Exec(ctx,
+		`UPDATE events SET config = config || jsonb_build_object('registration_fields', $2::jsonb), updated_at=now() WHERE id=$1`,
+		eventID, string(fj))
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // --- helpers ---

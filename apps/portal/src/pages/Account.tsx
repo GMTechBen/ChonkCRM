@@ -67,6 +67,10 @@ export function Account() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                <button onClick={() => nav("/events")}
+                  className="rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
+                  📅 Events
+                </button>
                 <button onClick={() => setCustomizing((v) => !v)}
                   className="rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
                   {customizing ? "Done" : "✨ Customize"}

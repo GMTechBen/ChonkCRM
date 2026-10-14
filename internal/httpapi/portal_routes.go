@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -300,6 +301,70 @@ func registerPortal(api huma.API, d Deps) {
 		}
 		return &struct{ Body []events.Registration }{Body: r}, nil
 	})
+
+	// Browse upcoming events + which ones I'm already registered for.
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-events", Method: http.MethodGet, Path: "/portal/events",
+		Summary: "Upcoming events + my registration status", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body PortalEvents }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		evs, err := d.Events.ListUpcoming(ctx)
+		if err != nil {
+			return nil, err
+		}
+		regs, err := d.Events.ForContact(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		mine := map[string]string{}
+		for _, r := range regs {
+			if r.Status != "cancelled" {
+				mine[r.EventID] = r.Status
+			}
+		}
+		return &struct{ Body PortalEvents }{Body: PortalEvents{Events: evs, Registered: mine}}, nil
+	})
+
+	// One-click self-registration for the signed-in member.
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-event-register", Method: http.MethodPost, Path: "/portal/events/{id}/register",
+		Summary: "Register me for an event", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			PriceID      string          `json:"price_id,omitempty"`
+			OccurrenceID string          `json:"occurrence_id,omitempty"`
+			Answers      json.RawMessage `json:"answers,omitempty"`
+		}
+	}) (*struct{ Body events.Registration }, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if already, err := d.Events.IsRegistered(ctx, in.ID, contactID); err != nil {
+			return nil, err
+		} else if already {
+			return nil, huma.Error409Conflict("you're already registered for this event")
+		}
+		reg, err := d.Events.Register(ctx, events.RegisterInput{
+			ContactID: contactID, EventID: in.ID, OccurrenceID: in.Body.OccurrenceID, PriceID: in.Body.PriceID,
+			Answers: in.Body.Answers, Method: "card", Token: "tok_portal", Source: "portal",
+		}, "")
+		if err != nil {
+			return nil, eventsErr(err)
+		}
+		return &struct{ Body events.Registration }{Body: *reg}, nil
+	})
+}
+
+// PortalEvents is the member-portal events browse payload: upcoming events plus a
+// map of event id → my current registration status.
+type PortalEvents struct {
+	Events     []events.Event    `json:"events"`
+	Registered map[string]string `json:"registered"`
 }
 
 // portalContact resolves the calling constituent to their contact id.

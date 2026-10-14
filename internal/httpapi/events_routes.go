@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -137,6 +138,60 @@ func registerEvents(api huma.API, d Deps) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "set-registration-form", Method: http.MethodPut, Path: "/events/{id}/registration-form",
+		Summary: "Set an event's custom registration fields", Tags: []string{"events"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body struct {
+			Fields []events.FormField `json:"fields"`
+		}
+	}) (*struct{ Body events.Event }, error) {
+		if _, err := requirePermission(ctx, "events.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Events.SetRegistrationForm(ctx, in.ID, in.Body.Fields); err != nil {
+			return nil, eventsErr(err)
+		}
+		e, err := d.Events.GetEvent(ctx, in.ID)
+		if err != nil {
+			return nil, eventsErr(err)
+		}
+		return &struct{ Body events.Event }{Body: *e}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "add-occurrence", Method: http.MethodPost, Path: "/events/{id}/occurrences",
+		Summary: "Add a session (occurrence) to an event", Tags: []string{"events"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID   string `path:"id" format:"uuid"`
+		Body events.OccurrenceInput
+	}) (*struct{ Body events.Occurrence }, error) {
+		if _, err := requirePermission(ctx, "events.write"); err != nil {
+			return nil, err
+		}
+		o, err := d.Events.AddOccurrence(ctx, in.ID, in.Body)
+		if err != nil {
+			return nil, eventsErr(err)
+		}
+		return &struct{ Body events.Occurrence }{Body: *o}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-occurrence", Method: http.MethodDelete, Path: "/occurrences/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a session", Tags: []string{"events"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		if _, err := requirePermission(ctx, "events.write"); err != nil {
+			return nil, err
+		}
+		if err := d.Events.DeleteOccurrence(ctx, in.ID); err != nil {
+			return nil, eventsErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "event-participants", Method: http.MethodGet, Path: "/events/{id}/participants",
 		Summary: "List participants", Tags: []string{"events"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {
@@ -224,14 +279,16 @@ func registerEvents(api huma.API, d Deps) {
 	}, func(ctx context.Context, in *struct {
 		Slug string `path:"slug"`
 		Body struct {
-			Email        string `json:"email" format:"email"`
-			FirstName    string `json:"first_name,omitempty"`
-			LastName     string `json:"last_name,omitempty"`
-			PriceID      string `json:"price_id,omitempty"`
-			PromoCode    string `json:"promo_code,omitempty"`
-			Method       string `json:"method,omitempty"`
-			Token        string `json:"token,omitempty"`
-			CaptchaToken string `json:"captcha_token,omitempty"`
+			Email        string             `json:"email" format:"email"`
+			FirstName    string             `json:"first_name,omitempty"`
+			LastName     string             `json:"last_name,omitempty"`
+			PriceID      string             `json:"price_id,omitempty"`
+			OccurrenceID string             `json:"occurrence_id,omitempty"`
+			PromoCode    string             `json:"promo_code,omitempty"`
+			Method       string             `json:"method,omitempty"`
+			Token        string             `json:"token,omitempty"`
+			Answers      json.RawMessage    `json:"answers,omitempty"`
+			CaptchaToken string             `json:"captcha_token,omitempty"`
 		}
 	}) (*struct {
 		Body struct {
@@ -242,7 +299,7 @@ func registerEvents(api huma.API, d Deps) {
 			return nil, huma.Error400BadRequest("captcha verification failed")
 		}
 		r, err := d.Events.PublicRegister(ctx, in.Body.Email, in.Body.FirstName, in.Body.LastName,
-			in.Slug, in.Body.PriceID, in.Body.PromoCode, in.Body.Method, in.Body.Token)
+			in.Slug, in.Body.PriceID, in.Body.PromoCode, in.Body.Method, in.Body.Token, in.Body.OccurrenceID, in.Body.Answers)
 		if err != nil {
 			return nil, eventsErr(err)
 		}
@@ -253,6 +310,17 @@ func registerEvents(api huma.API, d Deps) {
 		}{}
 		out.Body.Status = r.Status
 		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "public-events", Method: http.MethodGet, Path: "/public/events",
+		Summary: "List upcoming public events", Tags: []string{"public"},
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []events.Event }, error) {
+		evs, err := d.Events.ListUpcoming(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []events.Event }{Body: evs}, nil
 	})
 }
 

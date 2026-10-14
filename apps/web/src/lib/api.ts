@@ -125,9 +125,11 @@ export type MembershipTypeInput = Partial<Omit<MembershipType, "id" | "currency"
 export interface Membership { id: string; contact_id: string; type_id?: string; type_name: string; tier?: string; status: string; join_date?: string; start_date?: string; end_date?: string; auto_renew: boolean; source?: string }
 export type MembershipInput = Partial<{ type_id: string; auto_renew: boolean; status_override: string; start_date: string; end_date: string; source: string }>;
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
-export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[] }
+export interface FormField { id: string; type: string; props?: Record<string, unknown> }
+export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
+export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[] }
 export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; chapter_id: string; status: string }>;
-export interface Registration { id: string; event_id: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; checked_in_at?: string; created_at?: string }
+export interface Registration { id: string; event_id: string; occurrence_id?: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; answers?: Record<string, unknown>; checked_in_at?: string; created_at?: string }
 export interface GiftCard {
   id: string; code: string; initial_cents: number; balance_cents: number; currency: string;
   status: string; scope: string; scope_ids: string[];
@@ -488,8 +490,9 @@ export const api = {
       post<DonateResult>("/public/donations", body),
   },
   publicEvents: {
+    list: () => get<EventItem[]>("/public/events"),
     get: (slug: string) => get<EventItem>(`/public/events/${slug}`),
-    register: (slug: string, body: { email: string; first_name?: string; last_name?: string; price_id?: string; method?: string; token?: string; captcha_token?: string }) =>
+    register: (slug: string, body: { email: string; first_name?: string; last_name?: string; price_id?: string; occurrence_id?: string; answers?: Record<string, unknown>; method?: string; token?: string; captcha_token?: string }) =>
       post<{ status: string }>(`/public/events/${slug}/register`, body),
   },
   publicMemberships: {
@@ -751,6 +754,10 @@ export const api = {
       post<Registration>(`/events/${id}/register`, { contact_id, price_id, method: "card", token: "tok_web" }),
     checkin: (regId: string) => post<Registration>(`/registrations/${regId}/checkin`, {}),
     forContact: (contactId: string) => get<Registration[]>(`/contacts/${contactId}/registrations`),
+    setRegistrationForm: (id: string, fields: FormField[]) => put<EventItem>(`/events/${id}/registration-form`, { fields }),
+    addOccurrence: (id: string, body: { start_at: string; end_at?: string; capacity?: number; location?: string }) =>
+      post<Occurrence>(`/events/${id}/occurrences`, body),
+    deleteOccurrence: (occId: string) => del<void>(`/occurrences/${occId}`),
   },
   comms: {
     templates: () => get<MsgTemplate[]>("/message-templates"),

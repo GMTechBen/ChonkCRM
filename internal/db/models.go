@@ -1080,6 +1080,7 @@ type Registration struct {
 	LegacyTable  *string            `json:"legacy_table"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Answers      []byte             `json:"answers"`
 }
 
 type RelationshipType struct {
