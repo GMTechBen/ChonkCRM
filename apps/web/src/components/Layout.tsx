@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, Cat, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers, FileText, Gift, Radio,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers, FileText, Gift, Radio,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { getTheme, toggleTheme } from "@/lib/theme";
@@ -158,11 +158,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
 function Brand() {
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border px-5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-        <Cat className="h-5 w-5" />
-      </div>
-      <span className="text-base font-semibold tracking-tight">Chonk</span>
+    <div className="flex h-14 shrink-0 items-center border-b border-sidebar-border px-5">
+      <img src="/chonk-logo-notag.svg" alt="Chonk CRM" className="h-9 w-auto" />
     </div>
   );
 }

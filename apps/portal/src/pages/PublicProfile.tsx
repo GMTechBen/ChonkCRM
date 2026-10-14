@@ -22,11 +22,11 @@ export function PublicProfile() {
         <div className="card overflow-hidden">
           {/* Hero banner */}
           <div className="accent-grad px-6 py-10 text-center text-white">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-white/20 text-4xl backdrop-blur">🚵</div>
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-white/20 text-4xl backdrop-blur">🐈</div>
             <h1 className="mt-4 text-2xl font-bold">{p.display_name}</h1>
             {p.bio && <p className="mx-auto mt-1 max-w-sm text-sm text-white/80">{p.bio}</p>}
             <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/20 px-4 py-1.5 text-sm font-semibold backdrop-blur">
-              <span>🏔️ {p.level}</span><span className="text-white/70">·</span><span>{p.points} pts</span>
+              <span>🐾 {p.level}</span><span className="text-white/70">·</span><span>{p.points} pts</span>
             </div>
           </div>
 
@@ -77,5 +77,5 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-sm text-slate-500">{children}</div>;
+  return <div className="flex min-h-screen items-center justify-center bg-[#F9F6EC] p-6 text-sm text-slate-500">{children}</div>;
 }

@@ -15,7 +15,7 @@ body {
   background:
     radial-gradient(1200px 500px at 100% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
     radial-gradient(1000px 600px at -10% 110%, color-mix(in srgb, var(--accent) 8%, transparent), transparent),
-    #f8fafc;
+    #F9F6EC;  /* Chonk cream (matches the logo background) */
   color: #0f172a;
   -webkit-font-smoothing: antialiased;
 }
@@ -29,7 +29,7 @@ body {
 .accent-grad { background-image: linear-gradient(135deg, var(--accent), var(--accent-strong)); }
 
 .card {
-  background: rgba(255,255,255,0.9);
+  background: #ffffff;   /* solid white containers on the cream page */
   backdrop-filter: blur(6px);
   border: 1px solid rgba(226,232,240,0.9);
   border-radius: 1rem;

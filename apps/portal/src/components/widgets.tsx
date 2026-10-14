@@ -3,7 +3,7 @@ import { money } from "../lib/api";
 
 // The catalog of stackable widgets a member can add to their dashboard.
 export const WIDGET_CATALOG: { key: string; label: string; emoji: string }[] = [
-  { key: "level", label: "Level & progress", emoji: "🏔️" },
+  { key: "level", label: "Level & progress", emoji: "🐈" },
   { key: "hours", label: "Volunteer hours", emoji: "🛠️" },
   { key: "badges", label: "Badges", emoji: "🏅" },
   { key: "membership", label: "Membership", emoji: "🎟️" },
@@ -35,7 +35,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
               <p className="text-xs font-medium uppercase tracking-wide text-white/70">Community level</p>
               <p className="mt-1 text-3xl font-bold">{s.level}</p>
             </div>
-            <div className="text-4xl">🏔️</div>
+            <div className="text-4xl">🐈</div>
           </div>
           <div className="mt-4">
             <div className="flex justify-between text-sm text-white/80">

@@ -5,7 +5,8 @@ import { Turnstile, useCaptchaRequired } from "../components/Turnstile";
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50">
+    <div className="relative flex min-h-screen items-center justify-center bg-[#F9F6EC]">
+      <img src="/chonk-logo.svg" alt="Chonk CRM" className="absolute left-6 top-6 h-24" />
       <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200">{children}</div>
     </div>
   );

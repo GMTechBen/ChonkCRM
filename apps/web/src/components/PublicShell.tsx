@@ -1,4 +1,4 @@
-import { Cat, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 // Shared chrome for the public, unauthenticated Chonk pages (donate, join,
 // register, shop, survey). Deliberately standalone — no admin layout/auth.
@@ -7,9 +7,7 @@ export function PublicShell({ children, wide }: { children: React.ReactNode; wid
     <div className="min-h-screen bg-muted/30">
       <div className={`mx-auto flex flex-col px-4 py-10 ${wide ? "max-w-3xl" : "max-w-xl"}`}>
         <div className="mb-6 flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Cat className="h-5 w-5" />
-          </div>
+          <img src="/chonk-mark.svg" alt="" className="h-9 w-auto" />
           <span className="text-base font-semibold tracking-tight">Chonk Cat Collective</span>
         </div>
         <div className="rounded-xl border bg-background p-6 shadow-sm sm:p-8">{children}</div>

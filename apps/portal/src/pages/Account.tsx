@@ -46,12 +46,15 @@ export function Account() {
   return (
     <div className="min-h-screen" style={accentVars(cfg.accent)}>
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <div className="mb-5">
+          <img src="/chonk-logo.svg" alt="Chonk CRM" className="h-16" />
+        </div>
         {/* Hero */}
         <div className="card overflow-hidden">
           <div className="accent-grad px-6 py-8 text-white">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 text-3xl backdrop-blur">🚵</div>
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 text-3xl backdrop-blur">🐈</div>
                 <div>
                   <p className="text-sm text-white/70">Welcome back,</p>
                   <h1 className="text-2xl font-bold">{me.data?.name ?? "…"}</h1>

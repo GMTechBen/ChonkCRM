@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Cat } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -43,12 +42,9 @@ export function Login() {
       <Card className="w-full max-w-sm">
         <CardContent className="pt-6">
           <form onSubmit={submit} className="space-y-4">
-            <div className="mb-2 flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Cat className="h-5 w-5" /></div>
-              <div>
-                <h1 className="text-lg font-semibold tracking-tight">Chonk</h1>
-                <p className="text-xs text-muted-foreground">Sign in to your account</p>
-              </div>
+            <div className="mb-2">
+              <img src="/chonk-logo.svg" alt="Chonk CRM" className="h-20" />
+              <p className="mt-2 text-xs text-muted-foreground">Sign in to your account</p>
             </div>
 
             {error && <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}

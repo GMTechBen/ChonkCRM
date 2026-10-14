@@ -32,7 +32,8 @@ export function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50">
+    <div className="relative min-h-screen flex items-center justify-center bg-[#F9F6EC]">
+      <img src="/chonk-logo.svg" alt="Chonk CRM" className="absolute left-6 top-6 h-24" />
       <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">My Account</h1>
