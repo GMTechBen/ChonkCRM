@@ -1,0 +1,20 @@
+title = "Chonk gitleaks config"
+
+# Start from gitleaks' built-in rules, then allowlist known false positives.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known false positives in the Chonk repo"
+
+# SQL upsert clause flagged by the generic-api-key rule — it's a column name, not a secret.
+# Match against the whole line, not just the extracted secret.
+regexTarget = "line"
+regexes = [
+  '''EXCLUDED\.blob_key''',
+]
+
+# Test-generated / gitignored auth state (never committed, but keep dir-scans quiet).
+paths = [
+  '''e2e/\.auth/.*''',
+]

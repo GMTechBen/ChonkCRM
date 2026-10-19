@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💡 Ideas & open-ended feature discussion
+    url: https://github.com/gmtech/chonk/discussions/categories/ideas
+    about: Not sure yet, or want to brainstorm? Start a Discussion. Scoped ideas graduate to Feature requests.
+  - name: 🙋 Questions & help (self-hosting, setup)
+    url: https://github.com/gmtech/chonk/discussions/categories/q-a
+    about: Trouble running or configuring Chonk? Ask in Q&A — it's not a bug until it's reproducible.
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/gmtech/chonk/security/advisories/new
+    about: Privately disclose auth/data/payment issues. Never file these as public issues.

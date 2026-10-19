@@ -7,8 +7,10 @@ memberships, volunteer/education/camp/trail-day management, and a merch storefro
 Built for Chonk Cat Collective; designed so any nonprofit can self-host it on any
 Postgres and any container host.
 
-> 🚀 **Live dev environment + test login** (admin URL, member portal, API, credentials):
-> see **[ONBOARDING.md](ONBOARDING.md)**.
+> 🚀 **Try the live demo** — admin at <https://chonk-web.pages.dev>, member portal at
+> <https://chonk-portal.pages.dev>. Log in with `admin@chonk.local` / `REDACTED`.
+> It's a shared, resettable sandbox — **don't enter real personal data.** Full URLs and
+> credentials: **[ONBOARDING.md](ONBOARDING.md)**.
 
 ## Stack
 
@@ -73,3 +75,23 @@ migration), plus a live "raise-the-paddle" fundraising/auction platform. The sta
 [`deploy/DEPLOY.md`](deploy/DEPLOY.md) for the deploy runbook.
 
 Contributor guide (conventions, migration/sqlc workflow, gotchas): [`CLAUDE.md`](CLAUDE.md).
+
+## Community, bugs & feature requests
+
+Code lives on GitLab (`gitlab.com/gmtech1/chonkcrm`); community happens on the **GitHub
+mirror** (`github.com/gmtech/chonk`), where most contributors are.
+
+- 🐛 **Found a bug?** Open a [bug report](https://github.com/gmtech/chonk/issues/new/choose).
+  Include your commit SHA and how you're running it.
+- ✨ **Have an idea?** Start a [Discussion](https://github.com/gmtech/chonk/discussions).
+  Scoped ideas graduate into tracked feature requests.
+- 🔒 **Security issue?** **Don't** open a public issue — see [SECURITY.md](SECURITY.md).
+- 🤝 **Want to contribute code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+By participating you agree to our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Chonk is licensed under the **[GNU AGPL-3.0](LICENSE)**. You're free to use, modify, and
+self-host it; if you run a modified version as a network service, AGPL requires you to make
+your source available to its users. (Same license as CiviCRM.)

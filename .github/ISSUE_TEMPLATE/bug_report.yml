@@ -1,0 +1,75 @@
+name: 🐛 Bug report
+description: Something isn't working the way it should
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug! A few required details make it far faster to fix.
+
+        ⚠️ **Security issue?** (auth bypass, data exposure, payment handling) — **stop** and
+        follow [SECURITY.md](../blob/main/SECURITY.md) instead. Don't post it here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what actually happened?
+      placeholder: |
+        Steps to reproduce:
+        1. ...
+        2. ...
+
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Chonk?
+      options:
+        - API / backend
+        - Admin UI (apps/web)
+        - Member portal (apps/portal)
+        - Fundraising / donations
+        - Memberships
+        - Events
+        - Commerce / storefront
+        - Volunteers
+        - Communications / email
+        - AI / MCP
+        - Migration / importer
+        - Embed SDK / public forms
+        - Deploy / infra
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy-mode
+    attributes:
+      label: How are you running Chonk?
+      options:
+        - Public demo (chonk-web / chonk-portal)
+        - Local docker-compose
+        - Fly.io / cloud deploy
+        - Other (describe below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit SHA
+      description: "From the API `/healthz` or `git rev-parse --short HEAD`. 'demo' is fine for the demo site."
+      placeholder: "e.g. 4d25b04"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs / screenshots
+      description: API logs, browser console errors, screenshots. This will be rendered as code — no backticks needed.
+      render: shell
+    validations:
+      required: false
