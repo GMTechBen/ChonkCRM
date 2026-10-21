@@ -1,7 +1,7 @@
 # Chonk — project guide for Claude
 
-Modern, open-source CRM replacing CiviCRM for **Chonk Cat Collective**
-(~9,254 members, ~11 chapters; trail days, youth camps, MTB lessons, events,
+Modern, open-source CRM replacing CiviCRM, demoed as a playful cat-themed org,
+**Chonk Cat Collective** (~5,000 members across 11 "clowders"; adoptions, foster, volunteers, events,
 recurring donations, merch). API-first, AI-agent-accessible (MCP), webhook/
 connector-driven. **All 12 build phases are complete** (foundations → contacts →
 fundraising → public embed → memberships → events → commerce → portal →
@@ -58,7 +58,8 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
     :8025. MinIO :9001.
 - Seed admin + 11 chapters: `migrate seed` → `admin@chonk.local` / `REDACTED`.
 - **Demo data** (for clicking around): `docker exec -i chonk-postgres-1 psql -U
-  chonk -d chonk < db/demo_seed.sql` (idempotent; wipes+rebuilds `source='demo'`).
+  chonk -d chonk < db/bulk_seed.sql` (idempotent; wipes+rebuilds `source='bulkseed'` —
+  ~5,000 cats w/ ~12yr history). Canonical seed; also run on the deployed DB.
 - Web dev server: `cd apps/web && npx vite --port <port> --strictPort`. It calls the
   API at `VITE_API_URL` (default `http://localhost:8080`); add the web origin to
   `CORS_ORIGINS` on the API.

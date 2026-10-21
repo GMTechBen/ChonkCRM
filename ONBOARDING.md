@@ -54,10 +54,11 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d
 ### Loading demo data
 
 ```bash
-docker exec -i chonk-postgres-1 psql -U chonk -d chonk < db/demo_seed.sql
+docker exec -i chonk-postgres-1 psql -U chonk -d chonk < db/bulk_seed.sql
 ```
 
-Idempotent — wipes and rebuilds all rows tagged `source='demo'`.
+Idempotent — wipes and rebuilds all rows tagged `source='bulkseed'` (~5,000 cats with
+~12 years of history). This is the canonical seed, used on the deployed demo too.
 
 ## 📓 Notes
 

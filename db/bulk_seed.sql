@@ -6,8 +6,8 @@
 -- history so dashboards and trend graphs have years of data to render.
 --
 -- Idempotent: re-running wipes the previous bulk set (tagged source/legacy_table
--- ='bulkseed') and rebuilds. On the deployed (Neon) DB, run THIS file, not
--- demo_seed.sql (demo wipes ALL membership_types/memberships).
+-- ='bulkseed') and rebuilds. This is the canonical seed — run it locally and on the
+-- deployed (Neon) DB alike.
 --
 -- Run:  psql "$DATABASE_URL" -f db/bulk_seed.sql
 --   or: docker exec -i chonk-postgres-1 psql -U chonk -d chonk < db/bulk_seed.sql

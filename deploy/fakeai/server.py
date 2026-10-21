@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
                 reply = ("- Engaged supporter based on the brief provided.\n"
                          "- Giving history suggests strong affinity.\n"
                          "Recommended next action: send a personal thank-you and "
-                         "invite to the next chapter trail day.\n"
+                         "invite to the next chapter adoption event.\n"
                          f"[fake-ai reply; context chars={len(user)}]")
             self._json(200, {
                 "id": "chatcmpl-fake",
