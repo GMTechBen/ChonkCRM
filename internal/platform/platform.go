@@ -44,6 +44,7 @@ import (
 	"gitlab.com/gmtech1/chonk/internal/domain/volunteer"
 	"gitlab.com/gmtech1/chonk/internal/eventbus"
 	aiadapter "gitlab.com/gmtech1/chonk/internal/platform/adapters/ai"
+	"gitlab.com/gmtech1/chonk/internal/platform/adapters/email"
 	"gitlab.com/gmtech1/chonk/internal/platform/adapters/local"
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
 	"gitlab.com/gmtech1/chonk/internal/platform/adapters/payments"
@@ -124,6 +125,18 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 		p.Mail = local.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom)
 	case "log":
 		p.Mail = local.NewLogMailer(log)
+	case "resend":
+		if cfg.ResendAPIKey == "" {
+			pool.Close()
+			return nil, fmt.Errorf("MAIL_ADAPTER=resend requires RESEND_API_KEY")
+		}
+		p.Mail = email.NewResendMailer(cfg.ResendAPIKey, cfg.MailFrom)
+	case "mailgun":
+		if cfg.MailgunAPIKey == "" || cfg.MailgunDomain == "" {
+			pool.Close()
+			return nil, fmt.Errorf("MAIL_ADAPTER=mailgun requires MAILGUN_API_KEY and MAILGUN_DOMAIN")
+		}
+		p.Mail = email.NewMailgunMailer(cfg.MailgunAPIKey, cfg.MailgunDomain, cfg.MailFrom, cfg.MailgunBaseURL)
 	default:
 		pool.Close()
 		return nil, fmt.Errorf("unsupported MAIL_ADAPTER %q", cfg.MailAdapter)

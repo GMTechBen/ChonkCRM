@@ -129,7 +129,12 @@ deploy-web / deploy-portal** buttons. Flip `when: manual` → `on_success` in
 
 ## Notes
 - The API is stateless except the blob volume; scale-to-zero means ~$0 when idle.
-- `MAIL_ADAPTER=log` by default (statement/receipt emails are logged). For real email
-  set `MAIL_ADAPTER` + SMTP/provider secrets.
+- Email: `smtp` adapter is MailHog/dev only (no auth). For **real delivery** use `mailgun`
+  or `resend` (HTTP-API adapters). One switch fixes every flow: password reset, welcome,
+  receipts, gala statements. Also set `PORTAL_BASE_URL=https://chonk-portal.pages.dev` so
+  reset links resolve.
+  - **Mailgun:** `MAIL_ADAPTER=mailgun`, `MAILGUN_API_KEY=…`, `MAILGUN_DOMAIN=mg.<domain>`,
+    `MAIL_FROM=no-reply@mg.<domain>` (EU accounts also set `MAILGUN_BASE_URL=https://api.eu.mailgun.net/v3`).
+  - **Resend:** `MAIL_ADAPTER=resend`, `RESEND_API_KEY=re_…`, `MAIL_FROM=no-reply@<verified-domain>`.
 - Only `BLOB_ADAPTER=local` is implemented today; keep the Fly volume. An S3/R2
   adapter is a future swap (config-only once added).

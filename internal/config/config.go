@@ -25,27 +25,32 @@ type Config struct {
 
 	// Adapter selection. Each defaults to the local implementation so the app
 	// runs with zero cloud dependencies out of the box.
-	BlobAdapter  string // "local" | "s3" | "gcs"
-	MailAdapter  string // "smtp" | "resend" | "postmark" | "ses"
-	SMSAdapter   string // "log" | "twilio"
-	AuthAdapter  string // "local" | "oidc"
-	PayAdapter   string // "stripe" | "iats"
+	BlobAdapter string // "local" | "s3" | "gcs"
+	MailAdapter string // "smtp" | "mailgun" | "resend" | "log"
+	SMSAdapter  string // "log" | "twilio"
+	AuthAdapter string // "local" | "oidc"
+	PayAdapter  string // "stripe" | "iats"
 
 	// Local adapter settings.
 	BlobLocalDir string
 	SMTPAddr     string // e.g. mailhog:1025
 	MailFrom     string
+	ResendAPIKey string // required when MAIL_ADAPTER=resend
+
+	MailgunAPIKey  string // required when MAIL_ADAPTER=mailgun
+	MailgunDomain  string // Mailgun sending domain, e.g. mg.chonkcrm.com
+	MailgunBaseURL string // optional; set to https://api.eu.mailgun.net/v3 for EU accounts
 
 	LogLevel string // "debug" | "info" | "warn" | "error"
 
 	// Auth
-	AppBaseURL         string        // public base URL (for OAuth redirects)
-	PortalBaseURL      string        // constituent portal SPA base URL (for email links)
-	JWTSecret          string        // HS256 signing secret
-	JWTTTL             time.Duration // access token lifetime
+	AppBaseURL            string        // public base URL (for OAuth redirects)
+	PortalBaseURL         string        // constituent portal SPA base URL (for email links)
+	JWTSecret             string        // HS256 signing secret
+	JWTTTL                time.Duration // access token lifetime
 	ConstituentRefreshTTL time.Duration // constituent refresh-token lifetime
-	GoogleClientID     string
-	GoogleClientSecret string
+	GoogleClientID        string
+	GoogleClientSecret    string
 
 	StripeSecretKey     string
 	StripeWebhookSecret string // verifies inbound Stripe webhooks (empty = webhook endpoint inert)
@@ -89,43 +94,47 @@ type Config struct {
 // defaults so `docker-compose up` works with no extra setup.
 func Load() (Config, error) {
 	c := Config{
-		Env:           getenv("APP_ENV", "local"),
-		Port:          getenvInt("PORT", 8080),
-		DatabaseURL:   getenv("DATABASE_URL", "postgres://chonk:chonk@localhost:5432/chonk?sslmode=disable"),
-		BlobAdapter:   getenv("BLOB_ADAPTER", "local"),
-		MailAdapter:   getenv("MAIL_ADAPTER", "smtp"),
-		SMSAdapter:    getenv("SMS_ADAPTER", "log"),
-		AuthAdapter:   getenv("AUTH_ADAPTER", "local"),
-		PayAdapter:    getenv("PAY_ADAPTER", "manual"),
-		BlobLocalDir:  getenv("BLOB_LOCAL_DIR", "./.data/blobs"),
-		SMTPAddr:      getenv("SMTP_ADDR", "localhost:1025"),
-		MailFrom:      getenv("MAIL_FROM", "no-reply@chonk.local"),
-		LogLevel:      getenv("LOG_LEVEL", "info"),
-		AppBaseURL:    getenv("APP_BASE_URL", "http://localhost:8080"),
-		PortalBaseURL: getenv("PORTAL_BASE_URL", "http://localhost:5174"),
-		JWTSecret:     getenv("AUTH_JWT_SECRET", defaultJWTSecret),
-		JWTTTL:        getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
+		Env:                   getenv("APP_ENV", "local"),
+		Port:                  getenvInt("PORT", 8080),
+		DatabaseURL:           getenv("DATABASE_URL", "postgres://chonk:chonk@localhost:5432/chonk?sslmode=disable"),
+		BlobAdapter:           getenv("BLOB_ADAPTER", "local"),
+		MailAdapter:           getenv("MAIL_ADAPTER", "smtp"),
+		SMSAdapter:            getenv("SMS_ADAPTER", "log"),
+		AuthAdapter:           getenv("AUTH_ADAPTER", "local"),
+		PayAdapter:            getenv("PAY_ADAPTER", "manual"),
+		BlobLocalDir:          getenv("BLOB_LOCAL_DIR", "./.data/blobs"),
+		SMTPAddr:              getenv("SMTP_ADDR", "localhost:1025"),
+		MailFrom:              getenv("MAIL_FROM", "no-reply@chonk.local"),
+		ResendAPIKey:          getenv("RESEND_API_KEY", ""),
+		MailgunAPIKey:         getenv("MAILGUN_API_KEY", ""),
+		MailgunDomain:         getenv("MAILGUN_DOMAIN", ""),
+		MailgunBaseURL:        getenv("MAILGUN_BASE_URL", ""),
+		LogLevel:              getenv("LOG_LEVEL", "info"),
+		AppBaseURL:            getenv("APP_BASE_URL", "http://localhost:8080"),
+		PortalBaseURL:         getenv("PORTAL_BASE_URL", "http://localhost:5174"),
+		JWTSecret:             getenv("AUTH_JWT_SECRET", defaultJWTSecret),
+		JWTTTL:                getenvDuration("AUTH_JWT_TTL", 12*time.Hour),
 		ConstituentRefreshTTL: getenvDuration("CONSTITUENT_REFRESH_TTL", 720*time.Hour), // 30 days
-		GoogleClientID:     getenv("GOOGLE_CLIENT_ID", ""),
-		GoogleClientSecret: getenv("GOOGLE_CLIENT_SECRET", ""),
-		StripeSecretKey:     getenv("STRIPE_SECRET_KEY", ""),
-		StripeWebhookSecret: getenv("STRIPE_WEBHOOK_SECRET", ""),
-		RecaptchaSecret:    getenv("RECAPTCHA_SECRET", ""),
-		TwilioAccountSID:   getenv("TWILIO_ACCOUNT_SID", ""),
-		TwilioAuthToken:    getenv("TWILIO_AUTH_TOKEN", ""),
-		TwilioFrom:         getenv("TWILIO_FROM", ""),
-		TurnstileSecret:    getenv("TURNSTILE_SECRET", ""),
-		TurnstileSitekey:   getenv("TURNSTILE_SITEKEY", ""),
-		AIBaseURL:          getenv("AI_BASE_URL", ""),
-		AIAPIKey:           getenv("AI_API_KEY", ""),
-		AIAuthScheme:       getenv("AI_AUTH_SCHEME", "Bearer"),
-		AIChatModel:        getenv("AI_CHAT_MODEL", "gpt-4o-mini"),
-		AIEmbedBaseURL:     getenv("AI_EMBED_BASE_URL", ""),
-		AIEmbedAPIKey:      getenv("AI_EMBED_API_KEY", ""),
-		AIEmbedAuthScheme:  getenv("AI_EMBED_AUTH_SCHEME", ""),
-		AIEmbedModel:       getenv("AI_EMBED_MODEL", "text-embedding-3-small"),
-		CORSOrigins:        splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
-		ShutdownGrace:      getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
+		GoogleClientID:        getenv("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret:    getenv("GOOGLE_CLIENT_SECRET", ""),
+		StripeSecretKey:       getenv("STRIPE_SECRET_KEY", ""),
+		StripeWebhookSecret:   getenv("STRIPE_WEBHOOK_SECRET", ""),
+		RecaptchaSecret:       getenv("RECAPTCHA_SECRET", ""),
+		TwilioAccountSID:      getenv("TWILIO_ACCOUNT_SID", ""),
+		TwilioAuthToken:       getenv("TWILIO_AUTH_TOKEN", ""),
+		TwilioFrom:            getenv("TWILIO_FROM", ""),
+		TurnstileSecret:       getenv("TURNSTILE_SECRET", ""),
+		TurnstileSitekey:      getenv("TURNSTILE_SITEKEY", ""),
+		AIBaseURL:             getenv("AI_BASE_URL", ""),
+		AIAPIKey:              getenv("AI_API_KEY", ""),
+		AIAuthScheme:          getenv("AI_AUTH_SCHEME", "Bearer"),
+		AIChatModel:           getenv("AI_CHAT_MODEL", "gpt-4o-mini"),
+		AIEmbedBaseURL:        getenv("AI_EMBED_BASE_URL", ""),
+		AIEmbedAPIKey:         getenv("AI_EMBED_API_KEY", ""),
+		AIEmbedAuthScheme:     getenv("AI_EMBED_AUTH_SCHEME", ""),
+		AIEmbedModel:          getenv("AI_EMBED_MODEL", "text-embedding-3-small"),
+		CORSOrigins:           splitCSV(getenv("CORS_ORIGINS", "http://localhost:5173")),
+		ShutdownGrace:         getenvDuration("SHUTDOWN_GRACE", 15*time.Second),
 	}
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL is required")
