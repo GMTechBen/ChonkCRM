@@ -1,19 +1,26 @@
 import type { Stats, ContentItem, ContentSection } from "../lib/api";
 import { money } from "../lib/api";
+import { Wrench, Award, Ticket, HeartHandshake, Calendar, Zap, Gift, Medal, Star, Sparkles, type LucideIcon } from "lucide-react";
 
 // The catalog of stackable widgets a member can add to their dashboard.
-export const WIDGET_CATALOG: { key: string; label: string; emoji: string }[] = [
-  { key: "level", label: "Level & progress", emoji: "🐈" },
-  { key: "hours", label: "Volunteer hours", emoji: "🛠️" },
-  { key: "badges", label: "Badges", emoji: "🏅" },
-  { key: "membership", label: "Membership", emoji: "🎟️" },
-  { key: "giving", label: "Giving", emoji: "💚" },
-  { key: "events", label: "Events", emoji: "📅" },
-  { key: "skills", label: "Skills & certs", emoji: "⚡" },
-  { key: "perks", label: "Member perks", emoji: "🎁" },
+// `icon` is a lucide component (null for the brand-cat "level" widget, which keeps its 🐈).
+export const WIDGET_CATALOG: { key: string; label: string; icon: LucideIcon | null }[] = [
+  { key: "level", label: "Level & progress", icon: null },
+  { key: "hours", label: "Volunteer hours", icon: Wrench },
+  { key: "badges", label: "Badges", icon: Award },
+  { key: "membership", label: "Membership", icon: Ticket },
+  { key: "giving", label: "Giving", icon: HeartHandshake },
+  { key: "events", label: "Events", icon: Calendar },
+  { key: "skills", label: "Skills & certs", icon: Zap },
+  { key: "perks", label: "Member perks", icon: Gift },
 ];
 
-const tierEmoji = (t: string) => ({ bronze: "🥉", silver: "🥈", gold: "🥇", special: "⭐" }[t] ?? "🏅");
+// A tinted medal (or star, for the "special" tier) for a badge tier.
+function TierIcon({ tier, className = "h-4 w-4" }: { tier: string; className?: string }) {
+  const tint: Record<string, string> = { bronze: "#CD7F32", silver: "#9CA3AF", gold: "#D4A017" };
+  if (tier === "special") return <Star className={className} color="#D4A017" />;
+  return <Medal className={className} color={tint[tier] ?? "#CD7F32"} />;
+}
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 export interface WidgetData {
@@ -54,7 +61,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
     case "hours":
       return (
         <Card>
-          <WidgetHead emoji="🛠️" label="Volunteer hours" />
+          <WidgetHead icon={Wrench} label="Volunteer hours" />
           <p className="mt-1 text-4xl font-bold accent-text">{s.volunteer_hours}</p>
           <p className="text-sm text-slate-500">{s.trail_days} cuddle shift{s.trail_days === 1 ? "" : "s"}{s.upcoming_shifts ? ` · ${s.upcoming_shifts} upcoming` : ""}</p>
         </Card>
@@ -63,12 +70,12 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
     case "giving":
       return (
         <Card>
-          <WidgetHead emoji="💚" label="Giving" />
+          <WidgetHead icon={HeartHandshake} label="Giving" />
           <p className="mt-1 text-4xl font-bold accent-text">{money(s.giving_lifetime_cents)}</p>
           <p className="text-sm text-slate-500">
             {s.gift_count} gift{s.gift_count === 1 ? "" : "s"}
             {s.giving_ytd_cents > 0 ? ` · ${money(s.giving_ytd_cents)} this year` : ""}
-            {s.recurring_active ? " · monthly donor 💫" : ""}
+            {s.recurring_active ? <> · monthly donor <Sparkles className="inline h-4 w-4 align-text-bottom" /></> : ""}
           </p>
         </Card>
       );
@@ -76,7 +83,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
     case "events":
       return (
         <Card>
-          <WidgetHead emoji="📅" label="Events" />
+          <WidgetHead icon={Calendar} label="Events" />
           <p className="mt-1 text-4xl font-bold accent-text">{s.events_attended}</p>
           <p className="text-sm text-slate-500">attended{s.events_upcoming ? ` · ${s.events_upcoming} upcoming` : ""}</p>
         </Card>
@@ -85,7 +92,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
     case "membership":
       return (
         <Card>
-          <WidgetHead emoji="🎟️" label="Membership" />
+          <WidgetHead icon={Ticket} label="Membership" />
           <p className="mt-1 text-2xl font-bold text-slate-900">{s.membership_status ? cap(s.membership_status) : "Not a member"}</p>
           <p className="text-sm text-slate-500">
             {s.membership_tier ? cap(s.membership_tier) : "Join to unlock member perks"}
@@ -97,12 +104,12 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
     case "badges":
       return (
         <Card span2>
-          <WidgetHead emoji="🏅" label={`Badges (${s.badges.length})`} />
+          <WidgetHead icon={Award} label={`Badges (${s.badges.length})`} />
           {s.badges.length ? (
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {s.badges.map((b) => (
                 <div key={b.slug} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/60 p-2.5" title={b.description}>
-                  <span className="text-xl">{tierEmoji(b.tier)}</span>
+                  <TierIcon tier={b.tier} className="h-5 w-5" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-800">{b.name}</p>
                     <p className="text-[11px] capitalize text-slate-400">{b.tier}</p>
@@ -118,7 +125,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
       if (!s.skills.length && !s.certifications.length) return null;
       return (
         <Card span2>
-          <WidgetHead emoji="⚡" label="Skills & certifications" />
+          <WidgetHead icon={Zap} label="Skills & certifications" />
           <div className="mt-2 flex flex-wrap gap-2">
             {s.skills.map((sk) => <span key={sk} className="rounded-full accent-soft-bg accent-text px-3 py-1 text-xs font-medium">{sk}</span>)}
             {s.certifications.map((c) => (
@@ -137,7 +144,7 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
       const label = (k: string) => data.sections.find((x) => x.key === k)?.label ?? cap(k);
       return (
         <Card span2>
-          <WidgetHead emoji="🎁" label="Member perks & resources" />
+          <WidgetHead icon={Gift} label="Member perks & resources" />
           <div className="mt-2 space-y-2">
             {items.slice(0, 6).map((it) => (
               <div key={it.id} className="rounded-xl border border-slate-200 bg-white/60 p-3">
@@ -161,11 +168,11 @@ export function Widget({ id, data }: { id: string; data: WidgetData }) {
 function Card({ children, span2, className = "" }: { children: React.ReactNode; span2?: boolean; className?: string }) {
   return <div className={`card p-5 ${span2 ? "sm:col-span-2" : ""} ${className}`}>{children}</div>;
 }
-function WidgetHead({ emoji, label }: { emoji: string; label: string }) {
+function WidgetHead({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-lg">{emoji}</span>
-      <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+    <div className="flex items-center gap-2 text-slate-400">
+      <Icon className="h-5 w-5" />
+      <span className="text-xs font-semibold uppercase tracking-wide">{label}</span>
     </div>
   );
 }

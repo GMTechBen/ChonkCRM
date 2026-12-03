@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type EventItem } from "../lib/api";
 import { RegFields, missingRequired, type Answers } from "../components/RegFields";
+import { PawPrint, Calendar } from "lucide-react";
 
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const firstPrice = (e: EventItem) => (e.prices && e.prices.length ? e.prices[0] : null);
@@ -48,11 +49,11 @@ export function Events() {
           <Link to="/" className="text-sm font-medium text-slate-600 hover:underline">← My account</Link>
         </div>
         <h1 className="text-2xl font-bold text-slate-900">Upcoming events</h1>
-        <p className="mt-1 text-slate-500">Browse and sign up. 🐾</p>
+        <p className="mt-1 inline-flex items-center gap-1.5 text-slate-500">Browse and sign up. <PawPrint className="h-4 w-4" /></p>
 
         <div className="mt-5 space-y-3">
           {data.isLoading && <p className="text-slate-500">Loading…</p>}
-          {!data.isLoading && evs.length === 0 && <div className="card p-8 text-center text-slate-500">No upcoming events right now — check back soon! 🐾</div>}
+          {!data.isLoading && evs.length === 0 && <div className="card p-8 text-center text-slate-500"><span className="inline-flex items-center gap-1.5">No upcoming events right now — check back soon! <PawPrint className="h-4 w-4" /></span></div>}
           {evs.map((e) => {
             const d = e.start_at ? new Date(e.start_at) : null;
             const status = mine[e.id];
@@ -66,7 +67,7 @@ export function Events() {
               <div key={e.id} className="card p-4">
                 <div className="flex items-center gap-4">
                   <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-lg accent-soft-bg accent-text">
-                    {d ? <><span className="text-[11px] font-semibold uppercase leading-none">{d.toLocaleString("en-US", { month: "short" })}</span><span className="text-xl font-bold leading-tight">{d.getDate()}</span></> : <span className="text-xl">📅</span>}
+                    {d ? <><span className="text-[11px] font-semibold uppercase leading-none">{d.toLocaleString("en-US", { month: "short" })}</span><span className="text-xl font-bold leading-tight">{d.getDate()}</span></> : <Calendar className="h-5 w-5" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate font-semibold text-slate-900">{e.title}</h3>

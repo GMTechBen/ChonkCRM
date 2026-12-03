@@ -4,6 +4,15 @@ import { useNavigate } from "react-router-dom";
 import { api, type DashboardConfig, type ProfileSettings, type CommPref, type RecurringPlan } from "../lib/api";
 import { ACCENTS, accentVars } from "../lib/theme";
 import { Widget, WIDGET_CATALOG, type WidgetData } from "../components/widgets";
+import { Calendar, Sparkles, Gift, Globe, Link as LinkIcon, Mail, RefreshCw } from "lucide-react";
+
+// Renders a catalog entry's lucide icon, or the brand cat for the icon-less "level" widget.
+function CatalogIcon({ entry, className }: { entry?: { icon: typeof Calendar | null }; className?: string }) {
+  if (!entry) return null;
+  if (!entry.icon) return <span aria-hidden>🐈</span>;
+  const Icon = entry.icon;
+  return <Icon className={className} />;
+}
 
 export function Account() {
   const nav = useNavigate();
@@ -68,12 +77,12 @@ export function Account() {
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={() => nav("/events")}
-                  className="rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
-                  📅 Events
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
+                  <Calendar className="h-4 w-4" /> Events
                 </button>
                 <button onClick={() => setCustomizing((v) => !v)}
-                  className="rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
-                  {customizing ? "Done" : "✨ Customize"}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
+                  {customizing ? "Done" : <><Sparkles className="h-4 w-4" /> Customize</>}
                 </button>
                 <button onClick={() => { api.logout(); nav("/login"); }}
                   className="rounded-lg bg-white/10 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/20">Sign out</button>
@@ -101,7 +110,7 @@ export function Account() {
         {/* Gift cards */}
         {(giftCards.data?.length ?? 0) > 0 && (
           <div className="card mt-5 p-5">
-            <h2 className="text-sm font-semibold text-slate-900">🎁 Your gift cards</h2>
+            <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><Gift className="h-5 w-5" /> Your gift cards</h2>
             <ul className="mt-3 space-y-2">
               {giftCards.data!.map((g) => (
                 <li key={g.id} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
@@ -131,7 +140,7 @@ export function Account() {
 
 function CustomizePanel(props: {
   cfg: DashboardConfig; setCfg: (c: DashboardConfig) => void;
-  active: string[]; inactive: { key: string; label: string; emoji: string }[];
+  active: string[]; inactive: typeof WIDGET_CATALOG;
   move: (i: number, d: -1 | 1) => void; remove: (k: string) => void; add: (k: string) => void;
   onSave: () => void; saving: boolean;
 }) {
@@ -156,7 +165,7 @@ function CustomizePanel(props: {
       <div className="mt-2 space-y-1.5">
         {active.map((key, i) => (
           <div key={key} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <span>{labelOf(key)?.emoji}</span>
+            <CatalogIcon entry={labelOf(key)} className="h-4 w-4 text-slate-500" />
             <span className="flex-1 text-sm text-slate-700">{labelOf(key)?.label ?? key}</span>
             <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded px-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-30">↑</button>
             <button onClick={() => move(i, 1)} disabled={i === active.length - 1} className="rounded px-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-30">↓</button>
@@ -171,8 +180,8 @@ function CustomizePanel(props: {
           <div className="mt-2 flex flex-wrap gap-2">
             {inactive.map((w) => (
               <button key={w.key} onClick={() => add(w.key)}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600 hover:border-slate-400">
-                + {w.emoji} {w.label}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600 hover:border-slate-400">
+                + <CatalogIcon entry={w} className="h-4 w-4" /> {w.label}
               </button>
             ))}
           </div>
@@ -199,7 +208,7 @@ function ProfileCard({ initial }: { initial: ProfileSettings }) {
 
   return (
     <div className="card mt-4 p-5">
-      <h2 className="text-sm font-semibold text-slate-900">🌐 Public profile</h2>
+      <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><Globe className="h-5 w-5" /> Public profile</h2>
       <p className="text-xs text-slate-500">Share your Chonk participation — only achievements you choose are shown, never personal or giving details.</p>
 
       <label className="mt-3 flex items-center gap-2 text-sm text-slate-800">
@@ -239,7 +248,7 @@ export function ShareRow({ url }: { url: string }) {
     <div className="flex flex-wrap items-center gap-2">
       <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-slate-400">
-        {copied ? "Copied ✓" : "🔗 Copy link"}
+        {copied ? "Copied ✓" : <span className="inline-flex items-center gap-1.5"><LinkIcon className="h-4 w-4" /> Copy link</span>}
       </button>
       <a target="_blank" rel="noreferrer" href={`https://twitter.com/intent/tweet?text=${text}&url=${enc}`}
         className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-slate-400">Share on X</a>
@@ -272,7 +281,7 @@ function PreferencesCard() {
   });
   return (
     <div className="card mt-5 p-5">
-      <h2 className="text-sm font-semibold text-slate-900">✉️ Communication preferences</h2>
+      <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><Mail className="h-5 w-5" /> Communication preferences</h2>
       <p className="mt-1 text-xs text-slate-400">Choose what we send and how. Turning off “All communications” stops that channel entirely.</p>
       <table className="mt-3 w-full text-sm">
         <thead>
@@ -313,7 +322,7 @@ function RecurringCard() {
   const money = (c: number) => `$${(c / 100).toFixed(2)}`;
   return (
     <div className="card mt-5 p-5">
-      <h2 className="text-sm font-semibold text-slate-900">🔁 Recurring gifts</h2>
+      <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><RefreshCw className="h-5 w-5" /> Recurring gifts</h2>
       <p className="mt-1 text-xs text-slate-400">Your ongoing support. You can cancel anytime.</p>
       <ul className="mt-3 space-y-2">
         {plans.map((p: RecurringPlan) => (
