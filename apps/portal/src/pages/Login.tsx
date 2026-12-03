@@ -42,12 +42,13 @@ export function Login() {
         {error && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
         {mode === "register" && (
           <div className="flex gap-2">
-            <Field label="First" value={first} onChange={setFirst} />
-            <Field label="Last" value={last} onChange={setLast} />
+            <Field label="First" value={first} onChange={setFirst} name="fname" autoComplete="given-name" />
+            <Field label="Last" value={last} onChange={setLast} name="lname" autoComplete="family-name" />
           </div>
         )}
-        <Field label="Email" type="email" value={email} onChange={setEmail} />
-        <Field label="Password" type="password" value={password} onChange={setPassword} />
+        <Field label="Email" type="email" value={email} onChange={setEmail} name="email" autoComplete="username" />
+        <Field label="Password" type="password" value={password} onChange={setPassword} name="password"
+          autoComplete={mode === "register" ? "new-password" : "current-password"} />
         <Turnstile onToken={setCaptcha} action="portal_auth" resetSignal={capReset} />
         <button type="submit" disabled={busy || (captchaRequired && !captcha)} className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
           {busy ? "…" : mode === "login" ? "Sign in" : "Create account"}
@@ -63,12 +64,13 @@ export function Login() {
   );
 }
 
-function Field(props: { label: string; value: string; onChange: (v: string) => void; type?: string }) {
+function Field(props: { label: string; value: string; onChange: (v: string) => void; type?: string; name?: string; autoComplete?: string }) {
   return (
     <label className="block flex-1">
       <span className="mb-1 block text-sm font-medium text-slate-700">{props.label}</span>
       <input className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-        type={props.type ?? "text"} value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+        type={props.type ?? "text"} name={props.name} autoComplete={props.autoComplete}
+        value={props.value} onChange={(e) => props.onChange(e.target.value)} />
     </label>
   );
 }
