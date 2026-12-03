@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Repeat, MapPin, HandCoins, Type, TextCursorInput, Eye } from "lucide-react";
+import { Repeat, MapPin, HandCoins, Type, TextCursorInput, Eye, Square } from "lucide-react";
 import { api, money, type DonationPage } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
 import { FormBuilder, type FormField } from "@/components/formbuilder/FormBuilder";
@@ -67,9 +67,9 @@ export function DonationFormBuilder() {
 
   const renderPreview = (f: FormField) => {
     switch (f.type) {
-      case "recurring": return <p className="text-sm">◻️ Make this a monthly gift</p>;
+      case "recurring": return <p className="flex items-center gap-1.5 text-sm"><Square className="h-4 w-4" /> Make this a monthly gift</p>;
       case "chapter": return <div><p className="mb-1 text-xs text-muted-foreground">Chapter</p><div className="h-9 rounded-md border bg-muted/40" /></div>;
-      case "cover_fees": return <p className="text-sm">◻️ Add 3% to cover processing fees</p>;
+      case "cover_fees": return <p className="flex items-center gap-1.5 text-sm"><Square className="h-4 w-4" /> Add 3% to cover processing fees</p>;
       case "heading": return <p className="text-sm font-semibold">{String(f.props.text || "Heading")}</p>;
       case "text_field": return <div><p className="mb-1 text-xs text-muted-foreground">{String(f.props.label || "Question")}</p><div className="h-9 rounded-md border bg-muted/40" /></div>;
       default: return <span className="text-sm">{f.type}</span>;

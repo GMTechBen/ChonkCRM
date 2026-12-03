@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import {
   DollarSign, TrendingUp, Users, IdCard, Repeat, Calendar, CheckSquare, Target, Briefcase,
   HandCoins, Award, HeartPulse, HandHeart, PiggyBank, Mail, MapPin, Activity as ActivityIcon,
-  CalendarClock,
+  CalendarClock, PartyPopper,
 } from "lucide-react";
 import { api, money, type DashWidget, type DashboardStats } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -208,7 +208,7 @@ function ActivityW({ config }: WP) {
 function MyTasksW({ config }: WP) {
   const c = cfg([limitSetting(10)], config);
   const q = useQuery({ queryKey: ["tasks", "mine"], queryFn: () => api.tasks.list("mine=true") });
-  return <Frame title="My tasks" to="/tasks"><div className="space-y-1.5 overflow-y-auto">{(q.data ?? []).slice(0, Number(c.limit)).map((t) => (<div key={t.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{t.title}</span>{t.due_date && <span className="shrink-0 text-xs text-muted-foreground">{new Date(t.due_date).toLocaleDateString()}</span>}</div>))}{q.data?.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No open tasks 🎉</p>}</div></Frame>;
+  return <Frame title="My tasks" to="/tasks"><div className="space-y-1.5 overflow-y-auto">{(q.data ?? []).slice(0, Number(c.limit)).map((t) => (<div key={t.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{t.title}</span>{t.due_date && <span className="shrink-0 text-xs text-muted-foreground">{new Date(t.due_date).toLocaleDateString()}</span>}</div>))}{q.data?.length === 0 && <p className="flex items-center justify-center gap-1.5 py-6 text-center text-sm text-muted-foreground">No open tasks <PartyPopper className="h-4 w-4" /></p>}</div></Frame>;
 }
 function CampaignsW({ config }: WP) {
   const c = cfg([limitSetting(6)], config);
@@ -219,7 +219,7 @@ function CampaignsW({ config }: WP) {
 function LybuntW({ config }: WP) {
   const c = cfg([limitSetting(10)], config);
   const q = useQuery({ queryKey: ["retention"], queryFn: api.reports.retention });
-  return <Frame title="Lapsed donors (LYBUNT)"><div className="space-y-1.5 overflow-y-auto">{(q.data?.lybunt ?? []).slice(0, Number(c.limit)).map((l) => (<Link key={l.contact_id} to={`/contacts/${l.contact_id}`} className="flex items-center justify-between gap-2 text-sm hover:text-primary"><span className="min-w-0 truncate">{l.display_name}</span><span className="shrink-0 text-xs text-muted-foreground">{money(l.lifetime_cents)}</span></Link>))}{(q.data?.lybunt?.length ?? 0) === 0 && <p className="py-6 text-center text-sm text-muted-foreground">None 🎉</p>}</div></Frame>;
+  return <Frame title="Lapsed donors (LYBUNT)"><div className="space-y-1.5 overflow-y-auto">{(q.data?.lybunt ?? []).slice(0, Number(c.limit)).map((l) => (<Link key={l.contact_id} to={`/contacts/${l.contact_id}`} className="flex items-center justify-between gap-2 text-sm hover:text-primary"><span className="min-w-0 truncate">{l.display_name}</span><span className="shrink-0 text-xs text-muted-foreground">{money(l.lifetime_cents)}</span></Link>))}{(q.data?.lybunt?.length ?? 0) === 0 && <p className="flex items-center justify-center gap-1.5 py-6 text-center text-sm text-muted-foreground">None <PartyPopper className="h-4 w-4" /></p>}</div></Frame>;
 }
 function GrantDeadlinesW({ config }: WP) {
   const c = cfg([limitSetting(8)], config);

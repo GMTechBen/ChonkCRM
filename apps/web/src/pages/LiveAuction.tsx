@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { PartyPopper } from "lucide-react";
 
 // Public silent-auction bidding page (mobile). Polls item state every 3s so bids
 // and outbids surface without a reload.
@@ -100,7 +101,7 @@ function AuctionCard({ item, email, myBid, onBid, captcha, captchaRequired }: { 
         <p className="mt-3 text-center text-sm text-muted-foreground">Bidding closed</p>
       ) : (
         <>
-          {winning && <p className="mt-2 text-sm font-medium text-emerald-600">You’re the high bidder 🎉</p>}
+          {winning && <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-emerald-600">You’re the high bidder <PartyPopper className="h-4 w-4" /></p>}
           {outbid && <p className="mt-2 text-sm font-medium text-destructive">You’ve been outbid — bid again!</p>}
           <div className="mt-2 flex gap-2">
             <Input type="number" min={item.min_next_bid_cents / 100} step="1" value={amount}

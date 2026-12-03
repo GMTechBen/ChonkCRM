@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { api, money, type LiveSnapshot } from "@/lib/api";
 import { fireConfetti } from "@/lib/confetti";
+import { Flame } from "lucide-react";
 
 // Big-screen gala display ("raise the paddle"). Public, full-bleed, dark. Subscribes
 // to the live SSE stream for instant updates as gifts/pledges are recorded, with a
@@ -141,7 +142,7 @@ export function LiveGalaDisplay() {
         {/* Match banner */}
         {matched && (
           <div className="mt-6 rounded-2xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 p-4 text-center ring-1 ring-amber-400/30">
-            <span className="text-2xl font-bold text-amber-300">🔥 Every gift {snap.match_multiplier}× matched</span>
+            <span className="inline-flex items-center gap-2 text-2xl font-bold text-amber-300"><Flame className="h-6 w-6" /> Every gift {snap.match_multiplier}× matched</span>
             <span className="ml-3 text-amber-200/80">— {money(snap.match_pool_cents)} match pool</span>
           </div>
         )}

@@ -73,7 +73,7 @@ export function useStripeCard() {
 }
 
 // StripeCardField renders the card input (nothing when Stripe is disabled).
-export function StripeCardField({ cardRef }: { cardRef: React.RefObject<HTMLDivElement> }) {
+export function StripeCardField({ cardRef }: { cardRef: React.RefObject<HTMLDivElement | null> }) {
   if (!stripeEnabled) return null;
   return (
     <div>

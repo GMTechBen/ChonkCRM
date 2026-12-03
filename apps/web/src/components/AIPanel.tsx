@@ -47,7 +47,7 @@ export function AIPanel({ contactId }: { contactId: string }) {
 
         <div className="mt-4">
           <Button variant="outline" size="sm" onClick={() => insights.mutate()} disabled={insights.isPending}>
-            {insights.isPending ? "Thinking…" : "✨ Generate insights"}
+            {insights.isPending ? "Thinking…" : <span className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4" /> Generate insights</span>}
           </Button>
           {insights.data && <p className="mt-2 whitespace-pre-wrap rounded-md bg-accent/50 p-3 text-sm">{insights.data.insights}</p>}
           {insights.error && <p className="mt-2 text-xs text-muted-foreground">{hint(insights.error)}</p>}

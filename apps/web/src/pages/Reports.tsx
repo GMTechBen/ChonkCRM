@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Download, TrendingDown, Repeat2 } from "lucide-react";
+import { Download, TrendingDown, Repeat2, PartyPopper } from "lucide-react";
 import { api, money } from "@/lib/api";
 import { Layout } from "@/components/Layout";
 import { PageHeader } from "@/components/PageHeader";
@@ -91,7 +91,7 @@ export function Reports() {
           <Card key={title}>
             <CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle><CardDescription>Top by lifetime giving</CardDescription></CardHeader>
             <CardContent>
-              {(list?.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">None 🎉</p> : (
+              {(list?.length ?? 0) === 0 ? <p className="flex items-center gap-1.5 text-sm text-muted-foreground">None <PartyPopper className="h-4 w-4" /></p> : (
                 <ul className="divide-y">
                   {list!.slice(0, 8).map((dn) => (
                     <li key={dn.contact_id} className="flex items-center justify-between py-1.5 text-sm">

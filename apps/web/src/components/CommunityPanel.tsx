@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Award, X } from "lucide-react";
+import { Award, X, Medal, Star } from "lucide-react";
 import { api } from "@/lib/api";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
 
-const tierEmoji = (t: string) => ({ bronze: "🥉", silver: "🥈", gold: "🥇", special: "⭐" }[t] ?? "🏅");
+// A tinted medal (or star, for the "special" tier) for a badge tier.
+function TierIcon({ tier, className = "h-3.5 w-3.5" }: { tier: string; className?: string }) {
+  const tint: Record<string, string> = { bronze: "#CD7F32", silver: "#9CA3AF", gold: "#D4A017" };
+  if (tier === "special") return <Star className={className} color="#D4A017" />;
+  return <Medal className={className} color={tint[tier] ?? "#CD7F32"} />;
+}
 
 // CommunityPanel manages a contact's earned badges and ad-hoc access grants.
 export function CommunityPanel({ contactId }: { contactId: string }) {
@@ -38,7 +43,7 @@ export function CommunityPanel({ contactId }: { contactId: string }) {
           <div className="flex flex-wrap gap-1.5">
             {earned.data?.length ? earned.data.map((b) => (
               <span key={b.slug} className="group inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs" title={b.description}>
-                {tierEmoji(b.tier)} {b.name}
+                <TierIcon tier={b.tier} /> {b.name}
                 <button onClick={() => revoke.mutate(b.slug)} className="text-muted-foreground opacity-0 group-hover:opacity-100"><X className="h-3 w-3" /></button>
               </span>
             )) : <span className="text-xs text-muted-foreground">No badges yet</span>}
@@ -47,7 +52,7 @@ export function CommunityPanel({ contactId }: { contactId: string }) {
             <Select value={badgeId} onValueChange={setBadgeId}>
               <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Award a badge…" /></SelectTrigger>
               <SelectContent>
-                {catalog.data?.map((b) => <SelectItem key={b.id} value={b.id}>{tierEmoji(b.tier)} {b.name}</SelectItem>)}
+                {catalog.data?.map((b) => <SelectItem key={b.id} value={b.id}><span className="inline-flex items-center gap-1.5"><TierIcon tier={b.tier} /> {b.name}</span></SelectItem>)}
               </SelectContent>
             </Select>
             <Button size="sm" disabled={!badgeId || award.isPending} onClick={() => award.mutate()}>Award</Button>

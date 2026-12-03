@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Trash2 } from "lucide-react";
+import { Trash2, Calendar } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, type EventItem } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
@@ -193,7 +193,7 @@ export function EventDetail() {
                         </div>
                         {(r.occurrence_id || (r.answers && Object.keys(r.answers).length > 0)) && (
                           <div className="mt-1 space-y-0.5 pl-9 text-xs text-muted-foreground">
-                            {r.occurrence_id && <div>📅 {sessionLabel(r.occurrence_id)}</div>}
+                            {r.occurrence_id && <div className="flex items-center gap-1.5"><Calendar className="h-4 w-4" /> {sessionLabel(r.occurrence_id)}</div>}
                             {Object.entries(r.answers ?? {}).map(([k, v]) => (
                               <div key={k}><span className="font-medium">{fieldLabels[k] ?? k}:</span> {Array.isArray(v) ? v.join(", ") : String(v)}</div>
                             ))}

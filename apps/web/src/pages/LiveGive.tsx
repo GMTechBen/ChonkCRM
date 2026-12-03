@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { Flame } from "lucide-react";
 
 const DEFAULT_PRESETS = [2500, 5000, 10000, 25000];
 
@@ -43,7 +44,7 @@ export function LiveGive() {
       <p className="mt-2 text-muted-foreground">Every gift keeps the cats fed and chonky.</p>
       {snap.data && snap.data.match_multiplier > 1 && snap.data.matched_cents < snap.data.match_pool_cents && (
         <div className="mt-4 rounded-lg bg-amber-50 p-3 text-center text-sm font-medium text-amber-700">
-          🔥 Your gift is {snap.data.match_multiplier}× matched right now
+          <span className="inline-flex items-center gap-1.5"><Flame className="h-4 w-4" /> Your gift is {snap.data.match_multiplier}× matched right now</span>
         </div>
       )}
 
