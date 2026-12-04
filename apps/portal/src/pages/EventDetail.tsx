@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type EventItem } from "../lib/api";
 import { RegFields, missingRequired, type Answers } from "../components/RegFields";
-import { ArrowLeft, Calendar, MapPin, Clock, Ticket, PawPrint } from "lucide-react";
+import { useStripeCard, StripeCardField } from "../components/StripeCard";
+import { ArrowLeft, Calendar, MapPin, Clock, Ticket, PawPrint, User, Users, UserPlus, Info, CreditCard } from "lucide-react";
 
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const firstPrice = (e: EventItem) => (e.prices && e.prices.length ? e.prices[0] : null);
@@ -18,17 +19,30 @@ export function EventDetail() {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
   const data = useQuery({ queryKey: ["portal-events"], queryFn: () => api.events() });
+  const family = useQuery({ queryKey: ["portal-family"], queryFn: () => api.family() });
 
   const [answers, setAnswers] = useState<Answers>({});
   const [occId, setOccId] = useState("");
+  // "" = register myself; otherwise a family member's contact_id.
+  const [attendeeId, setAttendeeId] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const card = useStripeCard();
 
   const register = useMutation({
-    mutationFn: (v: { id: string; priceId?: string }) =>
-      api.registerForEvent(v.id, { price_id: v.priceId, occurrence_id: occId || undefined, answers }),
+    mutationFn: async (v: { id: string; priceId?: string; paid: boolean }) => {
+      const token = card.enabled && v.paid ? await card.tokenize() : undefined;
+      return api.registerForEvent(v.id, {
+        attendee_contact_id: attendeeId || undefined,
+        price_id: v.priceId,
+        occurrence_id: occId || undefined,
+        answers,
+        method: card.enabled && v.paid ? "card" : undefined,
+        token,
+      });
+    },
     onMutate: () => setErr(null),
     onSuccess: () => {
-      setAnswers({}); setOccId("");
+      setAnswers({}); setOccId(""); setAttendeeId("");
       qc.invalidateQueries({ queryKey: ["portal-events"] });
       qc.invalidateQueries({ queryKey: ["portal-registrations"] });
     },
@@ -84,10 +98,12 @@ export function EventDetail() {
   const d = e.start_at ? new Date(e.start_at) : null;
   const end = e.end_at ? new Date(e.end_at) : null;
   const p = firstPrice(e);
+  const paid = !!p && p.amount_cents > 0;
   const left = e.capacity > 0 ? Math.max(0, e.capacity - e.registered) : null;
   const full = left === 0 && !status;
   const fields = e.config?.registration_fields ?? [];
   const occ = e.occurrences ?? [];
+  const attendeeMinor = !!attendeeId && !!(family.data ?? []).find((m) => m.contact_id === attendeeId)?.is_minor;
 
   const onCancel = async () => {
     if (!window.confirm("Cancel your registration for this event?")) return;
@@ -193,7 +209,40 @@ export function EventDetail() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
+                {/* Attendee picker */}
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-slate-700">Who's this for?</label>
+                  <div className="space-y-1.5">
+                    <button
+                      onClick={() => setAttendeeId("")}
+                      className={`flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm ${attendeeId === "" ? "border-slate-900 bg-slate-50" : "border-slate-300"}`}
+                    >
+                      <User className="h-4 w-4 text-slate-400" /> Myself
+                    </button>
+                    {(family.data ?? []).map((m) => (
+                      <button
+                        key={m.contact_id}
+                        onClick={() => setAttendeeId(m.contact_id)}
+                        className={`flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm ${attendeeId === m.contact_id ? "border-slate-900 bg-slate-50" : "border-slate-300"}`}
+                      >
+                        <Users className="h-4 w-4 text-slate-400" />
+                        <span className="flex-1 truncate">{m.display_name || `${m.first_name} ${m.last_name}`}</span>
+                        {m.is_minor && <span className="rounded-full accent-soft-bg accent-text px-2 py-0.5 text-[11px] font-semibold">Minor</span>}
+                      </button>
+                    ))}
+                    <Link to="/family" className="inline-flex items-center gap-1.5 px-1 pt-1 text-xs font-medium accent-text hover:underline">
+                      <UserPlus className="h-3.5 w-3.5" /> Add a family member
+                    </Link>
+                  </div>
+                  {attendeeMinor && (
+                    <p className="mt-2 inline-flex items-start gap-1.5 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      You're accepting any waiver and registration terms on behalf of this minor as the signed-in member.
+                    </p>
+                  )}
+                </div>
+
                 {occ.length > 0 && (
                   <div>
                     <label className="mb-1 block text-sm font-medium text-slate-700">Which session?</label>
@@ -206,10 +255,20 @@ export function EventDetail() {
                   </div>
                 )}
                 {fields.length > 0 && <RegFields fields={fields} answers={answers} onChange={setAnswers} />}
+
+                {/* Payment */}
+                {paid && card.enabled && <StripeCardField cardRef={card.ref} />}
+                {paid && card.ready && !card.enabled && (
+                  <p className="inline-flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                    <CreditCard className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    Online payment isn't available right now, so this paid event can't be booked here. Please try again later or contact us.
+                  </p>
+                )}
+
                 {err && <p className="text-sm text-red-600">{err}</p>}
                 <button
-                  disabled={full || register.isPending || missingRequired(fields, answers)}
-                  onClick={() => register.mutate({ id: e.id, priceId: p?.id })}
+                  disabled={full || register.isPending || missingRequired(fields, answers) || (paid && !card.enabled)}
+                  onClick={() => register.mutate({ id: e.id, priceId: p?.id, paid })}
                   className="rounded-lg accent-bg px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 >
                   {full ? "Full" : register.isPending ? "…" : p ? `Complete RSVP · ${money(p.amount_cents)}` : "Complete RSVP"}

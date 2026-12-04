@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, type DashboardConfig, type ProfileSettings, type CommPref, type RecurringPlan } from "../lib/api";
 import { ACCENTS, accentVars } from "../lib/theme";
 import { Widget, WIDGET_CATALOG, type WidgetData } from "../components/widgets";
-import { Calendar, Sparkles, Gift, Globe, Link as LinkIcon, Mail, RefreshCw } from "lucide-react";
+import { Calendar, Sparkles, Gift, Globe, Link as LinkIcon, Mail, RefreshCw, Users } from "lucide-react";
 
 // Renders a catalog entry's lucide icon, or the brand cat for the icon-less "level" widget.
 function CatalogIcon({ entry, className }: { entry?: { icon: typeof Calendar | null }; className?: string }) {
@@ -80,6 +80,10 @@ export function Account() {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
                   <Calendar className="h-4 w-4" /> Events
                 </button>
+                <button onClick={() => nav("/family")}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
+                  <Users className="h-4 w-4" /> Family
+                </button>
                 <button onClick={() => setCustomizing((v) => !v)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-sm font-medium backdrop-blur hover:bg-white/30">
                   {customizing ? "Done" : <><Sparkles className="h-4 w-4" /> Customize</>}
@@ -124,6 +128,8 @@ export function Account() {
             </ul>
           </div>
         )}
+
+        <FamilyCard />
 
         <RecurringCard />
 
@@ -304,6 +310,35 @@ function PreferencesCard() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function FamilyCard() {
+  const nav = useNavigate();
+  const q = useQuery({ queryKey: ["portal-family"], queryFn: api.family });
+  const members = q.data ?? [];
+  return (
+    <div className="card mt-5 p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><Users className="h-5 w-5" /> My family</h2>
+        <button onClick={() => nav("/family")} className="text-xs font-medium accent-text hover:underline">Manage →</button>
+      </div>
+      <p className="mt-1 text-xs text-slate-400">Register family members for events from your account.</p>
+      {members.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {members.map((m) => (
+            <li key={m.contact_id} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700">
+              {m.display_name || `${m.first_name} ${m.last_name}`}
+              <span className="text-xs text-slate-400">· {m.relationship}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <button onClick={() => nav("/family")} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:border-slate-400">
+          + Add a family member
+        </button>
+      )}
     </div>
   );
 }

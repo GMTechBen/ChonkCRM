@@ -7,6 +7,7 @@ import { Login } from "./pages/Login";
 import { Account } from "./pages/Account";
 import { Events } from "./pages/Events";
 import { EventDetail } from "./pages/EventDetail";
+import { Family } from "./pages/Family";
 import { PublicProfile } from "./pages/PublicProfile";
 import { VerifyEmail, ForgotPassword, ResetPassword } from "./pages/AuthFlows";
 import { token } from "./lib/api";
@@ -29,6 +30,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/u/:slug" element={<PublicProfile />} />
           <Route path="/events" element={<RequireAuth><Events /></RequireAuth>} />
           <Route path="/events/:id" element={<RequireAuth><EventDetail /></RequireAuth>} />
+          <Route path="/family" element={<RequireAuth><Family /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><Account /></RequireAuth>} />
         </Routes>
       </BrowserRouter>

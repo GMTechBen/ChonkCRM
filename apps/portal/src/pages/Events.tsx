@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api, type EventItem } from "../lib/api";
-import { PawPrint, Calendar, List as ListIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { api, money as fmtMoney, type EventItem, type Registration } from "../lib/api";
+import { PawPrint, Calendar, List as ListIcon, ChevronLeft, ChevronRight, Ticket, User } from "lucide-react";
 
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const firstPrice = (e: EventItem) => (e.prices && e.prices.length ? e.prices[0] : null);
@@ -52,7 +52,53 @@ export function Events() {
 
         {!data.isLoading && evs.length > 0 && view === "list" && <EventList events={evs} mine={mine} />}
         {!data.isLoading && evs.length > 0 && view === "calendar" && <EventCalendar events={evs} />}
+
+        <MyBookings events={evs} />
       </div>
+    </div>
+  );
+}
+
+// MyBookings lists the member's registrations — now including family bookings
+// returned by /portal/registrations — each labelled with the attendee name so a
+// parent can tell which booking is whose.
+function MyBookings({ events }: { events: EventItem[] }) {
+  const q = useQuery({ queryKey: ["portal-registrations"], queryFn: () => api.registrations() });
+  const titleFor = (eventId?: string) => events.find((e) => e.id === eventId)?.title;
+  const regs = (q.data ?? []).filter((r: Registration) => r.status !== "cancelled");
+  if (regs.length === 0) return null;
+  return (
+    <div className="card mt-6 p-5">
+      <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900"><Ticket className="h-5 w-5" /> My registrations</h2>
+      <p className="mt-1 text-xs text-slate-400">Your bookings and your family's, in one place.</p>
+      <ul className="mt-3 space-y-2">
+        {regs.map((r) => {
+          const linkable = !!r.event_id;
+          const body = (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-slate-900">{titleFor(r.event_id) ?? "Event"}</p>
+                <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-slate-500">
+                  <User className="h-3.5 w-3.5 text-slate-400" /> {r.contact_name || "You"}
+                  {r.amount_cents > 0 && <span>· {fmtMoney(r.amount_cents)}</span>}
+                </p>
+              </div>
+              <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${r.status === "waitlisted" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"}`}>
+                {r.status === "waitlisted" ? "Waitlisted" : "Registered"}
+              </span>
+            </div>
+          );
+          return (
+            <li key={r.id}>
+              {linkable ? (
+                <Link to={`/events/${r.event_id}`} className="block rounded-lg border border-slate-200 px-3 py-2.5 transition hover:border-slate-400">{body}</Link>
+              ) : (
+                <div className="rounded-lg border border-slate-200 px-3 py-2.5">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
