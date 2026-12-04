@@ -63,7 +63,7 @@ export interface Membership { id: string; type_name: string; status: string; end
 export interface GiftCard { id: string; code: string; balance_cents: number; initial_cents: number; currency: string; status: string; scope: string; expires_at?: string }
 export interface CommPref { topic: string; channel: string; subscribed: boolean }
 export interface RecurringPlan { id: string; amount_cents: number; currency: string; frequency: string; status: string; next_run_at?: string; processor: string }
-export interface Registration { id: string; contact_name?: string; status: string; amount_cents: number }
+export interface Registration { id: string; event_id?: string; contact_name?: string; status: string; amount_cents: number }
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
 export interface FormField { id: string; type: string; props?: Record<string, unknown> }
 export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
@@ -125,6 +125,7 @@ export const api = {
   events: () => request<PortalEvents>("/portal/events"),
   registerForEvent: (id: string, body: { price_id?: string; occurrence_id?: string; answers?: Record<string, unknown> }) =>
     request<Registration>(`/portal/events/${id}/register`, { method: "POST", body: JSON.stringify(body) }),
+  cancelRegistration: (id: string) => request<void>(`/portal/registrations/${id}`, { method: "DELETE" }),
   contentSections: () => request<ContentSection[]>("/portal/content-sections"),
   content: (section?: string) => request<ContentItem[]>(`/portal/content${section ? `?section=${encodeURIComponent(section)}` : ""}`),
   verifyEmail: (token: string) => request<{ status: string }>("/public/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),

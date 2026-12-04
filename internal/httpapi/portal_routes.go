@@ -328,6 +328,38 @@ func registerPortal(api huma.API, d Deps) {
 		return &struct{ Body PortalEvents }{Body: PortalEvents{Events: evs, Registered: mine}}, nil
 	})
 
+	// Self-service cancellation of one of my own event registrations.
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-cancel-registration", Method: http.MethodDelete, Path: "/portal/registrations/{id}", DefaultStatus: http.StatusNoContent,
+		Summary: "Cancel one of my event registrations", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ID string `path:"id" format:"uuid"`
+	}) (*struct{}, error) {
+		contactID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Ownership check: the registration must belong to the calling constituent.
+		regs, err := d.Events.ForContact(ctx, contactID)
+		if err != nil {
+			return nil, err
+		}
+		owned := false
+		for _, r := range regs {
+			if r.ID == in.ID {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			return nil, huma.Error404NotFound("registration not found")
+		}
+		if err := d.Events.Cancel(ctx, in.ID); err != nil {
+			return nil, eventsErr(err)
+		}
+		return nil, nil
+	})
+
 	// One-click self-registration for the signed-in member.
 	huma.Register(api, huma.Operation{
 		OperationID: "portal-event-register", Method: http.MethodPost, Path: "/portal/events/{id}/register",
