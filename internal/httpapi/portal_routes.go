@@ -3,11 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/chonk/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/crmcore"
 	"gitlab.com/gmtech1/chonk/internal/domain/events"
 	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
@@ -289,13 +292,13 @@ func registerPortal(api huma.API, d Deps) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "portal-registrations", Method: http.MethodGet, Path: "/portal/registrations",
-		Summary: "My event registrations", Tags: []string{"portal"}, Security: sec(),
+		Summary: "My event registrations (self + family)", Tags: []string{"portal"}, Security: sec(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []events.Registration }, error) {
 		contactID, err := d.portalContact(ctx)
 		if err != nil {
 			return nil, err
 		}
-		r, err := d.Events.ForContact(ctx, contactID)
+		r, err := d.Events.ForMember(ctx, contactID)
 		if err != nil {
 			return nil, err
 		}
@@ -315,7 +318,7 @@ func registerPortal(api huma.API, d Deps) {
 		if err != nil {
 			return nil, err
 		}
-		regs, err := d.Events.ForContact(ctx, contactID)
+		regs, err := d.Events.ForMember(ctx, contactID)
 		if err != nil {
 			return nil, err
 		}
@@ -360,36 +363,143 @@ func registerPortal(api huma.API, d Deps) {
 		return nil, nil
 	})
 
-	// One-click self-registration for the signed-in member.
+	// Register the signed-in member OR one of their family members for an event.
+	// The attendee (contact_id) may be the member themselves or a family member;
+	// the member is always recorded as registered_by and is the payer for paid
+	// events. Pass method/token through so paid events actually charge; omit method
+	// for free events (amount 0) so nothing is charged.
 	huma.Register(api, huma.Operation{
 		OperationID: "portal-event-register", Method: http.MethodPost, Path: "/portal/events/{id}/register",
-		Summary: "Register me for an event", Tags: []string{"portal"}, Security: sec(),
+		Summary: "Register me (or a family member) for an event", Tags: []string{"portal"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {
 		ID   string `path:"id" format:"uuid"`
 		Body struct {
-			PriceID      string          `json:"price_id,omitempty"`
-			OccurrenceID string          `json:"occurrence_id,omitempty"`
-			Answers      json.RawMessage `json:"answers,omitempty"`
+			AttendeeContactID string          `json:"attendee_contact_id,omitempty"` // empty = self
+			PriceID           string          `json:"price_id,omitempty"`
+			OccurrenceID      string          `json:"occurrence_id,omitempty"`
+			Method            string          `json:"method,omitempty"` // e.g. "card"; omit for free events
+			Token             string          `json:"token,omitempty"`  // payment token from the client
+			Answers           json.RawMessage `json:"answers,omitempty"`
 		}
 	}) (*struct{ Body events.Registration }, error) {
-		contactID, err := d.portalContact(ctx)
+		memberID, err := d.portalContact(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if already, err := d.Events.IsRegistered(ctx, in.ID, contactID); err != nil {
+
+		// Resolve the attendee. Default is self; a family member must be the member
+		// or appear in the member's active family list — a member may NEVER register
+		// an arbitrary contact.
+		attendee := in.Body.AttendeeContactID
+		if attendee == "" {
+			attendee = memberID
+		}
+		if attendee != memberID {
+			fam, err := d.Core.ListFamily(ctx, memberID)
+			if err != nil {
+				return nil, err
+			}
+			allowed := false
+			for _, m := range fam {
+				if m.ContactID == attendee {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return nil, huma.Error403Forbidden("you can only register yourself or a family member")
+			}
+		}
+
+		// Duplicate check is per (event, attendee), not per member.
+		if already, err := d.Events.IsRegistered(ctx, in.ID, attendee); err != nil {
 			return nil, err
 		} else if already {
-			return nil, huma.Error409Conflict("you're already registered for this event")
+			return nil, huma.Error409Conflict("this attendee is already registered for this event")
 		}
+
 		reg, err := d.Events.Register(ctx, events.RegisterInput{
-			ContactID: contactID, EventID: in.ID, OccurrenceID: in.Body.OccurrenceID, PriceID: in.Body.PriceID,
-			Answers: in.Body.Answers, Method: "card", Token: "tok_portal", Source: "portal",
+			ContactID: attendee, RegisteredBy: memberID, EventID: in.ID,
+			OccurrenceID: in.Body.OccurrenceID, PriceID: in.Body.PriceID,
+			Method: in.Body.Method, Token: in.Body.Token, Answers: in.Body.Answers, Source: "portal",
 		}, "")
 		if err != nil {
 			return nil, eventsErr(err)
 		}
 		return &struct{ Body events.Registration }{Body: *reg}, nil
 	})
+
+	// ---- Family / household management ----
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-family", Method: http.MethodGet, Path: "/portal/family",
+		Summary: "My family members", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []crmcore.FamilyMember }, error) {
+		memberID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		fam, err := d.Core.ListFamily(ctx, memberID)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []crmcore.FamilyMember }{Body: fam}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-add-family", Method: http.MethodPost, Path: "/portal/family",
+		Summary: "Add a family member", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			FirstName    string     `json:"first_name,omitempty"`
+			LastName     string     `json:"last_name,omitempty"`
+			BirthDate    *time.Time `json:"birth_date,omitempty"`
+			IsMinor      bool       `json:"is_minor,omitempty"`
+			Relationship string     `json:"relationship,omitempty"` // Parent of | Guardian of | Spouse of (default Parent of)
+		}
+	}) (*struct{ Body crmcore.FamilyMember }, error) {
+		memberID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m, err := d.Core.AddFamilyMember(ctx, memberID, crmcore.FamilyMemberInput{
+			FirstName: in.Body.FirstName, LastName: in.Body.LastName, BirthDate: in.Body.BirthDate,
+			IsMinor: in.Body.IsMinor, Relationship: in.Body.Relationship,
+		})
+		if err != nil {
+			return nil, familyErr(err)
+		}
+		return &struct{ Body crmcore.FamilyMember }{Body: *m}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "portal-remove-family", Method: http.MethodDelete, Path: "/portal/family/{contactId}", DefaultStatus: http.StatusNoContent,
+		Summary: "Remove a family member", Tags: []string{"portal"}, Security: sec(),
+	}, func(ctx context.Context, in *struct {
+		ContactID string `path:"contactId" format:"uuid"`
+	}) (*struct{}, error) {
+		memberID, err := d.portalContact(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := d.Core.RemoveFamilyMember(ctx, memberID, in.ContactID); err != nil {
+			return nil, familyErr(err)
+		}
+		return nil, nil
+	})
+}
+
+// familyErr maps crmcore family errors: not-found → 404, validation → 422.
+func familyErr(err error) error {
+	var ve *crmcore.ValidationError
+	switch {
+	case errors.Is(err, crmcore.ErrNotFound):
+		return huma.Error404NotFound("not found")
+	case errors.As(err, &ve):
+		return huma.Error422UnprocessableEntity(ve.Msg)
+	default:
+		return err
+	}
 }
 
 // PortalEvents is the member-portal events browse payload: upcoming events plus a

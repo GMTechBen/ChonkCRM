@@ -94,13 +94,16 @@ type FormField struct {
 	Props map[string]any `json:"props,omitempty"`
 }
 
-// Registration is a participant record.
+// Registration is a participant record. ContactID/ContactName are the ATTENDEE
+// (who the registration is for). RegisteredBy is the member who made the booking
+// (equals ContactID for self-registration; the parent/guardian for a family member).
 type Registration struct {
 	ID           string          `json:"id"`
 	EventID      string          `json:"event_id"`
 	OccurrenceID *string         `json:"occurrence_id,omitempty"`
 	ContactID    string          `json:"contact_id"`
 	ContactName  string          `json:"contact_name,omitempty"`
+	RegisteredBy *string         `json:"registered_by,omitempty"`
 	Status       string          `json:"status"`
 	Role         string          `json:"role"`
 	AmountCents  int64           `json:"amount_cents"`
@@ -127,7 +130,8 @@ type EventInput struct {
 // RegisterInput registers a contact.
 type RegisterInput struct {
 	ContactID    string          `json:"contact_id"`
-	EventID      string          `json:"event_id,omitempty"` // set from the path on the staff route
+	RegisteredBy string          `json:"registered_by,omitempty"` // member who made the booking (payer); empty = same as ContactID
+	EventID      string          `json:"event_id,omitempty"`      // set from the path on the staff route
 	OccurrenceID string          `json:"occurrence_id,omitempty"`
 	PriceID      string          `json:"price_id,omitempty"`
 	Role         string          `json:"role,omitempty"`
@@ -438,11 +442,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string
 		role = "attendee"
 	}
 
-	// Payment for paid, non-waitlisted registrations.
+	// Payment for paid, non-waitlisted registrations. The charge is attributed to
+	// the PAYER — the member who made the booking (RegisteredBy) when set, else the
+	// attendee themselves (self-registration).
+	payerID := in.RegisteredBy
+	if payerID == "" {
+		payerID = in.ContactID
+	}
 	var orderID any
 	if status == "registered" && amount > 0 && in.Method != "" {
 		order, err := s.fr.RecordDonation(ctx, fundraising.DonationInput{
-			ContactID: in.ContactID, AmountCents: amount, Method: in.Method, Token: in.Token,
+			ContactID: payerID, AmountCents: amount, Method: in.Method, Token: in.Token,
 			Source: "event", ChapterID: e.ChapterID,
 		}, actorID)
 		if err != nil {
@@ -461,9 +471,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string
 	}
 	var id string
 	err = s.db.QueryRow(ctx, `INSERT INTO registrations
-		(event_id, occurrence_id, contact_id, status, role, price_id, amount_cents, order_id, promo_code_id, source, answers)
-		VALUES ($1,NULLIF($2,'')::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING id::text`,
-		in.EventID, in.OccurrenceID, in.ContactID, status, role, priceID, amount, orderID, promoID, nzStr(in.Source, "manual"), answers).Scan(&id)
+		(event_id, occurrence_id, contact_id, registered_by_contact_id, status, role, price_id, amount_cents, order_id, promo_code_id, source, answers)
+		VALUES ($1,NULLIF($2,'')::uuid,$3,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9,$10,$11,$12::jsonb) RETURNING id::text`,
+		in.EventID, in.OccurrenceID, in.ContactID, in.RegisteredBy, status, role, priceID, amount, orderID, promoID, nzStr(in.Source, "manual"), answers).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -546,9 +556,9 @@ func (s *Service) Participants(ctx context.Context, eventID string) ([]Registrat
 	return out, rows.Err()
 }
 
-// ForContact lists a contact's registrations with event titles.
+// ForContact lists a contact's registrations with event titles (attendee == contactID).
 func (s *Service) ForContact(ctx context.Context, contactID string) ([]Registration, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text,
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text, r.registered_by_contact_id::text,
 		e.title, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
 		FROM registrations r JOIN events e ON e.id=r.event_id
 		WHERE r.contact_id=$1 ORDER BY r.created_at DESC`, contactID)
@@ -559,7 +569,32 @@ func (s *Service) ForContact(ctx context.Context, contactID string) ([]Registrat
 	out := []Registration{}
 	for rows.Next() {
 		var r Registration
-		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.RegisteredBy, &r.ContactName, &r.Status, &r.Role,
+			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ForMember lists registrations the member is involved in — their own
+// (contact_id) plus any they booked for family members
+// (registered_by_contact_id). ContactName is always the ATTENDEE's name. Same
+// shape/ordering as ForContact.
+func (s *Service) ForMember(ctx context.Context, memberID string) ([]Registration, error) {
+	rows, err := s.db.Query(ctx, `SELECT r.id::text, r.event_id::text, r.contact_id::text, r.registered_by_contact_id::text,
+		e.title, r.status, r.role, r.amount_cents, r.checked_in_at, r.created_at
+		FROM registrations r JOIN events e ON e.id=r.event_id
+		WHERE r.contact_id=$1 OR r.registered_by_contact_id=$1 ORDER BY r.created_at DESC`, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Registration{}
+	for rows.Next() {
+		var r Registration
+		if err := rows.Scan(&r.ID, &r.EventID, &r.ContactID, &r.RegisteredBy, &r.ContactName, &r.Status, &r.Role,
 			&r.AmountCents, &r.CheckedInAt, &r.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -570,10 +605,10 @@ func (s *Service) ForContact(ctx context.Context, contactID string) ([]Registrat
 
 func (s *Service) getRegistration(ctx context.Context, id string) (*Registration, error) {
 	var r Registration
-	err := s.db.QueryRow(ctx, `SELECT r.id::text, r.event_id::text, r.occurrence_id::text, r.contact_id::text,
+	err := s.db.QueryRow(ctx, `SELECT r.id::text, r.event_id::text, r.occurrence_id::text, r.contact_id::text, r.registered_by_contact_id::text,
 		c.display_name, r.status, r.role, r.amount_cents, r.answers, r.checked_in_at, r.created_at
 		FROM registrations r JOIN contacts c ON c.id=r.contact_id WHERE r.id=$1`, id).
-		Scan(&r.ID, &r.EventID, &r.OccurrenceID, &r.ContactID, &r.ContactName, &r.Status, &r.Role,
+		Scan(&r.ID, &r.EventID, &r.OccurrenceID, &r.ContactID, &r.RegisteredBy, &r.ContactName, &r.Status, &r.Role,
 			&r.AmountCents, &r.Answers, &r.CheckedInAt, &r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

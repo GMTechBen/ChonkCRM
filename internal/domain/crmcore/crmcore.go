@@ -14,6 +14,11 @@ import (
 // ErrNotFound is returned when a record does not exist.
 var ErrNotFound = errors.New("crmcore: not found")
 
+// ValidationError signals bad input (HTTP 422).
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
 // Service provides data access for tags/notes/activities/relationships.
 type Service struct{ db *pgxpool.Pool }
 

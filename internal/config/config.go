@@ -52,8 +52,9 @@ type Config struct {
 	GoogleClientID        string
 	GoogleClientSecret    string
 
-	StripeSecretKey     string
-	StripeWebhookSecret string // verifies inbound Stripe webhooks (empty = webhook endpoint inert)
+	StripeSecretKey      string
+	StripePublishableKey string // served to the portal/public frontend to render Stripe Elements (safe to expose)
+	StripeWebhookSecret  string // verifies inbound Stripe webhooks (empty = webhook endpoint inert)
 	RecaptchaSecret     string
 
 	// Cloudflare Turnstile CAPTCHA for public forms. Secret verifies tokens
@@ -118,6 +119,7 @@ func Load() (Config, error) {
 		GoogleClientID:        getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:    getenv("GOOGLE_CLIENT_SECRET", ""),
 		StripeSecretKey:       getenv("STRIPE_SECRET_KEY", ""),
+		StripePublishableKey:  getenv("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeWebhookSecret:   getenv("STRIPE_WEBHOOK_SECRET", ""),
 		RecaptchaSecret:       getenv("RECAPTCHA_SECRET", ""),
 		TwilioAccountSID:      getenv("TWILIO_ACCOUNT_SID", ""),

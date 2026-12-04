@@ -90,6 +90,7 @@ type Deps struct {
 	RecaptchaSecret string
 	TurnstileSecret string
 	TurnstileSitekey string
+	StripePublishableKey string
 	StripeWebhookSecret string
 	CORSOrigins []string
 

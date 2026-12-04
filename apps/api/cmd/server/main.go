@@ -84,6 +84,7 @@ func run() error {
 		RecaptchaSecret: cfg.RecaptchaSecret,
 		TurnstileSecret: cfg.TurnstileSecret,
 		TurnstileSitekey: cfg.TurnstileSitekey,
+		StripePublishableKey: cfg.StripePublishableKey,
 		StripeWebhookSecret: cfg.StripeWebhookSecret,
 		CORSOrigins: cfg.CORSOrigins,
 	})

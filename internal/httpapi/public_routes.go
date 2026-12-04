@@ -24,15 +24,18 @@ func registerPublic(api huma.API, d Deps) {
 		Summary: "Public runtime config", Tags: []string{"public"},
 	}, func(ctx context.Context, _ *struct{}) (*struct {
 		Body struct {
-			TurnstileSitekey string `json:"turnstile_sitekey"`
+			TurnstileSitekey     string `json:"turnstile_sitekey"`
+			StripePublishableKey string `json:"stripe_publishable_key"`
 		}
 	}, error) {
 		out := &struct {
 			Body struct {
-				TurnstileSitekey string `json:"turnstile_sitekey"`
+				TurnstileSitekey     string `json:"turnstile_sitekey"`
+				StripePublishableKey string `json:"stripe_publishable_key"`
 			}
 		}{}
 		out.Body.TurnstileSitekey = d.TurnstileSitekey
+		out.Body.StripePublishableKey = d.StripePublishableKey
 		return out, nil
 	})
 
