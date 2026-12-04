@@ -43,6 +43,7 @@ import (
 	"gitlab.com/gmtech1/chonk/internal/domain/comms"
 	"gitlab.com/gmtech1/chonk/internal/domain/volunteer"
 	"gitlab.com/gmtech1/chonk/internal/eventbus"
+	"gitlab.com/gmtech1/chonk/internal/jobs"
 	aiadapter "gitlab.com/gmtech1/chonk/internal/platform/adapters/ai"
 	"gitlab.com/gmtech1/chonk/internal/platform/adapters/email"
 	"gitlab.com/gmtech1/chonk/internal/platform/adapters/local"
@@ -235,6 +236,15 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger) (*Providers
 	p.River = riverClient
 	p.Bus = eventbus.New(pool, riverClient, log)
 	p.Connectors = connectors.New(pool, p.Blob)
+
+	// Wire event-lifecycle transactional emails now that the insert-capable River
+	// client exists: registration confirmations + waitlist-promotion notices are
+	// enqueued from the events domain and sent by the worker.
+	p.Events.WithLifecycleEmails(
+		jobs.EventEnqueuer{River: riverClient},
+		jobs.NewEventConfirmation,
+		jobs.NewEventWaitlistPromoted,
+	)
 
 	return p, nil
 }

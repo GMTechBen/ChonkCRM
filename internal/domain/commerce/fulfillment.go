@@ -344,6 +344,14 @@ func (s *Service) PreviewPromo(ctx context.Context, code string, subtotalCents i
 	return d, err
 }
 
+// DiscountForCheckout validates a promo code against a subtotal and returns the
+// discount (cents) plus the promo id (so the caller can bump used_count after a
+// successful charge). Errors on an invalid/expired/exhausted code. Exported wrapper
+// over discountFor for the unified public checkout.
+func (s *Service) DiscountForCheckout(ctx context.Context, code string, subtotalCents int64) (int64, string, error) {
+	return s.discountFor(ctx, code, subtotalCents)
+}
+
 func nullDate(s *string) any {
 	if s == nil || *s == "" {
 		return nil

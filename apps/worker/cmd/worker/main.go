@@ -182,6 +182,10 @@ func run() error {
 	river.AddWorker(workers, &jobs.TierReconcileWorker{Tiers: providers.Tiers, Log: log})
 	river.AddWorker(workers, &MembershipLapsedWorker{pool: pool, bus: providers.Bus, log: log})
 	river.AddWorker(workers, &jobs.BadgeEvaluateWorker{Community: providers.Community, Log: log})
+	// Event lifecycle emails (confirmation / waitlist-promotion / reminder sweep).
+	river.AddWorker(workers, &jobs.EventConfirmationWorker{DB: pool, Mail: providers.Mail, PortalBase: cfg.PortalBaseURL, Log: log})
+	river.AddWorker(workers, &jobs.EventWaitlistPromotedWorker{DB: pool, Mail: providers.Mail, PortalBase: cfg.PortalBaseURL, Log: log})
+	river.AddWorker(workers, &jobs.EventReminderWorker{DB: pool, Mail: providers.Mail, PortalBase: cfg.PortalBaseURL, Log: log})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
@@ -220,6 +224,12 @@ func run() error {
 			river.NewPeriodicJob(
 				river.PeriodicInterval(24*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.BadgeEvaluateArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: false},
+			),
+			// Daily sweep: remind registered attendees of events starting within ~72h.
+			river.NewPeriodicJob(
+				river.PeriodicInterval(24*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.EventReminderArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},

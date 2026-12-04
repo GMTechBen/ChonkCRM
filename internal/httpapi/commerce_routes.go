@@ -2,12 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"gitlab.com/gmtech1/chonk/internal/domain/commerce"
+	"gitlab.com/gmtech1/chonk/internal/domain/events"
 	"gitlab.com/gmtech1/chonk/internal/domain/fundraising"
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
 	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
@@ -542,6 +544,272 @@ func registerCommerce(api huma.API, d Deps) {
 		out.Body.TotalCents = o.TotalCents
 		return out, nil
 	})
+
+	registerPublicCheckout(api, d)
+}
+
+// checkoutItem is one line of a unified public cart. Exactly one entity is
+// addressed per kind:
+//   - product: variant_id (+ quantity) — priced server-side from the variant.
+//   - event_registration: event_id (+ optional occurrence_id / price_id / answers)
+//     — priced server-side from the event price.
+//   - donation: amount_cents (+ optional fund_id) — the ONLY kind where the client
+//     sets the amount.
+type checkoutItem struct {
+	Kind         string          `json:"kind" enum:"product,event_registration,donation"`
+	VariantID    string          `json:"variant_id,omitempty" format:"uuid"`
+	Quantity     int             `json:"quantity,omitempty"`
+	EventID      string          `json:"event_id,omitempty" format:"uuid"`
+	OccurrenceID string          `json:"occurrence_id,omitempty"`
+	PriceID      string          `json:"price_id,omitempty"`
+	Answers      json.RawMessage `json:"answers,omitempty"`
+	AmountCents  int64           `json:"amount_cents,omitempty"`
+	FundID       string          `json:"fund_id,omitempty"`
+}
+
+// registerPublicCheckout mounts POST /public/checkout — one order + one payment
+// for a mixed cart of merch, event registrations, and donations placed as a guest.
+//
+// Ordering (money- and inventory-critical):
+//  1. captcha + resolve guest contact.
+//  2. PRE-VALIDATE everything with no writes: server-price each line, confirm
+//     product stock, and confirm event capacity (a full no-waitlist event aborts
+//     HERE, before any charge). Build the PlaceOrder line items.
+//  3. PlaceOrder ONCE — creates the order + the single charge (+ optional gift
+//     card / promo). If the charge fails, the order comes back non-completed and we
+//     create nothing else.
+//  4. Only on a completed/pending order do we materialize registrations and
+//     decrement inventory — so we never grant a seat or move stock for an unpaid
+//     order, and never double-charge (events are materialized with method="").
+func registerPublicCheckout(api huma.API, d Deps) {
+	huma.Register(api, huma.Operation{
+		OperationID: "public-checkout", Method: http.MethodPost, Path: "/public/checkout",
+		Summary: "Guest unified cart checkout (merch + events + donations)", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Email        string         `json:"email" format:"email"`
+			FirstName    string         `json:"first_name,omitempty"`
+			LastName     string         `json:"last_name,omitempty"`
+			Items        []checkoutItem `json:"items"`
+			Method       string         `json:"method,omitempty"`
+			Token        string         `json:"token,omitempty"`
+			GiftCardCode string         `json:"gift_card_code,omitempty"`
+			PromoCode    string         `json:"promo_code,omitempty"`
+			CaptchaToken string         `json:"captcha_token,omitempty"`
+		}
+	}) (*struct {
+		Body checkoutResult
+	}, error) {
+		b := in.Body
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, b.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
+		if b.Email == "" {
+			return nil, huma.Error422UnprocessableEntity("email is required")
+		}
+		if len(b.Items) == 0 {
+			return nil, huma.Error422UnprocessableEntity("cart is empty")
+		}
+
+		// (1) Resolve the guest contact.
+		contactID, err := d.Contacts.FindOrCreateByEmail(ctx, b.Email, b.FirstName, b.LastName, "")
+		if err != nil {
+			return nil, err
+		}
+
+		// (2) PRE-VALIDATE + price every line with NO writes. We accumulate the
+		// PlaceOrder line items, the pre-checked event seats to materialize, and the
+		// product decrements to apply — but commit none of it until the charge lands.
+		type productDec struct {
+			variantID string
+			qty       int
+		}
+		var (
+			lineItems     []fundraising.LineItem
+			seats         []*events.SeatCheck
+			decs          []productDec
+			productSub    int64 // product subtotal, for promo discounting
+			productIdx    []int // index into lineItems of each product line (parallel to its subtotal)
+		)
+		for _, it := range b.Items {
+			switch it.Kind {
+			case "product":
+				qty := it.Quantity
+				if qty <= 0 {
+					qty = 1
+				}
+				price, label, fundID, verr := d.Commerce.VariantForCheckout(ctx, it.VariantID)
+				if verr != nil {
+					return nil, commerceErr(verr)
+				}
+				if serr := d.Commerce.ValidateStock(ctx, it.VariantID, qty); serr != nil {
+					return nil, commerceErr(serr) // 422 insufficient stock — nothing charged
+				}
+				vt := "product_variant"
+				vid := it.VariantID
+				productIdx = append(productIdx, len(lineItems))
+				productSub += price * int64(qty)
+				lineItems = append(lineItems, fundraising.LineItem{
+					Kind: "product", Label: label, AmountCents: price, Quantity: qty,
+					FundID: fundID, EntityType: &vt, EntityID: &vid,
+				})
+				decs = append(decs, productDec{variantID: it.VariantID, qty: qty})
+
+			case "event_registration":
+				sc, serr := d.Events.PriceSeat(ctx, it.EventID, it.OccurrenceID, it.PriceID, it.Answers)
+				if serr != nil {
+					return nil, eventsErr(serr) // full no-waitlist event aborts here — nothing charged
+				}
+				seats = append(seats, sc)
+				// Waitlisted seats are free (and fee-less); registered seats carry the
+				// server-priced fee into the single order.
+				fee := sc.AmountCents
+				if sc.Status == "waitlisted" {
+					fee = 0
+				}
+				et := "event"
+				eid := sc.EventID
+				lineItems = append(lineItems, fundraising.LineItem{
+					Kind: "event_registration", Label: "Event registration", AmountCents: fee, Quantity: 1,
+					EntityType: &et, EntityID: &eid,
+				})
+
+			case "donation":
+				if it.AmountCents <= 0 {
+					return nil, huma.Error422UnprocessableEntity("donation amount_cents must be positive")
+				}
+				var fundID *string
+				if it.FundID != "" {
+					f := it.FundID
+					fundID = &f
+				}
+				lineItems = append(lineItems, fundraising.LineItem{
+					Kind: "donation", Label: "Donation", AmountCents: it.AmountCents, Quantity: 1, FundID: fundID,
+				})
+
+			default:
+				return nil, huma.Error422UnprocessableEntity("unknown item kind: " + it.Kind)
+			}
+		}
+
+		// Promo code: discount applies to the product subtotal only (consistent with
+		// the storefront). Validate up front so an invalid code aborts before any
+		// charge; spread the discount proportionally across product lines.
+		var promoID string
+		if b.PromoCode != "" && productSub > 0 {
+			disc, pid, derr := d.Commerce.DiscountForCheckout(ctx, b.PromoCode, productSub)
+			if derr != nil {
+				return nil, commerceErr(derr)
+			}
+			promoID = pid
+			remaining := disc
+			for i, li := range productIdx {
+				lineSub := lineItems[li].AmountCents * int64(lineItems[li].Quantity)
+				var share int64
+				if i == len(productIdx)-1 {
+					share = remaining // last line absorbs the rounding remainder
+				} else {
+					share = disc * lineSub / productSub
+				}
+				remaining -= share
+				newUnit := lineItems[li].AmountCents - share/int64(lineItems[li].Quantity)
+				if newUnit < 0 {
+					newUnit = 0
+				}
+				lineItems[li].AmountCents = newUnit
+			}
+		}
+
+		// Gift card: resolve to a credit capped at the post-promo total (never redeem
+		// more than the order is worth). The credit offsets the single charge.
+		var giftCredit int64
+		if b.GiftCardCode != "" && d.GiftCards != nil {
+			card, cerr := d.GiftCards.GetByCode(ctx, b.GiftCardCode)
+			if cerr != nil {
+				return nil, huma.Error422UnprocessableEntity("gift card not found")
+			}
+			if card.Status != "active" || !giftcards.Applicable(card, "store", "") {
+				return nil, huma.Error422UnprocessableEntity("gift card is not valid for checkout")
+			}
+			var total int64
+			for _, li := range lineItems {
+				q := li.Quantity
+				if q <= 0 {
+					q = 1
+				}
+				total += li.AmountCents * int64(q)
+			}
+			giftCredit = commerce.CapGiftCredit(total, 0, card.BalanceCents)
+		}
+
+		// (3) Place the order + take the single charge.
+		method := b.Method
+		if method == "" {
+			method = "card"
+		}
+		order, err := d.Fundraising.PlaceOrder(ctx, fundraising.PlaceOrderInput{
+			ContactID: contactID, Items: lineItems, Method: method, Token: b.Token,
+			Source: "public-checkout", GiftCardCreditCents: giftCredit,
+		}, "")
+		if err != nil {
+			return nil, commerceErr(err)
+		}
+		// (4) If the charge did not go through, create NOTHING else.
+		if order.Status == "failed" {
+			return nil, huma.Error402PaymentRequired("payment failed")
+		}
+
+		// Charge succeeded (completed or pending) — materialize side effects.
+		result := checkoutResult{OrderID: order.ID, Status: order.Status, TotalCents: order.TotalCents}
+		result.Registrations = []checkoutReg{}
+		for _, sc := range seats {
+			reg, rerr := d.Events.MaterializeSeat(ctx, sc, contactID, order.ID, "public-checkout")
+			if rerr != nil {
+				// The payment already succeeded; surface the error but do not unwind the
+				// charge. Log/audit so staff can reconcile. (Kept rare by pre-validation.)
+				d.Log.Error("public-checkout: materialize seat failed", "order_id", order.ID, "event_id", sc.EventID, "err", rerr)
+				return nil, rerr
+			}
+			result.Registrations = append(result.Registrations, checkoutReg{EventID: sc.EventID, Status: reg.Status})
+		}
+		for _, dp := range decs {
+			if ierr := d.Commerce.DecrementInventory(ctx, dp.variantID, dp.qty); ierr != nil {
+				d.Log.Error("public-checkout: inventory decrement failed", "order_id", order.ID, "variant_id", dp.variantID, "err", ierr)
+				return nil, ierr
+			}
+		}
+		if len(decs) > 0 {
+			_ = d.Commerce.CreateFulfillment(ctx, order.ID)
+		}
+		if promoID != "" {
+			_, _ = d.DB.Exec(ctx, `UPDATE promo_codes SET used_count = used_count + 1 WHERE id=$1`, promoID)
+		}
+		if giftCredit > 0 {
+			_, _, _ = d.GiftCards.Redeem(ctx, b.GiftCardCode, giftCredit, "store", "", &order.ID, nil)
+		}
+
+		_ = Audit(ctx, d.DB, "create", "orders", order.ID, map[string]string{"source": "public-checkout"})
+		if d.Bus != nil && order.Status == "completed" {
+			d.Bus.Publish(ctx, "order.completed", map[string]any{
+				"contact_id": order.ContactID, "order_id": order.ID, "amount_cents": order.TotalCents,
+			})
+		}
+		return &struct{ Body checkoutResult }{Body: result}, nil
+	})
+}
+
+// checkoutResult is the POST /public/checkout response.
+type checkoutResult struct {
+	OrderID       string        `json:"order_id"`
+	Status        string        `json:"status"`
+	TotalCents    int64         `json:"total_cents"`
+	Registrations []checkoutReg `json:"registrations"`
+}
+
+// checkoutReg reports one event seat's outcome (registered vs waitlisted).
+type checkoutReg struct {
+	EventID string `json:"event_id"`
+	Status  string `json:"status"`
 }
 
 func commerceErr(err error) error {

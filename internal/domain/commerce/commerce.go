@@ -470,6 +470,48 @@ func (s *Service) finalize(ctx context.Context, token, orderID string, cart *Car
 	return err
 }
 
+// VariantForCheckout resolves an active variant's price, display label, and the
+// product's fund — the server-side truth used to price a cart line (clients never
+// set product prices). Returns a ValidationError for an unknown/inactive variant.
+func (s *Service) VariantForCheckout(ctx context.Context, variantID string) (priceCents int64, label string, fundID *string, err error) {
+	err = s.db.QueryRow(ctx, `SELECT v.price_cents, p.name || CASE WHEN v.name<>'' THEN ' - '||v.name ELSE '' END,
+		p.fund_id::text FROM product_variants v JOIN products p ON p.id=v.product_id
+		WHERE v.id=$1 AND v.is_active`, variantID).Scan(&priceCents, &label, &fundID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", nil, &ValidationError{Msg: "invalid variant"}
+	}
+	return priceCents, label, fundID, err
+}
+
+// ValidateStock reports whether a variant has at least qty available (untracked
+// variants and backorder-enabled variants always pass). Call BEFORE charging so a
+// cart never charges for stock it can't fulfill. Returns a ValidationError when
+// stock is insufficient.
+func (s *Service) ValidateStock(ctx context.Context, variantID string, qty int) error {
+	if qty <= 0 {
+		qty = 1
+	}
+	return s.checkStock(ctx, variantID, qty)
+}
+
+// DecrementInventory reduces on_hand for a variant by qty (no-op for untracked
+// variants, which have no inventory row). Mirrors the decrement in PublicBuy.
+// Call AFTER a successful charge when materializing a product line.
+func (s *Service) DecrementInventory(ctx context.Context, variantID string, qty int) error {
+	if qty <= 0 {
+		qty = 1
+	}
+	_, err := s.db.Exec(ctx, `UPDATE inventory SET on_hand = on_hand - $1, updated_at=now() WHERE variant_id=$2`, qty, variantID)
+	return err
+}
+
+// CreateFulfillment opens a fulfillment row for an order (used after a mixed-cart
+// checkout that contains at least one physical product line).
+func (s *Service) CreateFulfillment(ctx context.Context, orderID string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, orderID)
+	return err
+}
+
 func (s *Service) checkStock(ctx context.Context, variantID string, qty int) error {
 	var onHand int
 	var backorder bool

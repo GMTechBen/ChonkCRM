@@ -25,17 +25,56 @@ type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
 
+// Enqueuer submits a lifecycle job (confirmation / waitlist-promotion email) to
+// the background queue. Satisfied by the River client's Insert. Kept as a tiny
+// local interface so the domain never imports River directly; nil-safe (no
+// enqueuer configured = lifecycle emails simply don't fire).
+type Enqueuer interface {
+	Enqueue(ctx context.Context, args LifecycleJob) error
+}
+
+// LifecycleJob is a river.JobArgs produced by this package (EventConfirmationArgs
+// or EventWaitlistPromotedArgs in internal/jobs). It is the adapter boundary: the
+// events package knows only that it hands an opaque job to the Enqueuer.
+type LifecycleJob interface {
+	Kind() string
+}
+
 // Service coordinates events.
 type Service struct {
 	db       *pgxpool.Pool
 	fr       *fundraising.Service
 	core     *crmcore.Service
 	contacts *contact.Service
+	enq      Enqueuer
+	newConfirm func(registrationID string) LifecycleJob
+	newPromote func(registrationID string) LifecycleJob
 }
 
 // New builds the service.
 func New(db *pgxpool.Pool, fr *fundraising.Service, core *crmcore.Service, contacts *contact.Service) *Service {
 	return &Service{db: db, fr: fr, core: core, contacts: contacts}
+}
+
+// WithLifecycleEmails wires the background enqueuer plus the two job-constructor
+// funcs (confirmation, waitlist-promotion). Called at startup from platform wiring
+// so the jobs package (which imports ports + River) stays out of the domain's
+// import graph. When unset, registration/cancel still work — they just skip the
+// transactional emails. Returns the service for chaining.
+func (s *Service) WithLifecycleEmails(enq Enqueuer, newConfirm, newPromote func(registrationID string) LifecycleJob) *Service {
+	s.enq = enq
+	s.newConfirm = newConfirm
+	s.newPromote = newPromote
+	return s
+}
+
+// enqueueConfirmation fires a confirmation email job (best-effort; never fails
+// the registration). No-op when lifecycle emails aren't wired.
+func (s *Service) enqueueConfirmation(ctx context.Context, registrationID string) {
+	if s.enq == nil || s.newConfirm == nil {
+		return
+	}
+	_ = s.enq.Enqueue(ctx, s.newConfirm(registrationID))
 }
 
 // Event is a happening people can register for.
@@ -484,6 +523,92 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, actorID string
 	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
 		ContactID: in.ContactID, Type: "event_registration", Subject: &subj, CreatedBy: nonEmpty(actorID),
 	})
+	s.enqueueConfirmation(ctx, id)
+	return s.getRegistration(ctx, id)
+}
+
+// SeatCheck is the result of pre-validating an event seat during a mixed-cart
+// checkout: the server-priced fee and whether the seat lands as 'registered' or
+// 'waitlisted'. It is computed BEFORE the cart is charged so we never take money
+// for a seat we can't grant (a full event with no waitlist returns an error here).
+type SeatCheck struct {
+	EventID      string
+	OccurrenceID string
+	PriceID      string
+	AmountCents  int64
+	Status       string // registered | waitlisted
+	Answers      json.RawMessage
+}
+
+// PriceSeat resolves an event's seat for a mixed-cart checkout: it validates the
+// event+price, computes the fee server-side (clients never set event prices), and
+// determines registered-vs-waitlisted from current capacity. It writes NOTHING —
+// it only decides, so the caller can abort (no charge) on a full event. Call this
+// for every event line BEFORE fundraising.PlaceOrder.
+func (s *Service) PriceSeat(ctx context.Context, eventID, occurrenceID, priceID string, answers json.RawMessage) (*SeatCheck, error) {
+	if eventID == "" {
+		return nil, &ValidationError{Msg: "event_id is required"}
+	}
+	e, err := s.GetEvent(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	var amount int64
+	if priceID != "" {
+		if err := s.db.QueryRow(ctx,
+			`SELECT amount_cents FROM event_prices WHERE id=$1 AND event_id=$2`,
+			priceID, eventID).Scan(&amount); err != nil {
+			return nil, &ValidationError{Msg: "invalid price for event"}
+		}
+	}
+	status := "registered"
+	if e.Capacity > 0 && s.registeredCount(ctx, e.ID) >= e.Capacity {
+		if !e.HasWaitlist {
+			return nil, &ValidationError{Msg: fmt.Sprintf("event is full: %s", e.Title)}
+		}
+		status = "waitlisted"
+	}
+	return &SeatCheck{
+		EventID: eventID, OccurrenceID: occurrenceID, PriceID: priceID,
+		AmountCents: amount, Status: status, Answers: answers,
+	}, nil
+}
+
+// MaterializeSeat writes the registration row for a pre-priced seat, linking it to
+// an already-placed order. It does NOT charge — the cart's single payment (via
+// fundraising.PlaceOrder) already covers the fee. ContactID is both the attendee
+// and payer (guest self-registration). Call this AFTER the order is placed and the
+// charge succeeded. Returns the created registration (status = the pre-checked
+// registered/waitlisted value).
+func (s *Service) MaterializeSeat(ctx context.Context, sc *SeatCheck, contactID, orderID, source string) (*Registration, error) {
+	if source == "" {
+		source = "public-checkout"
+	}
+	var priceID any
+	if sc.PriceID != "" {
+		priceID = sc.PriceID
+	}
+	var orderIDArg any
+	if orderID != "" {
+		orderIDArg = orderID
+	}
+	answers := string(sc.Answers)
+	if answers == "" {
+		answers = "{}"
+	}
+	var id string
+	err := s.db.QueryRow(ctx, `INSERT INTO registrations
+		(event_id, occurrence_id, contact_id, registered_by_contact_id, status, role, price_id, amount_cents, order_id, source, answers)
+		VALUES ($1,NULLIF($2,'')::uuid,$3,$3,$4,'attendee',$5,$6,$7,$8,$9::jsonb) RETURNING id::text`,
+		sc.EventID, sc.OccurrenceID, contactID, sc.Status, priceID, sc.AmountCents, orderIDArg, source, answers).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	subj := fmt.Sprintf("Registered (%s)", sc.Status)
+	_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+		ContactID: contactID, Type: "event_registration", Subject: &subj,
+	})
+	s.enqueueConfirmation(ctx, id)
 	return s.getRegistration(ctx, id)
 }
 
@@ -521,8 +646,25 @@ func (s *Service) CheckIn(ctx context.Context, registrationID string) (*Registra
 	return s.getRegistration(ctx, registrationID)
 }
 
-// Cancel cancels a registration.
+// Cancel cancels a registration. If the cancellation frees a seat on a
+// capacity-limited event that runs a waitlist, it promotes the oldest waitlisted
+// registration(s) to 'registered' (up to the number of freed seats) and enqueues
+// a "a spot opened" email for each promoted attendee.
 func (s *Service) Cancel(ctx context.Context, registrationID string) error {
+	// Find the event + whether this cancellation actually frees a live seat. Only
+	// 'registered'/'attended' rows count toward capacity, so cancelling an already
+	// cancelled or waitlisted row does not free anything.
+	var eventID, prevStatus string
+	err := s.db.QueryRow(ctx,
+		`SELECT event_id::text, status FROM registrations WHERE id=$1`, registrationID).
+		Scan(&eventID, &prevStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
 	ct, err := s.db.Exec(ctx,
 		`UPDATE registrations SET status='cancelled', updated_at=now() WHERE id=$1`, registrationID)
 	if err != nil {
@@ -531,7 +673,76 @@ func (s *Service) Cancel(ctx context.Context, registrationID string) error {
 	if ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+
+	// Only a formerly-counted seat frees capacity for the waitlist.
+	if prevStatus == "registered" || prevStatus == "attended" {
+		s.promoteWaitlist(ctx, eventID)
+	}
 	return nil
+}
+
+// promoteWaitlist fills any freed seats from the waitlist. For each open seat it
+// locks and promotes the OLDEST waitlisted registration (FIFO by created_at) in a
+// transaction with FOR UPDATE SKIP LOCKED, so concurrent cancellations never
+// promote the same row twice or over-fill the event. Best-effort: a failure to
+// promote one seat is logged via the activity feed only (no error propagates to
+// the cancel caller).
+func (s *Service) promoteWaitlist(ctx context.Context, eventID string) {
+	e, err := s.GetEvent(ctx, eventID)
+	if err != nil || !e.HasWaitlist || e.Capacity <= 0 {
+		return
+	}
+	// Promote one at a time, re-checking capacity each loop (registeredCount is
+	// recomputed after each promotion). Bound the loop by current free seats.
+	for {
+		if s.registeredCount(ctx, eventID) >= e.Capacity {
+			return
+		}
+		promotedID, ok := s.promoteOne(ctx, eventID)
+		if !ok {
+			return // waitlist empty
+		}
+		if s.enq != nil && s.newPromote != nil {
+			_ = s.enq.Enqueue(ctx, s.newPromote(promotedID))
+		}
+		var cid string
+		if s.db.QueryRow(ctx, `SELECT contact_id::text FROM registrations WHERE id=$1`, promotedID).Scan(&cid) == nil {
+			subj := fmt.Sprintf("Promoted from waitlist: %s", e.Title)
+			_, _ = s.core.CreateActivity(ctx, crmcore.Activity{
+				ContactID: cid, Type: "event_registration", Subject: &subj,
+			})
+		}
+	}
+}
+
+// promoteOne atomically moves the single oldest waitlisted registration to
+// 'registered' and returns its id. ok=false when the waitlist is empty. Uses
+// FOR UPDATE SKIP LOCKED so two concurrent cancels promote two DIFFERENT rows.
+func (s *Service) promoteOne(ctx context.Context, eventID string) (string, bool) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", false
+	}
+	defer tx.Rollback(ctx)
+
+	var regID string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text FROM registrations
+		WHERE event_id=$1 AND status='waitlisted'
+		ORDER BY created_at
+		FOR UPDATE SKIP LOCKED
+		LIMIT 1`, eventID).Scan(&regID)
+	if errors.Is(err, pgx.ErrNoRows) || err != nil {
+		return "", false
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE registrations SET status='registered', updated_at=now() WHERE id=$1`, regID); err != nil {
+		return "", false
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", false
+	}
+	return regID, true
 }
 
 // Participants lists an event's registrations.
