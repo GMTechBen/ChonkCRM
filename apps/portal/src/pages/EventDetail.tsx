@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type EventItem } from "../lib/api";
+import { buildICS, googleCalendarUrl } from "../lib/events";
 import { RegFields, missingRequired, type Answers } from "../components/RegFields";
 import { useStripeCard, StripeCardField } from "../components/StripeCard";
-import { ArrowLeft, Calendar, MapPin, Clock, Ticket, PawPrint, User, Users, UserPlus, Info, CreditCard } from "lucide-react";
+import { ArrowLeft, Calendar, MapPin, Clock, Ticket, PawPrint, User, Users, UserPlus, Info, CreditCard, CalendarPlus, Download, ExternalLink, Link2, Check } from "lucide-react";
 
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const firstPrice = (e: EventItem) => (e.prices && e.prices.length ? e.prices[0] : null);
@@ -160,6 +161,8 @@ export function EventDetail() {
             </div>
           </div>
 
+          {e.start_at && <EventActions event={e} />}
+
           {e.description && (
             <p className="mt-5 whitespace-pre-wrap border-t pt-5 text-sm leading-relaxed text-slate-700">{e.description}</p>
           )}
@@ -277,6 +280,60 @@ export function EventDetail() {
             )}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// EventActions: add-to-calendar (.ics download + Google Calendar) and a copy-link
+// share control. Generates the iCalendar in-code — no library, no backend.
+function EventActions({ event }: { event: EventItem }) {
+  const [copied, setCopied] = useState(false);
+  const gcal = googleCalendarUrl(event);
+
+  const downloadICS = () => {
+    const ics = buildICS(event);
+    if (!ics) return;
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${event.slug || event.id}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/events/${event.id}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard unavailable — no-op */
+    }
+  };
+
+  const btn = "inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50";
+
+  return (
+    <div className="mt-5 border-t pt-5">
+      <div className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+        <CalendarPlus className="h-4 w-4 text-slate-400" /> Add to calendar
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={downloadICS} className={btn}>
+          <Download className="h-4 w-4" /> Download .ics
+        </button>
+        {gcal && (
+          <a href={gcal} target="_blank" rel="noopener noreferrer" className={btn}>
+            <ExternalLink className="h-4 w-4" /> Google Calendar
+          </a>
+        )}
+        <button onClick={copyLink} aria-live="polite" className={btn}>
+          {copied ? <><Check className="h-4 w-4 text-green-600" /> Copied</> : <><Link2 className="h-4 w-4" /> Copy link</>}
+        </button>
       </div>
     </div>
   );

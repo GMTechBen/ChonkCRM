@@ -79,6 +79,7 @@ export interface EventItem {
   config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[];
 }
 export interface PortalEvents { events: EventItem[]; registered: Record<string, string> }
+export interface PublicChapter { id: string; name: string; slug: string }
 export interface Cert { name: string; expires_at?: string }
 export interface Badge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
 export interface Stats {
@@ -128,6 +129,7 @@ export const api = {
     request<void>("/portal/preferences", { method: "POST", body: JSON.stringify(body) }),
   registrations: () => request<Registration[]>("/portal/registrations"),
   events: () => request<PortalEvents>("/portal/events"),
+  chapters: () => request<PublicChapter[]>("/public/chapters"),
   registerForEvent: (
     id: string,
     body: { attendee_contact_id?: string; price_id?: string; occurrence_id?: string; method?: string; token?: string; answers?: Record<string, unknown> },
