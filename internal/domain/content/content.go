@@ -262,6 +262,106 @@ func (s *Service) GetForConstituent(ctx context.Context, entitlements []string, 
 	return it, err
 }
 
+// ---------- Items (public, ungated) ----------
+
+// PublicItem is the trimmed item shape surfaced in the public navigation: no body,
+// no gating fields (public items are always ungated).
+type PublicItem struct {
+	Slug    string `json:"slug"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	Sort    int    `json:"sort"`
+}
+
+// PublicSection is an active section plus its published, ungated items, ordered
+// for a public navigation (section.sort then item.sort).
+type PublicSection struct {
+	Key   string       `json:"key"`
+	Label string       `json:"label"`
+	Icon  string       `json:"icon,omitempty"`
+	Sort  int          `json:"sort"`
+	Items []PublicItem `json:"items"`
+}
+
+// PublicNav returns active sections, each with their published PUBLIC
+// (empty-audience) items, for the public content navigation. Draft items,
+// member-gated items (non-empty audience), and inactive sections are excluded.
+// Sections with no public items are omitted.
+func (s *Service) PublicNav(ctx context.Context) ([]PublicSection, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT sec.key, sec.label, sec.icon, sec.sort,
+		       it.slug, it.title, it.summary, it.sort
+		FROM content_sections sec
+		JOIN content_items it ON it.section = sec.key
+		WHERE sec.is_active
+		  AND it.status = 'published'
+		  AND cardinality(it.audience) = 0
+		ORDER BY sec.sort, sec.label, it.sort, it.title`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PublicSection{}
+	byKey := map[string]int{} // section key -> index in out
+	for rows.Next() {
+		var secKey, label, icon, slug, title, summary string
+		var secSort, itSort int
+		if err := rows.Scan(&secKey, &label, &icon, &secSort, &slug, &title, &summary, &itSort); err != nil {
+			return nil, err
+		}
+		idx, ok := byKey[secKey]
+		if !ok {
+			out = append(out, PublicSection{Key: secKey, Label: label, Icon: icon, Sort: secSort})
+			idx = len(out) - 1
+			byKey[secKey] = idx
+		}
+		out[idx].Items = append(out[idx].Items, PublicItem{Slug: slug, Title: title, Summary: summary, Sort: itSort})
+	}
+	return out, rows.Err()
+}
+
+// PublicItemDetail is one published, ungated content item resolved for public
+// display, including its section's human label and (unresolved) hero image id.
+type PublicItemDetail struct {
+	Slug         string          `json:"slug"`
+	Title        string          `json:"title"`
+	Summary      string          `json:"summary,omitempty"`
+	Body         json.RawMessage `json:"body"`
+	SectionKey   string          `json:"section_key"`
+	SectionLabel string          `json:"section_label"`
+	HeroImageID  string          `json:"hero_image_id,omitempty"`
+}
+
+// GetPublicItem returns one published, PUBLIC (empty-audience) item by slug.
+// Returns ErrNotFound for draft, gated, or missing items.
+func (s *Service) GetPublicItem(ctx context.Context, slug string) (PublicItemDetail, error) {
+	var d PublicItemDetail
+	err := s.db.QueryRow(ctx, `
+		SELECT it.slug, it.title, it.summary, it.body, it.section,
+		       COALESCE(sec.label, it.section), COALESCE(it.hero_image_id::text, '')
+		FROM content_items it
+		LEFT JOIN content_sections sec ON sec.key = it.section
+		WHERE it.slug = $1
+		  AND it.status = 'published'
+		  AND cardinality(it.audience) = 0`, slug).
+		Scan(&d.Slug, &d.Title, &d.Summary, &d.Body, &d.SectionKey, &d.SectionLabel, &d.HeroImageID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PublicItemDetail{}, ErrNotFound
+	}
+	return d, err
+}
+
+// HeroBlobKey resolves a hero image attachment id to its BlobStore key (for
+// signing a URL). Returns ErrNotFound if the attachment row is missing.
+func (s *Service) HeroBlobKey(ctx context.Context, attachmentID string) (string, error) {
+	var key string
+	err := s.db.QueryRow(ctx, `SELECT blob_key FROM attachments WHERE id = $1`, attachmentID).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return key, err
+}
+
 // nonNil returns a non-nil slice so pgx encodes an empty (not NULL) text[].
 func nonNil(s []string) []string {
 	if s == nil {

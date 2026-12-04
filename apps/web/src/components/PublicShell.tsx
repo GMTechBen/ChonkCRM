@@ -1,10 +1,13 @@
 import { CheckCircle2 } from "lucide-react";
+import { PublicNav } from "./PublicNav";
 
 // Shared chrome for the public, unauthenticated Chonk pages (donate, join,
 // register, shop, survey). Deliberately standalone — no admin layout/auth.
+// Every public page gets the shared PublicNav at the top.
 export function PublicShell({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="min-h-screen bg-muted/30">
+      <PublicNav />
       <div className={`mx-auto flex flex-col px-4 py-10 ${wide ? "max-w-3xl" : "max-w-xl"}`}>
         <div className="mb-6 flex items-center gap-2">
           <img src="/chonk-mark.svg" alt="" className="h-9 w-auto" />

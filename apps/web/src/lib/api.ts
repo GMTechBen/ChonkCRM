@@ -335,6 +335,14 @@ export interface ContentInput {
   slug: string; section: string; title: string; summary?: string;
   body?: Record<string, unknown>; status?: string; audience?: string[]; sort?: number;
 }
+// ---- Public content (CMS pages surfaced in the shared public nav) ----
+export interface PublicContentItemRef { slug: string; title: string; summary?: string; sort: number }
+export interface PublicContentSection { key: string; label: string; icon?: string; sort: number; items: PublicContentItemRef[] }
+export interface PublicContentItem {
+  slug: string; title: string; summary?: string;
+  body: Record<string, unknown>; section_key: string; section_label: string;
+  hero_image_id?: string; hero_image_url?: string;
+}
 export interface AccessGrant { id: string; contact_id: string; entitlement: string; source: string; note?: string; expires_at?: string; created_at: string }
 export interface BadgeDef { id: string; slug: string; name: string; description?: string; icon: string; category: string; criteria: Record<string, unknown>; tier: string; points: number; public_default: boolean; is_active: boolean; sort: number }
 export interface EarnedBadge { slug: string; name: string; description?: string; icon: string; category: string; tier: string; points: number; awarded_at: string; auto: boolean }
@@ -484,6 +492,8 @@ export const api = {
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
   publicConfig: () => get<{ turnstile_sitekey: string }>("/public/config"),
+  publicContent: () => get<PublicContentSection[]>("/public/content"),
+  publicContentItem: (slug: string) => get<PublicContentItem>(`/public/content/${encodeURIComponent(slug)}`),
   publicGiving: {
     page: (slug: string) => get<PublicDonationPage>(`/public/donation-pages/${slug}`),
     donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string; method?: string; token?: string; captcha_token?: string }) =>

@@ -43,6 +43,7 @@ import { PublicEvent } from "./pages/PublicEvent";
 import { PublicEvents } from "./pages/PublicEvents";
 import { PublicJoin } from "./pages/PublicJoin";
 import { PublicStore } from "./pages/PublicStore";
+import { PublicContent } from "./pages/PublicContent";
 import { LiveGalaDisplay } from "./pages/LiveGalaDisplay";
 import { LiveGive } from "./pages/LiveGive";
 import { LiveAuction } from "./pages/LiveAuction";
@@ -87,6 +88,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/e/:slug" element={<PublicEvent />} />
           <Route path="/join" element={<PublicJoin />} />
           <Route path="/shop" element={<PublicStore />} />
+          <Route path="/p/:slug" element={<PublicContent />} />
           <Route path="/live/:slug" element={<LiveGalaDisplay />} />
           <Route path="/live/:slug/give" element={<LiveGive />} />
           <Route path="/live/:slug/auction" element={<LiveAuction />} />

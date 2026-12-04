@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"gitlab.com/gmtech1/chonk/internal/auth"
 	"gitlab.com/gmtech1/chonk/internal/domain/community"
+	"gitlab.com/gmtech1/chonk/internal/domain/content"
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
 	"gitlab.com/gmtech1/chonk/internal/domain/publicgiving"
 	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
@@ -104,6 +106,49 @@ func registerPublic(api huma.API, d Deps) {
 			return nil, err
 		}
 		return &struct{ Body []community.LeaderRow }{Body: rows}, nil
+	})
+
+	// ---- Public content (CMS pages surfaced in the shared public nav) ----
+	huma.Register(api, huma.Operation{
+		OperationID: "public-content", Method: http.MethodGet, Path: "/public/content",
+		Summary: "Published public content grouped by section (for the public nav)", Tags: []string{"public"},
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []content.PublicSection }, error) {
+		secs, err := d.Content.PublicNav(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []content.PublicSection }{Body: secs}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "public-content-item", Method: http.MethodGet, Path: "/public/content/{slug}",
+		Summary: "Get a published public content page", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Slug string `path:"slug"`
+	}) (*struct{ Body publicContentItem }, error) {
+		item, err := d.Content.GetPublicItem(ctx, in.Slug)
+		if errors.Is(err, content.ErrNotFound) {
+			return nil, huma.Error404NotFound("not found")
+		}
+		if err != nil {
+			return nil, err
+		}
+		out := publicContentItem{
+			Slug: item.Slug, Title: item.Title, Summary: item.Summary, Body: item.Body,
+			SectionKey: item.SectionKey, SectionLabel: item.SectionLabel, HeroImageID: item.HeroImageID,
+		}
+		// Resolve the hero image to a fetchable URL when a blob store is wired.
+		// The local dev adapter returns a file:// URL (not web-usable); cloud
+		// adapters return a real presigned URL. If resolution fails we still
+		// return hero_image_id so the client can decide.
+		if item.HeroImageID != "" && d.Blob != nil {
+			if key, kerr := d.Content.HeroBlobKey(ctx, item.HeroImageID); kerr == nil {
+				if url, uerr := d.Blob.SignedURL(ctx, key, time.Hour); uerr == nil {
+					out.HeroImageURL = url
+				}
+			}
+		}
+		return &struct{ Body publicContentItem }{Body: out}, nil
 	})
 
 	// ---- Public donation ----
@@ -297,6 +342,20 @@ type constituentTokens struct {
 // statusBody is a simple {status} response for action endpoints.
 type statusBody struct {
 	Status string `json:"status"`
+}
+
+// publicContentItem is the public detail response for one CMS page. HeroImageURL
+// is a resolved, fetchable URL when a cloud blob store is wired; HeroImageID is
+// always returned so the client can fall back if the URL could not be signed.
+type publicContentItem struct {
+	Slug         string          `json:"slug"`
+	Title        string          `json:"title"`
+	Summary      string          `json:"summary,omitempty"`
+	Body         json.RawMessage `json:"body"`
+	SectionKey   string          `json:"section_key"`
+	SectionLabel string          `json:"section_label"`
+	HeroImageID  string          `json:"hero_image_id,omitempty"`
+	HeroImageURL string          `json:"hero_image_url,omitempty"`
 }
 
 func registerDonationPages(api huma.API, d Deps) {
