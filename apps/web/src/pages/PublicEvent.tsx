@@ -1,14 +1,12 @@
 import { useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { CalendarDays, MapPin, Users } from "lucide-react";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarDays, MapPin, Users, Check } from "lucide-react";
 import { api, money } from "@/lib/api";
-import { PublicShell, PublicSuccess } from "@/components/PublicShell";
-import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
+import { PublicShell } from "@/components/PublicShell";
 import { RegFields, missingRequired, type Answers } from "@/components/RegFields";
-import { useStripeCard, StripeCardField } from "@/components/StripeCard";
+import { useCart } from "@/lib/cart";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -22,40 +20,47 @@ const fmtSession = (s: { start_at: string; end_at?: string }) => {
 
 export function PublicEvent() {
   const { slug = "" } = useParams();
+  const navigate = useNavigate();
+  const { add } = useCart();
   const event = useQuery({ queryKey: ["public-event", slug], queryFn: () => api.publicEvents.get(slug), retry: false });
 
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
-  const [email, setEmail] = useState("");
   const [priceId, setPriceId] = useState("");
   const [occurrenceId, setOccurrenceId] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
-  const [captcha, setCaptcha] = useState("");
-  const captchaRequired = useCaptchaRequired();
-  const card = useStripeCard();
-  const register = useMutation({
-    mutationFn: async () => {
-      const paid = (event.data?.prices?.length ?? 0) > 0 && !!priceId;
-      const token = card.enabled && paid ? await card.tokenize() : undefined;
-      return api.publicEvents.register(slug, {
-        email, first_name: first, last_name: last,
-        price_id: priceId || undefined, occurrence_id: occurrenceId || undefined, answers,
-        method: card.enabled && paid ? "card" : undefined, token,
-        captcha_token: captcha || undefined,
-      });
-    },
-  });
+  const [added, setAdded] = useState(false);
 
   if (event.isLoading) return <PublicShell><p className="text-center text-muted-foreground">Loading…</p></PublicShell>;
   if (event.isError || !event.data) return <PublicShell><p className="text-center text-muted-foreground">This event isn’t available.</p></PublicShell>;
   const e = event.data;
-  if (register.isSuccess) return <PublicShell><PublicSuccess title="You’re registered!" note={`See you at ${e.title}.`} /></PublicShell>;
 
   const prices = e.prices ?? [];
   const occ = e.occurrences ?? [];
   const fields = e.config?.registration_fields ?? [];
   const full = e.capacity > 0 && e.registered >= e.capacity;
-  const blocked = !email || full || (prices.length > 0 && !priceId) || register.isPending || (captchaRequired && !captcha) || missingRequired(fields, answers);
+  const selectedPrice = prices.find((p) => p.id === priceId);
+  const selectedOcc = occ.find((o) => o.id === occurrenceId);
+  const blocked = full || (prices.length > 0 && !priceId) || missingRequired(fields, answers);
+
+  // Add-to-cart carries all registration detail; the attendee's email is collected
+  // once at checkout. Server re-prices from price_id, so feeCents is display-only.
+  const addToCart = () => {
+    const sessionLabel = selectedOcc ? fmtSession(selectedOcc) : occ.length > 0 ? "All sessions" : "";
+    const attendeeLabel = [selectedPrice?.label, sessionLabel].filter(Boolean).join(" · ") || undefined;
+    add({
+      kind: "event_registration",
+      event_id: e.id,
+      occurrence_id: occurrenceId || undefined,
+      price_id: priceId || undefined,
+      answers: Object.keys(answers).length ? answers : undefined,
+      title: e.title,
+      feeCents: selectedPrice?.amount_cents ?? 0,
+      attendeeLabel,
+    });
+    setAdded(true);
+    // Reset per-attendee fields so the same session can be added again.
+    setAnswers({});
+    setTimeout(() => setAdded(false), 1800);
+  };
 
   return (
     <PublicShell>
@@ -110,20 +115,21 @@ export function PublicEvent() {
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div><Label>First name</Label><Input value={first} onChange={(ev) => setFirst(ev.target.value)} /></div>
-          <div><Label>Last name</Label><Input value={last} onChange={(ev) => setLast(ev.target.value)} /></div>
-        </div>
-        <div><Label>Email *</Label><Input type="email" value={email} onChange={(ev) => setEmail(ev.target.value)} /></div>
-
         {fields.length > 0 && <div className="border-t pt-5"><RegFields fields={fields} answers={answers} onChange={setAnswers} /></div>}
 
-        {prices.length > 0 && priceId !== "" && <StripeCardField cardRef={card.ref} />}
-        <Turnstile onToken={setCaptcha} action="event" />
-        {register.isError && <p className="text-sm text-destructive">{register.error instanceof Error ? register.error.message : "Something went wrong."}</p>}
-        <Button className="w-full" size="lg" disabled={blocked} onClick={() => register.mutate()}>
-          {full ? "Event is full" : register.isPending ? "Registering…" : "Register"}
+        <Button className="w-full" size="lg" disabled={blocked} onClick={addToCart}>
+          {full ? "Event is full"
+            : added ? <><Check className="mr-1 h-4 w-4" /> Added to cart</>
+            : selectedPrice ? `Add to cart · ${money(selectedPrice.amount_cents, selectedPrice.currency)}` : "Add to cart"}
         </Button>
+        {added && (
+          <Button variant="outline" className="w-full" onClick={() => navigate("/checkout")}>
+            Go to checkout
+          </Button>
+        )}
+        <p className="text-center text-xs text-muted-foreground">
+          Add more attendees or items, then enter your details once at checkout.
+        </p>
       </div>
     </PublicShell>
   );

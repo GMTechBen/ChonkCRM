@@ -65,6 +65,8 @@ import { WebhookDetail } from "./pages/settings/WebhookDetail";
 import { ConnectorDetail } from "./pages/settings/ConnectorDetail";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PublicCheckout } from "./pages/PublicCheckout";
+import { CartProvider } from "./lib/cart";
 import { token } from "./lib/api";
 import { applyTheme, getTheme } from "./lib/theme";
 
@@ -80,6 +82,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={200}>
       <BrowserRouter>
+        <CartProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/s/:slug" element={<PublicSurvey />} />
@@ -88,6 +91,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/e/:slug" element={<PublicEvent />} />
           <Route path="/join" element={<PublicJoin />} />
           <Route path="/shop" element={<PublicStore />} />
+          <Route path="/checkout" element={<PublicCheckout />} />
           <Route path="/p/:slug" element={<PublicContent />} />
           <Route path="/live/:slug" element={<LiveGalaDisplay />} />
           <Route path="/live/:slug/give" element={<LiveGive />} />
@@ -142,6 +146,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/settings/webhooks/:id" element={<RequireAuth><WebhookDetail /></RequireAuth>} />
           <Route path="/settings/connectors/:id" element={<RequireAuth><ConnectorDetail /></RequireAuth>} />
         </Routes>
+        </CartProvider>
       </BrowserRouter>
       <Toaster richColors position="top-right" />
       </TooltipProvider>

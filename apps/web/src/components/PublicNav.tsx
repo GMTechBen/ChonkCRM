@@ -11,6 +11,7 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { CartButton } from "@/components/CartButton";
 
 // A small curated map from the lucide icon names used by content sections to
 // their components (there is no dynamic lucide import helper in this app). Falls
@@ -80,12 +81,15 @@ export function PublicNav() {
           )}
         </div>
 
+        {/* Cart indicator + drawer (always visible) */}
+        <CartButton className="ml-auto sm:ml-1" />
+
         {/* Mobile toggle */}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-label="Toggle menu"
-          className="ml-auto inline-flex items-center justify-center rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:hidden"
+          className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:hidden"
         >
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>

@@ -30,7 +30,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       const b = await res.json();
       detail = b.detail || b.title || detail;
     } catch { /* ignore */ }
-    throw new Error(detail);
+    const err = new Error(detail) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -126,6 +128,30 @@ export interface Membership { id: string; contact_id: string; type_id?: string; 
 export type MembershipInput = Partial<{ type_id: string; auto_renew: boolean; status_override: string; start_date: string; end_date: string; source: string }>;
 export interface EventPrice { id: string; label: string; amount_cents: number; currency: string }
 export interface FormField { id: string; type: string; props?: Record<string, unknown> }
+
+// Unified public cart checkout (POST /public/checkout). Products/events are
+// re-priced server-side; only donation amounts are honored from the client.
+export type CheckoutItem =
+  | { kind: "product"; variant_id: string; quantity: number }
+  | { kind: "event_registration"; event_id: string; occurrence_id?: string; price_id?: string; answers?: Record<string, unknown> }
+  | { kind: "donation"; amount_cents: number; fund_id?: string };
+export interface CheckoutBody {
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  items: CheckoutItem[];
+  method?: string;
+  token?: string;
+  gift_card_code?: string;
+  promo_code?: string;
+  captcha_token?: string;
+}
+export interface CheckoutResult {
+  order_id: string;
+  status: string;
+  total_cents: number;
+  registrations?: { event_id: string; status: string }[];
+}
 export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
 export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[] }
 export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; chapter_id: string; status: string }>;
@@ -517,6 +543,7 @@ export const api = {
     promoPreview: (code: string, subtotal_cents: number) =>
       post<{ discount_cents: number }>("/public/promo-preview", { code, subtotal_cents }),
   },
+  publicCheckout: (body: CheckoutBody) => post<CheckoutResult>("/public/checkout", body),
   automations: {
     list: () => get<Automation[]>("/automations"),
     get: (id: string) => get<Automation>(`/automations/${id}`),
