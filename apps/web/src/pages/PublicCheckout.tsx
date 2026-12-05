@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { ShoppingCart, Ticket, Heart, Trash2 } from "lucide-react";
-import { api, money, type CheckoutResult } from "@/lib/api";
-import { PublicShell, PublicSuccess } from "@/components/PublicShell";
+import { ShoppingCart, Ticket, Heart, Trash2, CheckCircle2 } from "lucide-react";
+import { api, money, type CheckoutResult, type ShippingAddress } from "@/lib/api";
+import { PublicShell } from "@/components/PublicShell";
 import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { useStripeCard, StripeCardField, stripeEnabled } from "@/components/StripeCard";
 import { useCart, lineCents, toPayload, type CartLine } from "@/lib/cart";
@@ -26,6 +26,23 @@ const lineIcon = (l: CartLine) =>
 const lineTitle = (l: CartLine) =>
   l.kind === "product" ? l.name : l.kind === "event_registration" ? l.title : l.label;
 
+// A frozen receipt captured at the moment the order is placed — the cart is
+// cleared immediately after, so the confirmation renders from this snapshot.
+type Confirmation = {
+  result: CheckoutResult;
+  items: CartLine[];
+  shipping?: ShippingAddress;
+};
+
+const emptyShipping: ShippingAddress = {
+  line1: "",
+  line2: "",
+  city: "",
+  region: "",
+  postal_code: "",
+  country: "US",
+};
+
 export function PublicCheckout() {
   const navigate = useNavigate();
   const { items, subtotalCents, remove, setQty, clear } = useCart();
@@ -36,7 +53,8 @@ export function PublicCheckout() {
   const [giftCode, setGiftCode] = useState("");
   const [promo, setPromo] = useState("");
   const [captcha, setCaptcha] = useState("");
-  const [result, setResult] = useState<CheckoutResult | null>(null);
+  const [shipping, setShipping] = useState<ShippingAddress>(emptyShipping);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
   const captchaRequired = useCaptchaRequired();
   const card = useStripeCard();
@@ -44,41 +62,54 @@ export function PublicCheckout() {
   // Paid carts need online payment; block if Stripe isn't configured.
   const paymentUnavailable = paid && !stripeEnabled;
 
+  // Any product line means a physical shipment: collect + require a destination.
+  const needsShipping = items.some((l) => l.kind === "product");
+  const shippingComplete =
+    !needsShipping ||
+    (shipping.line1.trim() !== "" &&
+      shipping.city.trim() !== "" &&
+      shipping.region.trim() !== "" &&
+      shipping.postal_code.trim() !== "");
+
+  const setShip = (k: keyof ShippingAddress, v: string) =>
+    setShipping((s) => ({ ...s, [k]: v }));
+
   const checkout = useMutation({
     mutationFn: async () => {
       const token = card.enabled && paid ? await card.tokenize() : undefined;
-      return api.publicCheckout({
+      const shipPayload: ShippingAddress | undefined = needsShipping
+        ? {
+            name: [first, last].filter(Boolean).join(" ") || undefined,
+            line1: shipping.line1.trim(),
+            line2: shipping.line2?.trim() || undefined,
+            city: shipping.city.trim(),
+            region: shipping.region.trim(),
+            postal_code: shipping.postal_code.trim(),
+            country: shipping.country?.trim() || "US",
+          }
+        : undefined;
+      const result = await api.publicCheckout({
         email,
         first_name: first || undefined,
         last_name: last || undefined,
         items: items.map(toPayload),
+        shipping_address: shipPayload,
         method: card.enabled && paid ? "card" : undefined,
         token,
         gift_card_code: giftCode.trim() || undefined,
         promo_code: promo.trim() || undefined,
         captcha_token: captcha || undefined,
       });
+      // Snapshot the cart + shipping BEFORE clearing so the receipt survives.
+      return { result, items: [...items], shipping: shipPayload } as Confirmation;
     },
-    onSuccess: (r) => { setResult(r); clear(); },
+    onSuccess: (c) => { setConfirmation(c); clear(); },
   });
 
-  if (result) {
-    const waitlisted = (result.registrations ?? []).filter((r) => r.status === "waitlisted");
+  if (confirmation) {
     return (
       <PublicShell wide>
-        <PublicSuccess
-          title="Order confirmed!"
-          note={`Thank you. Your order total was ${money(result.total_cents)}. A receipt is on its way to your email.`}
-        />
-        {waitlisted.length > 0 && (
-          <div className="mx-auto mt-2 max-w-sm rounded-lg border border-amber-300 bg-amber-50 p-3 text-center text-sm text-amber-800">
-            {waitlisted.length === 1 ? "One event was full" : `${waitlisted.length} events were full`} — you’ve been added to the waitlist and we’ll email you if a spot opens.
-          </div>
-        )}
-        <div className="mt-6 flex justify-center gap-2">
-          <Button variant="outline" onClick={() => navigate("/shop")}>Keep shopping</Button>
-          <Button onClick={() => navigate("/e")}>Browse events</Button>
-        </div>
+        <OrderConfirmation confirmation={confirmation} onContinue={() => navigate("/shop")} />
       </PublicShell>
     );
   }
@@ -101,6 +132,7 @@ export function PublicCheckout() {
 
   const blocked =
     !email ||
+    !shippingComplete ||
     checkout.isPending ||
     paymentUnavailable ||
     (captchaRequired && !captcha);
@@ -170,6 +202,22 @@ export function PublicCheckout() {
         </div>
         <div><Label>Email *</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></div>
 
+        {needsShipping && (
+          <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
+            <h2 className="text-sm font-semibold">Shipping address</h2>
+            <div><Label>Address line 1 *</Label><Input value={shipping.line1} onChange={(e) => setShip("line1", e.target.value)} placeholder="123 Main St" /></div>
+            <div><Label>Address line 2</Label><Input value={shipping.line2 ?? ""} onChange={(e) => setShip("line2", e.target.value)} placeholder="Apt, suite, unit (optional)" /></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>City *</Label><Input value={shipping.city} onChange={(e) => setShip("city", e.target.value)} /></div>
+              <div><Label>State / region *</Label><Input value={shipping.region} onChange={(e) => setShip("region", e.target.value)} /></div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>Postal code *</Label><Input value={shipping.postal_code} onChange={(e) => setShip("postal_code", e.target.value)} /></div>
+              <div><Label>Country</Label><Input value={shipping.country ?? ""} onChange={(e) => setShip("country", e.target.value.toUpperCase())} placeholder="US" /></div>
+            </div>
+          </div>
+        )}
+
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <Label>Gift card code (optional)</Label>
@@ -200,5 +248,92 @@ export function PublicCheckout() {
         )}
       </div>
     </PublicShell>
+  );
+}
+
+// OrderConfirmation is the post-checkout receipt. It renders entirely from the
+// snapshot taken before the cart was cleared: order number, purchased items, the
+// server-confirmed total, the shipping destination, and any waitlisted events.
+function OrderConfirmation({
+  confirmation,
+  onContinue,
+}: {
+  confirmation: Confirmation;
+  onContinue: () => void;
+}) {
+  const { result, items, shipping } = confirmation;
+  const waitlisted = (result.registrations ?? []).filter((r) => r.status === "waitlisted");
+
+  return (
+    <div>
+      <div className="flex flex-col items-center gap-2 py-6 text-center">
+        <CheckCircle2 className="h-12 w-12 text-emerald-500" />
+        <h1 className="text-2xl font-semibold tracking-tight">Order confirmed</h1>
+        <p className="text-sm text-muted-foreground">
+          Thank you. A receipt is on its way to your email.
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Order number <span className="font-mono font-medium text-foreground">{result.order_id}</span>
+        </p>
+      </div>
+
+      {/* Purchased items */}
+      <div className="rounded-xl border">
+        {items.map((l) => {
+          const Icon = lineIcon(l);
+          const cents = lineCents(l);
+          return (
+            <div key={l.uid} className="flex items-start gap-3 border-b px-4 py-3 last:border-b-0">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <Icon className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{lineTitle(l)}</p>
+                {l.kind === "product" && (
+                  <p className="text-xs text-muted-foreground">Qty {l.quantity} × {money(l.unitCents)}</p>
+                )}
+                {l.kind === "event_registration" && l.attendeeLabel && (
+                  <p className="truncate text-xs text-muted-foreground">{l.attendeeLabel}</p>
+                )}
+              </div>
+              <span className="text-sm font-medium tabular-nums">
+                {cents > 0 ? money(cents) : "Free"}
+              </span>
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-between px-4 py-3 text-sm">
+          <span className="font-medium">Total paid</span>
+          <span className="font-semibold tabular-nums">{money(result.total_cents)}</span>
+        </div>
+      </div>
+
+      {/* Shipping destination */}
+      {shipping && (
+        <div className="mt-4 rounded-xl border p-4">
+          <h2 className="text-sm font-semibold">Shipping to</h2>
+          <address className="mt-1 text-sm not-italic text-muted-foreground">
+            {shipping.name && <div>{shipping.name}</div>}
+            <div>{shipping.line1}</div>
+            {shipping.line2 && <div>{shipping.line2}</div>}
+            <div>
+              {shipping.city}, {shipping.region} {shipping.postal_code}
+            </div>
+            {shipping.country && <div>{shipping.country}</div>}
+          </address>
+        </div>
+      )}
+
+      {/* Waitlisted events */}
+      {waitlisted.length > 0 && (
+        <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          {waitlisted.length === 1 ? "One event was full" : `${waitlisted.length} events were full`} — you’ve been added to the waitlist and we’ll email you if a spot opens.
+        </div>
+      )}
+
+      <div className="mt-6 flex justify-center">
+        <Button onClick={onContinue}>Continue shopping</Button>
+      </div>
+    </div>
   );
 }

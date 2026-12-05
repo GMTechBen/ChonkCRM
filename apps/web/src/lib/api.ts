@@ -135,11 +135,21 @@ export type CheckoutItem =
   | { kind: "product"; variant_id: string; quantity: number }
   | { kind: "event_registration"; event_id: string; occurrence_id?: string; price_id?: string; answers?: Record<string, unknown> }
   | { kind: "donation"; amount_cents: number; fund_id?: string };
+export interface ShippingAddress {
+  name?: string;
+  line1: string;
+  line2?: string;
+  city: string;
+  region: string;
+  postal_code: string;
+  country?: string;
+}
 export interface CheckoutBody {
   email: string;
   first_name?: string;
   last_name?: string;
   items: CheckoutItem[];
+  shipping_address?: ShippingAddress;
   method?: string;
   token?: string;
   gift_card_code?: string;
@@ -153,8 +163,8 @@ export interface CheckoutResult {
   registrations?: { event_id: string; status: string }[];
 }
 export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
-export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[] }
-export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; chapter_id: string; status: string }>;
+export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; image_url?: string; images?: string[]; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[] }
+export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; image_url: string; images: string[]; chapter_id: string; status: string }>;
 export interface Registration { id: string; event_id: string; occurrence_id?: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; answers?: Record<string, unknown>; checked_in_at?: string; created_at?: string }
 export interface GiftCard {
   id: string; code: string; initial_cents: number; balance_cents: number; currency: string;
@@ -164,8 +174,8 @@ export interface GiftCard {
 }
 export interface GiftCardTxn { id: string; kind: string; amount_cents: number; balance_after_cents: number; order_id?: string; note?: string; created_at: string }
 export type GiftCardIssue = { amount_cents: number; currency?: string; scope?: string; scope_ids?: string[]; recipient_email?: string; recipient_name?: string; message?: string; expires_at?: string };
-export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; compare_at_cents?: number; on_hand: number }
-export interface Product { id: string; slug: string; name: string; description?: string; kind: string; fund_id?: string; is_active: boolean; variants?: ProductVariant[] }
+export interface ProductVariant { id: string; name: string; sku?: string; price_cents: number; compare_at_cents?: number; currency?: string; on_hand: number }
+export interface Product { id: string; slug: string; name: string; description?: string; kind: string; fund_id?: string; is_active: boolean; image_url?: string; images?: string[]; variants?: ProductVariant[] }
 export interface Shipment { id: string; carrier?: string; tracking?: string; shipped_at?: string; created_at: string }
 export interface Fulfillment { id: string; order_id: string; status: string; shipments: Shipment[]; created_at: string }
 export interface FulfillmentRow { order_id: string; contact_name: string; item_count: number; total_cents: number; status: string; created_at: string }
@@ -538,6 +548,7 @@ export const api = {
   },
   publicStore: {
     products: () => get<Product[]>("/public/products"),
+    product: (slug: string) => get<Product>(`/public/products/${slug}`),
     buy: (body: { variant_id: string; quantity?: number; email: string; first_name?: string; last_name?: string; method?: string; token?: string; gift_card_code?: string; promo_code?: string; captcha_token?: string }) =>
       post<{ order_id: string; status: string; total_cents: number }>("/public/buy", body),
     promoPreview: (code: string, subtotal_cents: number) =>
@@ -746,8 +757,8 @@ export const api = {
   },
   commerce: {
     products: () => get<Product[]>("/products"),
-    createProduct: (body: { slug: string; name: string; kind?: string }) => post<Product>("/products", body),
-    updateProduct: (id: string, body: { name: string; description?: string; kind?: string; fund_id?: string; is_active?: boolean }) =>
+    createProduct: (body: { slug: string; name: string; kind?: string; image_url?: string; images?: string[] }) => post<Product>("/products", body),
+    updateProduct: (id: string, body: { name: string; description?: string; kind?: string; fund_id?: string; is_active?: boolean; image_url?: string; images?: string[] }) =>
       patch<Product>(`/products/${id}`, body),
     addVariant: (id: string, body: { name?: string; sku?: string; price_cents: number; compare_at_cents?: number; on_hand?: number }) =>
       post<ProductVariant>(`/products/${id}/variants`, body),

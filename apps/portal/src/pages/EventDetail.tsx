@@ -7,6 +7,8 @@ import { RegFields, missingRequired, type Answers } from "../components/RegField
 import { useStripeCard, StripeCardField } from "../components/StripeCard";
 import { ArrowLeft, Calendar, MapPin, Clock, Ticket, PawPrint, User, Users, UserPlus, Info, CreditCard, CalendarPlus, Download, ExternalLink, Link2, Check } from "lucide-react";
 
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
+const resolveImg = (u?: string) => (!u ? "" : u.startsWith("http") ? u : `${API_URL}${u}`);
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const firstPrice = (e: EventItem) => (e.prices && e.prices.length ? e.prices[0] : null);
 const mapsUrl = (loc: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc)}`;
@@ -120,7 +122,9 @@ export function EventDetail() {
           <Link to="/" className="text-sm font-medium text-slate-600 hover:underline">My account →</Link>
         </div>
 
-        <div className="card p-6">
+        <div className="card overflow-hidden">
+          <PortalGallery images={(e.images && e.images.length ? e.images : e.image_url ? [e.image_url] : []).map(resolveImg)} alt={e.title} />
+          <div className="p-6">
           <div className="flex items-start gap-4">
             <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-lg accent-soft-bg accent-text">
               {d ? (
@@ -164,7 +168,10 @@ export function EventDetail() {
           {e.start_at && <EventActions event={e} />}
 
           {e.description && (
-            <p className="mt-5 whitespace-pre-wrap border-t pt-5 text-sm leading-relaxed text-slate-700">{e.description}</p>
+            <div className="mt-5 border-t pt-5">
+              <h2 className="mb-2 text-sm font-semibold text-slate-900">About this event</h2>
+              <p className="whitespace-pre-wrap text-base leading-relaxed text-slate-700">{e.description}</p>
+            </div>
           )}
 
           {occ.length > 0 && (
@@ -279,8 +286,33 @@ export function EventDetail() {
               </div>
             )}
           </div>
+          </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// PortalGallery: a large hero image + thumbnail strip; clicking a thumb swaps the
+// hero. Renders nothing for 0 images, just the hero for 1. URLs are pre-resolved.
+function PortalGallery({ images, alt }: { images: string[]; alt: string }) {
+  const list = images.filter(Boolean);
+  const [active, setActive] = useState(0);
+  if (list.length === 0) return null;
+  const current = list[Math.min(active, list.length - 1)];
+  return (
+    <div>
+      <img src={current} alt={alt} className="h-48 w-full object-cover sm:h-60" />
+      {list.length > 1 && (
+        <div className="flex flex-wrap gap-2 border-t p-3">
+          {list.map((url, i) => (
+            <button key={`${url}-${i}`} type="button" onClick={() => setActive(i)}
+              className={`overflow-hidden rounded-lg border transition ${i === active ? "accent-border ring-2 ring-offset-1" : "border-slate-200 hover:border-slate-400"}`}>
+              <img src={url} alt="" className="h-14 w-20 object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

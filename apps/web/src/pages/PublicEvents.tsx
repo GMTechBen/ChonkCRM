@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PublicNav } from "@/components/PublicNav";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
@@ -51,6 +52,7 @@ export function PublicEvents() {
 
   return (
     <div className="min-h-screen bg-muted/30">
+      <PublicNav />
       <div className="mx-auto max-w-5xl px-4 py-10">
         <div className="mb-6 flex items-center gap-2">
           <img src="/chonk-mark.svg" alt="" className="h-9 w-auto" />

@@ -75,7 +75,7 @@ export interface Occurrence { id: string; start_at: string; end_at?: string; cap
 export interface EventItem {
   id: string; slug: string; title: string; event_type?: string; description?: string;
   status: string; capacity: number; registered: number;
-  start_at?: string; end_at?: string; location?: string; chapter_id?: string; prices?: EventPrice[];
+  start_at?: string; end_at?: string; location?: string; image_url?: string; images?: string[]; chapter_id?: string; prices?: EventPrice[];
   config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[];
 }
 export interface PortalEvents { events: EventItem[]; registered: Record<string, string> }

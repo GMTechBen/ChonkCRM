@@ -5,6 +5,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Plus, Package, Layers, Boxes, AlertTriangle, Pencil, Truck } from "lucide-react";
 import { api, money, type Product, type ProductVariant, type FulfillmentRow, type PromoCode, type PromoInput } from "@/lib/api";
 import { Layout } from "@/components/Layout";
+import { ImageGalleryEditor } from "@/components/ImageGalleryEditor";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiTile } from "@/components/KpiTile";
 import { BarMini } from "@/components/charts";
@@ -254,8 +255,9 @@ function ProductCard({ product, onChanged }: { product: Product; onChanged: () =
   const [desc, setDesc] = useState(product.description ?? "");
   const [fundId, setFundId] = useState(product.fund_id ?? "");
   const [active, setActive] = useState(product.is_active);
+  const [images, setImages] = useState<string[]>(product.images ?? (product.image_url ? [product.image_url] : []));
   const saveProduct = useMutation({
-    mutationFn: () => api.commerce.updateProduct(product.id, { name: pname, description: desc || undefined, fund_id: fundId || undefined, is_active: active }),
+    mutationFn: () => api.commerce.updateProduct(product.id, { name: pname, description: desc || undefined, fund_id: fundId || undefined, is_active: active, images }),
     onSuccess: () => { setEditing(false); onChanged(); toast.success("Product saved"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
@@ -291,6 +293,10 @@ function ProductCard({ product, onChanged }: { product: Product; onChanged: () =
           <div className="mb-4 space-y-2 rounded-lg border bg-muted/30 p-3">
             <div className="space-y-1.5"><Label>Name</Label><Input value={pname} onChange={(e) => setPname(e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Description</Label><Textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Short description" /></div>
+            <div className="space-y-1.5">
+              <Label>Product images</Label>
+              <ImageGalleryEditor value={images} onChange={setImages} />
+            </div>
             <div className="space-y-1.5"><Label>Proceeds fund</Label>
               <Select value={fundId} onValueChange={setFundId}><SelectTrigger className="h-8"><SelectValue placeholder="General" /></SelectTrigger>
                 <SelectContent>{(funds.data ?? []).map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectContent></Select></div>

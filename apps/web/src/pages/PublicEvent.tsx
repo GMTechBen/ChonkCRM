@@ -2,8 +2,12 @@ import { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, MapPin, Users, Check } from "lucide-react";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
+const resolveImg = (u?: string) => (!u ? "" : u.startsWith("http") ? u : `${API_URL}${u}`);
 import { api, money } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
+import { ImageGallery } from "@/components/ImageGallery";
 import { RegFields, missingRequired, type Answers } from "@/components/RegFields";
 import { useCart } from "@/lib/cart";
 import { Button } from "@/components/ui/button";
@@ -62,19 +66,39 @@ export function PublicEvent() {
     setTimeout(() => setAdded(false), 1800);
   };
 
+  const gallery = (e.images && e.images.length ? e.images : e.image_url ? [e.image_url] : []).map(resolveImg);
+  const mapsUrl = e.location ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}` : "";
+
   return (
     <PublicShell>
       <Link to="/e" className="text-xs text-muted-foreground hover:underline">← All events</Link>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight">{e.title}</h1>
+
+      <ImageGallery images={gallery} alt={e.title} className="mt-2" />
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {e.event_type && <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold capitalize text-primary">{e.event_type.replace(/_/g, " ")}</span>}
+      </div>
+      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{e.title}</h1>
       <div className="mt-3 space-y-1.5 text-sm text-muted-foreground">
         {e.start_at && <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4" />{new Date(e.start_at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}</p>}
-        {e.location && <p className="flex items-center gap-2"><MapPin className="h-4 w-4" />{e.location}</p>}
+        {e.location && (
+          <p className="flex items-center gap-2">
+            <MapPin className="h-4 w-4" />
+            <a href={mapsUrl} target="_blank" rel="noreferrer" className="hover:underline">{e.location}</a>
+          </p>
+        )}
         <p className="flex items-center gap-2"><Users className="h-4 w-4" />{e.registered}{e.capacity > 0 ? ` / ${e.capacity}` : ""} registered</p>
       </div>
-      {e.description && <p className="mt-3 whitespace-pre-wrap text-sm">{e.description}</p>}
+
+      {e.description && (
+        <div className="mt-6 border-t pt-6">
+          <h2 className="text-sm font-semibold">About this event</h2>
+          <p className="mt-2 whitespace-pre-wrap text-base leading-relaxed text-foreground/90">{e.description}</p>
+        </div>
+      )}
 
       {occ.length > 0 && (
-        <div className="mt-5 rounded-lg border bg-muted/20 p-3">
+        <div className="mt-6 rounded-lg border bg-muted/20 p-3">
           <p className="text-sm font-medium">Schedule</p>
           <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground">
             {occ.map((s) => <li key={s.id}>{fmtSession(s)}{s.location ? ` · ${s.location}` : ""}</li>)}

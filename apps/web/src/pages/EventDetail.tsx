@@ -4,6 +4,7 @@ import { Trash2, Calendar } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, type EventItem } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
+import { ImageGalleryEditor } from "@/components/ImageGalleryEditor";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -46,10 +47,12 @@ function EventEditForm({ e }: { e: EventItem }) {
   const [start, setStart] = useState(toLocalInput(e.start_at));
   const [end, setEnd] = useState(toLocalInput(e.end_at));
   const [waitlist, setWaitlist] = useState(e.has_waitlist ?? true);
+  const [images, setImages] = useState<string[]>(e.images ?? (e.image_url ? [e.image_url] : []));
   const save = useMutation({
     mutationFn: () => api.events.update(e.id, {
       title, slug: e.slug, description: desc || undefined, event_type: type || undefined, status,
       location: location || undefined, capacity: parseInt(capacity || "0", 10), has_waitlist: waitlist,
+      images,
       start_at: start ? new Date(start).toISOString() : undefined,
       end_at: end ? new Date(end).toISOString() : undefined,
     }),
@@ -60,6 +63,10 @@ function EventEditForm({ e }: { e: EventItem }) {
     <div className="space-y-3">
       <div className="space-y-1.5"><Label>Title</Label><Input value={title} onChange={(ev) => setTitle(ev.target.value)} /></div>
       <div className="space-y-1.5"><Label>Description</Label><Textarea rows={3} value={desc} onChange={(ev) => setDesc(ev.target.value)} placeholder="What is this event about?" /></div>
+      <div className="space-y-1.5">
+        <Label>Event images</Label>
+        <ImageGalleryEditor value={images} onChange={setImages} />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5"><Label>Type</Label>
           <Select value={type} onValueChange={setType}><SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
