@@ -92,6 +92,8 @@ type Event struct {
 	StartAt     *time.Time `json:"start_at,omitempty"`
 	EndAt       *time.Time `json:"end_at,omitempty"`
 	Location    *string    `json:"location,omitempty"`
+	ImageUrl    *string    `json:"image_url,omitempty"`
+	Images      []string   `json:"images"`
 	Prices      []Price    `json:"prices,omitempty"`
 	Registered  int        `json:"registered"`
 	// Config carries the raw event config JSONB (holds registration_fields). Occurrences
@@ -163,7 +165,20 @@ type EventInput struct {
 	StartAt     *time.Time `json:"start_at,omitempty"`
 	EndAt       *time.Time `json:"end_at,omitempty"`
 	Location    *string    `json:"location,omitempty"`
+	ImageUrl    *string    `json:"image_url,omitempty"`
+	Images      []string   `json:"images,omitempty"`
 	Status      *string    `json:"status,omitempty" enum:"draft,active,cancelled,completed"`
+}
+
+// coverOf returns the first non-empty gallery URL (the cover) or "". Used to keep
+// the scalar image_url in sync with images[0].
+func coverOf(images []string) string {
+	for _, u := range images {
+		if u != "" {
+			return u
+		}
+	}
+	return ""
 }
 
 // RegisterInput registers a contact.
@@ -189,12 +204,14 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (*Event, error
 		return nil, &ValidationError{Msg: "slug and title are required"}
 	}
 	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
+	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	cover := nonEmpty(coverOf(in.Images))
 	var id string
 	err := s.db.QueryRow(ctx, `INSERT INTO events
-		(slug, title, event_type, description, chapter_id, capacity, has_waitlist, start_at, end_at, location)
-		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10) RETURNING id::text`,
+		(slug, title, event_type, description, chapter_id, capacity, has_waitlist, start_at, end_at, location, image_url, images)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10,$11,$12) RETURNING id::text`,
 		in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
-		in.StartAt, in.EndAt, in.Location).Scan(&id)
+		in.StartAt, in.EndAt, in.Location, cover, in.Images).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -219,13 +236,16 @@ func (s *Service) UpdateEvent(ctx context.Context, id string, in EventInput) (*E
 		return nil, &ValidationError{Msg: "slug and title are required"}
 	}
 	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
+	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	cover := nonEmpty(coverOf(in.Images))
 	tag, err := s.db.Exec(ctx, `UPDATE events SET
 		slug=$2, title=$3, event_type=$4, description=$5,
 		chapter_id=NULLIF($6,'')::uuid, capacity=$7, has_waitlist=$8,
-		start_at=$9, end_at=$10, location=$11, status=COALESCE($12, status), updated_at=now()
+		start_at=$9, end_at=$10, location=$11, status=COALESCE($12, status),
+		image_url=$13, images=$14, updated_at=now()
 		WHERE id=$1`,
 		id, in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
-		in.StartAt, in.EndAt, in.Location, in.Status)
+		in.StartAt, in.EndAt, in.Location, in.Status, cover, in.Images)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +267,7 @@ func (s *Service) AddPrice(ctx context.Context, eventID, label string, amountCen
 // ListEvents returns events (optionally only upcoming/public).
 func (s *Service) ListEvents(ctx context.Context, publicOnly bool) ([]Event, error) {
 	q := `SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
-		capacity, has_waitlist, start_at, end_at, location FROM events`
+		capacity, has_waitlist, start_at, end_at, location, image_url, images FROM events`
 	if publicOnly {
 		q += ` WHERE is_public AND status='active'`
 	}
@@ -280,7 +300,7 @@ func (s *Service) ListEvents(ctx context.Context, publicOnly bool) ([]Event, err
 func (s *Service) ListUpcoming(ctx context.Context) ([]Event, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
-		 capacity, has_waitlist, start_at, end_at, location FROM events
+		 capacity, has_waitlist, start_at, end_at, location, image_url, images FROM events
 		 WHERE is_public AND status='active'
 		   AND (coalesce(end_at, start_at) IS NULL OR coalesce(end_at, start_at) >= now())
 		 ORDER BY start_at ASC NULLS LAST, created_at DESC`)
@@ -322,7 +342,7 @@ func (s *Service) IsRegistered(ctx context.Context, eventID, contactID string) (
 func (s *Service) GetEvent(ctx context.Context, id string) (*Event, error) {
 	e, err := scanEvent(s.db.QueryRow(ctx,
 		`SELECT id::text, slug, title, event_type, description, chapter_id::text, status, is_public,
-		 capacity, has_waitlist, start_at, end_at, location FROM events WHERE id=$1`, id))
+		 capacity, has_waitlist, start_at, end_at, location, image_url, images FROM events WHERE id=$1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -380,8 +400,11 @@ func (s *Service) registeredCount(ctx context.Context, eventID string) int {
 func scanEvent(row pgx.Row) (*Event, error) {
 	var e Event
 	if err := row.Scan(&e.ID, &e.Slug, &e.Title, &e.EventType, &e.Description, &e.ChapterID,
-		&e.Status, &e.IsPublic, &e.Capacity, &e.HasWaitlist, &e.StartAt, &e.EndAt, &e.Location); err != nil {
+		&e.Status, &e.IsPublic, &e.Capacity, &e.HasWaitlist, &e.StartAt, &e.EndAt, &e.Location, &e.ImageUrl, &e.Images); err != nil {
 		return nil, err
+	}
+	if e.Images == nil {
+		e.Images = []string{}
 	}
 	return &e, nil
 }

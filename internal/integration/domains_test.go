@@ -55,7 +55,7 @@ func TestCommercePurchaseDecrementsInventory(t *testing.T) {
 	s := newServices(t)
 	ctx := context.Background()
 
-	p, err := s.Commerce.CreateProduct(ctx, "it-prod-"+testutil.Rand(), "IT Product", "physical", nil)
+	p, err := s.Commerce.CreateProduct(ctx, "it-prod-"+testutil.Rand(), "IT Product", "physical", nil, nil)
 	if err != nil {
 		t.Fatalf("CreateProduct: %v", err)
 	}

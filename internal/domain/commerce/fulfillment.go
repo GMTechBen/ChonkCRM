@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -21,25 +22,33 @@ type Shipment struct {
 
 // Fulfillment is an order's shipping record with its shipments.
 type Fulfillment struct {
-	ID        string     `json:"id"`
-	OrderID   string     `json:"order_id"`
-	Status    string     `json:"status"`
-	Shipments []Shipment `json:"shipments"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID              string           `json:"id"`
+	OrderID         string           `json:"order_id"`
+	Status          string           `json:"status"`
+	ShippingAddress *ShippingAddress `json:"shipping_address,omitempty"` // where to ship, captured at checkout
+	Shipments       []Shipment       `json:"shipments"`
+	CreatedAt       time.Time        `json:"created_at"`
 }
 
 // FulfillmentForOrder returns the order's fulfillment (with shipments), or nil if
 // none has been started.
 func (s *Service) FulfillmentForOrder(ctx context.Context, orderID string) (*Fulfillment, error) {
 	var f Fulfillment
+	var addrRaw []byte
 	err := s.db.QueryRow(ctx,
-		`SELECT id::text, order_id::text, status, created_at FROM fulfillments WHERE order_id=$1`, orderID).
-		Scan(&f.ID, &f.OrderID, &f.Status, &f.CreatedAt)
+		`SELECT id::text, order_id::text, status, shipping_address, created_at FROM fulfillments WHERE order_id=$1`, orderID).
+		Scan(&f.ID, &f.OrderID, &f.Status, &addrRaw, &f.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(addrRaw) > 0 {
+		var addr ShippingAddress
+		if err := json.Unmarshal(addrRaw, &addr); err == nil {
+			f.ShippingAddress = &addr
+		}
 	}
 	rows, err := s.db.Query(ctx,
 		`SELECT id::text, carrier, tracking, shipped_at, created_at FROM shipments WHERE fulfillment_id=$1 ORDER BY created_at`, f.ID)

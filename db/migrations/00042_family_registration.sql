@@ -7,8 +7,8 @@
 -- self-registration the two are equal.
 -- +goose StatementBegin
 ALTER TABLE registrations
-    ADD COLUMN registered_by_contact_id uuid REFERENCES contacts(id) ON DELETE SET NULL;
-CREATE INDEX registrations_registered_by_idx ON registrations (registered_by_contact_id);
+    ADD COLUMN IF NOT EXISTS registered_by_contact_id uuid REFERENCES contacts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS registrations_registered_by_idx ON registrations (registered_by_contact_id);
 -- +goose StatementEnd
 
 -- Seed the family relationship types used by the member portal. relationship_types

@@ -5,6 +5,7 @@ package commerce
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -56,23 +57,41 @@ type Product struct {
 	Kind        string    `json:"kind"`
 	FundID      *string   `json:"fund_id,omitempty"`
 	IsActive    bool      `json:"is_active"`
+	ImageUrl    *string   `json:"image_url,omitempty"`
+	Images      []string  `json:"images"`
 	Variants    []Variant `json:"variants,omitempty"`
+}
+
+// coverOf returns the first non-empty gallery URL (the cover) or "". Used to keep
+// the scalar image_url in sync with images[0].
+func coverOf(images []string) string {
+	for _, u := range images {
+		if u != "" {
+			return u
+		}
+	}
+	return ""
 }
 
 // ---------- Products ----------
 
 // CreateProduct inserts a product.
-func (s *Service) CreateProduct(ctx context.Context, slug, name, kind string, fundID *string) (*Product, error) {
+func (s *Service) CreateProduct(ctx context.Context, slug, name, kind string, fundID *string, images []string) (*Product, error) {
 	if slug == "" || name == "" {
 		return nil, &ValidationError{Msg: "slug and name are required"}
 	}
 	if kind == "" {
 		kind = "physical"
 	}
+	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	cover := coverOf(images)
+	if images == nil {
+		images = []string{}
+	}
 	var id string
 	err := s.db.QueryRow(ctx,
-		`INSERT INTO products (slug, name, kind, fund_id) VALUES ($1,$2,$3,NULLIF($4,'')::uuid) RETURNING id::text`,
-		slug, name, kind, deref(fundID)).Scan(&id)
+		`INSERT INTO products (slug, name, kind, fund_id, image_url, images) VALUES ($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,''),$6) RETURNING id::text`,
+		slug, name, kind, deref(fundID), cover, images).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -126,14 +145,19 @@ func (s *Service) DeleteVariant(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Service) UpdateProduct(ctx context.Context, id, name string, description, fundID *string, kind string, isActive bool) (*Product, error) {
+func (s *Service) UpdateProduct(ctx context.Context, id, name string, description, fundID *string, kind string, isActive bool, images []string) (*Product, error) {
 	if name == "" {
 		return nil, &ValidationError{Msg: "name is required"}
 	}
+	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	cover := coverOf(images)
+	if images == nil {
+		images = []string{}
+	}
 	tag, err := s.db.Exec(ctx,
 		`UPDATE products SET name=$2, description=$3, fund_id=NULLIF($4,'')::uuid,
-		 kind=COALESCE(NULLIF($5,''),kind), is_active=$6, updated_at=now() WHERE id=$1`,
-		id, name, description, deref(fundID), kind, isActive)
+		 kind=COALESCE(NULLIF($5,''),kind), is_active=$6, image_url=NULLIF($7,''), images=$8, updated_at=now() WHERE id=$1`,
+		id, name, description, deref(fundID), kind, isActive, cover, images)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +193,7 @@ func (s *Service) UpdateVariant(ctx context.Context, id, name string, priceCents
 
 // ListProducts returns products (optionally only active/public).
 func (s *Service) ListProducts(ctx context.Context, activeOnly bool) ([]Product, error) {
-	q := `SELECT id::text, slug, name, description, kind, fund_id::text, is_active FROM products`
+	q := `SELECT id::text, slug, name, description, kind, fund_id::text, is_active, image_url, images FROM products`
 	if activeOnly {
 		q += ` WHERE is_active`
 	}
@@ -182,8 +206,11 @@ func (s *Service) ListProducts(ctx context.Context, activeOnly bool) ([]Product,
 	var out []Product
 	for rows.Next() {
 		var p Product
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive); err != nil {
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive, &p.ImageUrl, &p.Images); err != nil {
 			return nil, err
+		}
+		if p.Images == nil {
+			p.Images = []string{}
 		}
 		out = append(out, p)
 	}
@@ -207,13 +234,16 @@ func (s *Service) ListProducts(ctx context.Context, activeOnly bool) ([]Product,
 func (s *Service) GetProduct(ctx context.Context, id string) (*Product, error) {
 	var p Product
 	err := s.db.QueryRow(ctx,
-		`SELECT id::text, slug, name, description, kind, fund_id::text, is_active FROM products WHERE id=$1`, id).
-		Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive)
+		`SELECT id::text, slug, name, description, kind, fund_id::text, is_active, image_url, images FROM products WHERE id=$1`, id).
+		Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Kind, &p.FundID, &p.IsActive, &p.ImageUrl, &p.Images)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.Images == nil {
+		p.Images = []string{}
 	}
 	vs, err := s.variants(ctx, id)
 	if err != nil {
@@ -505,10 +535,33 @@ func (s *Service) DecrementInventory(ctx context.Context, variantID string, qty 
 	return err
 }
 
+// ShippingAddress is where a physical order should be shipped. Collected at
+// checkout and stored on the fulfillment so staff know the destination. Stored as
+// jsonb; all fields but line1/city/region/postal_code are optional.
+type ShippingAddress struct {
+	Name       string `json:"name,omitempty"`
+	Line1      string `json:"line1"`
+	Line2      string `json:"line2,omitempty"`
+	City       string `json:"city"`
+	Region     string `json:"region"`
+	PostalCode string `json:"postal_code"`
+	Country    string `json:"country,omitempty"`
+}
+
 // CreateFulfillment opens a fulfillment row for an order (used after a mixed-cart
-// checkout that contains at least one physical product line).
-func (s *Service) CreateFulfillment(ctx context.Context, orderID string) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, orderID)
+// checkout that contains at least one physical product line). When addr is
+// non-nil, the shipping destination is persisted on the fulfillment so staff can
+// see where to ship.
+func (s *Service) CreateFulfillment(ctx context.Context, orderID string, addr *ShippingAddress) error {
+	if addr == nil {
+		_, err := s.db.Exec(ctx, `INSERT INTO fulfillments (order_id) VALUES ($1)`, orderID)
+		return err
+	}
+	raw, err := json.Marshal(addr)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO fulfillments (order_id, shipping_address) VALUES ($1,$2)`, orderID, raw)
 	return err
 }
 

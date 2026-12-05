@@ -42,16 +42,22 @@ func registerCommerce(api huma.API, d Deps) {
 		Summary: "Create a product", Tags: []string{"commerce"}, Security: sec(),
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Slug   string  `json:"slug"`
-			Name   string  `json:"name"`
-			Kind   string  `json:"kind,omitempty" enum:"physical,digital,ticket"`
-			FundID *string `json:"fund_id,omitempty"`
+			Slug     string   `json:"slug"`
+			Name     string   `json:"name"`
+			Kind     string   `json:"kind,omitempty" enum:"physical,digital,ticket"`
+			FundID   *string  `json:"fund_id,omitempty"`
+			ImageURL *string  `json:"image_url,omitempty"`
+			Images   []string `json:"images,omitempty"`
 		}
 	}) (*struct{ Body commerce.Product }, error) {
 		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
 			return nil, err
 		}
-		p, err := d.Commerce.CreateProduct(ctx, in.Body.Slug, in.Body.Name, in.Body.Kind, in.Body.FundID)
+		images := in.Body.Images
+		if images == nil && in.Body.ImageURL != nil && *in.Body.ImageURL != "" {
+			images = []string{*in.Body.ImageURL}
+		}
+		p, err := d.Commerce.CreateProduct(ctx, in.Body.Slug, in.Body.Name, in.Body.Kind, in.Body.FundID, images)
 		if err != nil {
 			return nil, commerceErr(err)
 		}
@@ -87,17 +93,23 @@ func registerCommerce(api huma.API, d Deps) {
 	}, func(ctx context.Context, in *struct {
 		ID   string `path:"id" format:"uuid"`
 		Body struct {
-			Name        string  `json:"name"`
-			Description *string `json:"description,omitempty"`
-			Kind        string  `json:"kind,omitempty" enum:"physical,digital,ticket"`
-			FundID      *string `json:"fund_id,omitempty"`
-			IsActive    bool    `json:"is_active,omitempty"`
+			Name        string   `json:"name"`
+			Description *string  `json:"description,omitempty"`
+			Kind        string   `json:"kind,omitempty" enum:"physical,digital,ticket"`
+			FundID      *string  `json:"fund_id,omitempty"`
+			IsActive    bool     `json:"is_active,omitempty"`
+			ImageURL    *string  `json:"image_url,omitempty"`
+			Images      []string `json:"images,omitempty"`
 		}
 	}) (*struct{ Body commerce.Product }, error) {
 		if _, err := requirePermission(ctx, "commerce.write"); err != nil {
 			return nil, err
 		}
-		p, err := d.Commerce.UpdateProduct(ctx, in.ID, in.Body.Name, in.Body.Description, in.Body.FundID, in.Body.Kind, in.Body.IsActive)
+		images := in.Body.Images
+		if images == nil && in.Body.ImageURL != nil && *in.Body.ImageURL != "" {
+			images = []string{*in.Body.ImageURL}
+		}
+		p, err := d.Commerce.UpdateProduct(ctx, in.ID, in.Body.Name, in.Body.Description, in.Body.FundID, in.Body.Kind, in.Body.IsActive, images)
 		if err != nil {
 			return nil, commerceErr(err)
 		}
@@ -555,6 +567,19 @@ func registerCommerce(api huma.API, d Deps) {
 //     — priced server-side from the event price.
 //   - donation: amount_cents (+ optional fund_id) — the ONLY kind where the client
 //     sets the amount.
+// shippingAddressBody is the optional destination collected on the public
+// checkout. Required (line1/city/region/postal_code) whenever the cart contains a
+// product line — physical goods must have somewhere to ship.
+type shippingAddressBody struct {
+	Name       string `json:"name,omitempty"`
+	Line1      string `json:"line1,omitempty"`
+	Line2      string `json:"line2,omitempty"`
+	City       string `json:"city,omitempty"`
+	Region     string `json:"region,omitempty"`
+	PostalCode string `json:"postal_code,omitempty"`
+	Country    string `json:"country,omitempty"`
+}
+
 type checkoutItem struct {
 	Kind         string          `json:"kind" enum:"product,event_registration,donation"`
 	VariantID    string          `json:"variant_id,omitempty" format:"uuid"`
@@ -587,15 +612,16 @@ func registerPublicCheckout(api huma.API, d Deps) {
 		Summary: "Guest unified cart checkout (merch + events + donations)", Tags: []string{"public"},
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Email        string         `json:"email" format:"email"`
-			FirstName    string         `json:"first_name,omitempty"`
-			LastName     string         `json:"last_name,omitempty"`
-			Items        []checkoutItem `json:"items"`
-			Method       string         `json:"method,omitempty"`
-			Token        string         `json:"token,omitempty"`
-			GiftCardCode string         `json:"gift_card_code,omitempty"`
-			PromoCode    string         `json:"promo_code,omitempty"`
-			CaptchaToken string         `json:"captcha_token,omitempty"`
+			Email           string               `json:"email" format:"email"`
+			FirstName       string               `json:"first_name,omitempty"`
+			LastName        string               `json:"last_name,omitempty"`
+			Items           []checkoutItem       `json:"items"`
+			ShippingAddress *shippingAddressBody `json:"shipping_address,omitempty"`
+			Method          string               `json:"method,omitempty"`
+			Token           string               `json:"token,omitempty"`
+			GiftCardCode    string               `json:"gift_card_code,omitempty"`
+			PromoCode       string               `json:"promo_code,omitempty"`
+			CaptchaToken    string               `json:"captcha_token,omitempty"`
 		}
 	}) (*struct {
 		Body checkoutResult
@@ -692,6 +718,26 @@ func registerPublicCheckout(api huma.API, d Deps) {
 			}
 		}
 
+		// Shipping: a cart with any product line must carry a destination. Require &
+		// validate the address up front so an incomplete one aborts before any charge.
+		// (Digital/ticket products aren't distinguished at the line level today, so we
+		// require shipping for any product line; it's persisted on the fulfillment.)
+		var shipAddr *commerce.ShippingAddress
+		if len(decs) > 0 {
+			sa := b.ShippingAddress
+			if sa == nil || sa.Line1 == "" || sa.City == "" || sa.Region == "" || sa.PostalCode == "" {
+				return nil, huma.Error422UnprocessableEntity("a shipping address (line1, city, region, postal code) is required for orders with products")
+			}
+			country := sa.Country
+			if country == "" {
+				country = "US"
+			}
+			shipAddr = &commerce.ShippingAddress{
+				Name: sa.Name, Line1: sa.Line1, Line2: sa.Line2, City: sa.City,
+				Region: sa.Region, PostalCode: sa.PostalCode, Country: country,
+			}
+		}
+
 		// Promo code: discount applies to the product subtotal only (consistent with
 		// the storefront). Validate up front so an invalid code aborts before any
 		// charge; spread the discount proportionally across product lines.
@@ -779,7 +825,7 @@ func registerPublicCheckout(api huma.API, d Deps) {
 			}
 		}
 		if len(decs) > 0 {
-			_ = d.Commerce.CreateFulfillment(ctx, order.ID)
+			_ = d.Commerce.CreateFulfillment(ctx, order.ID, shipAddr)
 		}
 		if promoID != "" {
 			_, _ = d.DB.Exec(ctx, `UPDATE promo_codes SET used_count = used_count + 1 WHERE id=$1`, promoID)
