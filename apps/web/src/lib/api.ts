@@ -205,6 +205,8 @@ export interface EmailDraft { subject: string; body: string }
 export interface AskResult { answer: string; sources: SearchHit[]; sql?: string; row_count?: number }
 export interface PublicDonationPage { slug: string; title: string; intro?: string; allow_recurring: boolean; config?: { preset_amounts?: number[]; currency?: string } }
 export interface DonateResult { order_id?: string; plan_id?: string; status: string; amount_cents: number; recurring: boolean }
+export interface VolunteerShift { id: string; start_at: string; end_at?: string; capacity: number; role_id?: string; role_name?: string; signup_count: number }
+export interface VolunteerOpportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean; description?: string; starts_on?: string; shifts: VolunteerShift[] }
 export interface RecurringPlan {
   id: string; contact_id: string; contact_name?: string; amount_cents: number; currency: string;
   frequency: string; interval_count: number; fund_id?: string; campaign_id?: string; processor: string;
@@ -532,7 +534,7 @@ export const api = {
   publicContentItem: (slug: string) => get<PublicContentItem>(`/public/content/${encodeURIComponent(slug)}`),
   publicGiving: {
     page: (slug: string) => get<PublicDonationPage>(`/public/donation-pages/${slug}`),
-    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; gift_card_code?: string; method?: string; token?: string; captcha_token?: string }) =>
+    donate: (body: { page_slug?: string; email: string; first_name?: string; last_name?: string; amount_cents: number; recurring?: boolean; frequency?: string; chapter_id?: string; gift_card_code?: string; method?: string; token?: string; captcha_token?: string }) =>
       post<DonateResult>("/public/donations", body),
   },
   publicEvents: {
@@ -555,6 +557,11 @@ export const api = {
       post<{ discount_cents: number }>("/public/promo-preview", { code, subtotal_cents }),
   },
   publicCheckout: (body: CheckoutBody) => post<CheckoutResult>("/public/checkout", body),
+  publicVolunteer: {
+    list: () => get<VolunteerOpportunity[]>("/public/volunteer-opportunities"),
+    signup: (body: { shift_id: string; email: string; first_name?: string; last_name?: string; captcha_token?: string }) =>
+      post<{ status: string }>("/public/volunteer-signup", body),
+  },
   automations: {
     list: () => get<Automation[]>("/automations"),
     get: (id: string) => get<Automation>(`/automations/${id}`),

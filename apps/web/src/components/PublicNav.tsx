@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Menu, X, Home, Calendar, Store, IdCard, Heart, ChevronDown,
-  FileText, Gift, BookOpen, Megaphone, LogIn,
+  FileText, Gift, BookOpen, Megaphone, LogIn, HeartHandshake,
 } from "lucide-react";
 import { api, type PublicContentSection } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -24,16 +24,15 @@ const sectionIcons: Record<string, React.ComponentType<{ className?: string }>> 
 };
 const sectionIcon = (name?: string) => sectionIcons[name ?? ""] ?? FileText;
 
-// Donate has no public landing of its own to discover, so point it at /join
-// (which offers giving + membership) — same target the home hero uses.
-// TODO: point to the org's primary donation page.
-const DONATE_TO = "/join";
+// The generic public donation landing.
+const DONATE_TO = "/donate";
 
 const primaryLinks = [
   { to: "/home", label: "Home", icon: Home },
   { to: "/e", label: "Events", icon: Calendar },
   { to: "/shop", label: "Shop", icon: Store },
   { to: "/join", label: "Join", icon: IdCard },
+  { to: "/volunteer", label: "Volunteer", icon: HeartHandshake },
   { to: DONATE_TO, label: "Donate", icon: Heart },
 ];
 

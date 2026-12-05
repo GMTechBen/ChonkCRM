@@ -15,6 +15,7 @@ import (
 	"gitlab.com/gmtech1/chonk/internal/domain/content"
 	"gitlab.com/gmtech1/chonk/internal/domain/giftcards"
 	"gitlab.com/gmtech1/chonk/internal/domain/publicgiving"
+	"gitlab.com/gmtech1/chonk/internal/domain/volunteer"
 	"gitlab.com/gmtech1/chonk/internal/platform/captcha"
 )
 
@@ -188,6 +189,62 @@ func registerPublic(api huma.API, d Deps) {
 			_, _, _ = d.GiftCards.Redeem(ctx, b.GiftCardCode, b.GiftCardCreditCents, "donations", "", &res.OrderID, nil)
 		}
 		return &struct{ Body publicgiving.DonateResult }{Body: *res}, nil
+	})
+
+	// ---- Public volunteer signup ----
+	// Active opportunities with their shifts (each shift carries capacity +
+	// signup_count so the frontend can show spots remaining).
+	huma.Register(api, huma.Operation{
+		OperationID: "public-volunteer-opportunities", Method: http.MethodGet, Path: "/public/volunteer-opportunities",
+		Summary: "List active volunteer opportunities with shifts", Tags: []string{"public"},
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []volunteer.OpportunityDetail }, error) {
+		opps, err := d.Volunteer.ListOpportunities(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := []volunteer.OpportunityDetail{}
+		for _, o := range opps {
+			det, err := d.Volunteer.GetOpportunity(ctx, o.ID)
+			if err != nil {
+				if errors.Is(err, volunteer.ErrNotFound) {
+					continue
+				}
+				return nil, err
+			}
+			out = append(out, *det)
+		}
+		return &struct{ Body []volunteer.OpportunityDetail }{Body: out}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "public-volunteer-signup", Method: http.MethodPost, Path: "/public/volunteer-signup",
+		Summary: "Sign up as a guest volunteer for a shift", Tags: []string{"public"},
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			ShiftID      string `json:"shift_id" format:"uuid"`
+			Email        string `json:"email" format:"email"`
+			FirstName    string `json:"first_name,omitempty"`
+			LastName     string `json:"last_name,omitempty"`
+			CaptchaToken string `json:"captcha_token,omitempty"`
+		}
+	}) (*struct{ Body statusBody }, error) {
+		if !captcha.VerifyTurnstile(ctx, d.TurnstileSecret, in.Body.CaptchaToken, "") {
+			return nil, huma.Error400BadRequest("captcha verification failed")
+		}
+		if strings.TrimSpace(in.Body.Email) == "" {
+			return nil, huma.Error422UnprocessableEntity("email is required")
+		}
+		if strings.TrimSpace(in.Body.ShiftID) == "" {
+			return nil, huma.Error422UnprocessableEntity("shift_id is required")
+		}
+		contactID, err := d.Contacts.FindOrCreateByEmail(ctx, in.Body.Email, in.Body.FirstName, in.Body.LastName, "")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := d.Volunteer.Signup(ctx, in.Body.ShiftID, contactID); err != nil {
+			return nil, err
+		}
+		return &struct{ Body statusBody }{Body: statusBody{Status: "signed_up"}}, nil
 	})
 
 	// ---- Constituent auth ----

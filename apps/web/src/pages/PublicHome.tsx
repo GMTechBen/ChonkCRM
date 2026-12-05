@@ -10,10 +10,8 @@ import { Button } from "@/components/ui/button";
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 const resolveImg = (u?: string) => (!u ? "" : u.startsWith("http") ? u : `${API_URL}${u}`);
 
-// The org's primary donation page lives at /give/:slug, but there's no public
-// endpoint to discover its slug, so the Donate CTA points at /join (which offers
-// membership + giving). TODO: point to the org's primary donation page.
-const DONATE_TO = "/join";
+// The generic public donation landing.
+const DONATE_TO = "/donate";
 
 const eventImg = (e: EventItem) => resolveImg(e.image_url || e.images?.[0]);
 const productImg = (p: Product) => resolveImg(p.image_url || p.images?.[0]);
@@ -114,8 +112,7 @@ export function PublicHome() {
               icon={HandHeart}
               title="Volunteer"
               body="Give your time and talent. Join a team and make a hands-on difference in your community."
-              /* TODO: point to a dedicated volunteer page once one exists. */
-              to="/join"
+              to="/volunteer"
               cta="Lend a hand"
             />
             <InvolveCard
