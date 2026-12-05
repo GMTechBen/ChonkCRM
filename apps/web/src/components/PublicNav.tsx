@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Menu, X, Calendar, Store, IdCard, ChevronDown,
-  FileText, Gift, BookOpen, Megaphone,
+  Menu, X, Home, Calendar, Store, IdCard, Heart, ChevronDown,
+  FileText, Gift, BookOpen, Megaphone, LogIn,
 } from "lucide-react";
 import { api, type PublicContentSection } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import {
   DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { CartButton } from "@/components/CartButton";
+import { publicSite } from "@/lib/publicSite";
 
 // A small curated map from the lucide icon names used by content sections to
 // their components (there is no dynamic lucide import helper in this app). Falls
@@ -23,10 +24,17 @@ const sectionIcons: Record<string, React.ComponentType<{ className?: string }>> 
 };
 const sectionIcon = (name?: string) => sectionIcons[name ?? ""] ?? FileText;
 
+// Donate has no public landing of its own to discover, so point it at /join
+// (which offers giving + membership) — same target the home hero uses.
+// TODO: point to the org's primary donation page.
+const DONATE_TO = "/join";
+
 const primaryLinks = [
+  { to: "/home", label: "Home", icon: Home },
   { to: "/e", label: "Events", icon: Calendar },
   { to: "/shop", label: "Shop", icon: Store },
   { to: "/join", label: "Join", icon: IdCard },
+  { to: DONATE_TO, label: "Donate", icon: Heart },
 ];
 
 // PublicNav is the shared top navigation for every public (unauthenticated)
@@ -41,17 +49,30 @@ export function PublicNav() {
 
   const isActive = (to: string) => pathname === to || pathname.startsWith(to + "/");
 
+  // Model B (companion): a separate marketing site owns the home — drop the in-app
+  // "Home" link and point the logo at the marketing site.
+  const links = publicSite.standalone ? primaryLinks : primaryLinks.filter((l) => l.to !== "/home");
+  const logoTo = publicSite.standalone ? "/home" : (publicSite.marketingUrl || "/e");
+  const logoExternal = /^https?:\/\//.test(logoTo);
+
   return (
     <nav className="border-b bg-background">
       <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
-        <Link to="/e" className="mr-2 flex items-center gap-2">
-          <img src="/chonk-mark.svg" alt="" className="h-7 w-auto" />
-          <span className="text-sm font-semibold tracking-tight">Chonk</span>
-        </Link>
+        {logoExternal ? (
+          <a href={logoTo} className="mr-2 flex items-center gap-2">
+            <img src="/chonk-mark.svg" alt="" className="h-7 w-auto" />
+            <span className="text-sm font-semibold tracking-tight">Chonk</span>
+          </a>
+        ) : (
+          <Link to={logoTo} className="mr-2 flex items-center gap-2">
+            <img src="/chonk-mark.svg" alt="" className="h-7 w-auto" />
+            <span className="text-sm font-semibold tracking-tight">Chonk</span>
+          </Link>
+        )}
 
         {/* Desktop links */}
         <div className="ml-auto hidden items-center gap-1 sm:flex">
-          {primaryLinks.map((l) => {
+          {links.map((l) => {
             const Icon = l.icon;
             return (
               <Link
@@ -79,6 +100,15 @@ export function PublicNav() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+
+          {publicSite.portalUrl && (
+            <a
+              href={publicSite.portalUrl}
+              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <LogIn className="h-4 w-4" /> Log in
+            </a>
+          )}
         </div>
 
         {/* Cart indicator + drawer (always visible) */}
@@ -99,7 +129,7 @@ export function PublicNav() {
       {open && (
         <div className="border-t px-4 py-3 sm:hidden">
           <div className="flex flex-col gap-1">
-            {primaryLinks.map((l) => {
+            {links.map((l) => {
               const Icon = l.icon;
               return (
                 <Link
@@ -115,6 +145,14 @@ export function PublicNav() {
                 </Link>
               );
             })}
+            {publicSite.portalUrl && (
+              <a
+                href={publicSite.portalUrl}
+                className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
+              >
+                <LogIn className="h-4 w-4" /> Log in
+              </a>
+            )}
             {sections.map((sec) => {
               const Icon = sectionIcon(sec.icon);
               return (
