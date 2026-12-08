@@ -498,6 +498,8 @@ type Event struct {
 	LegacyTable  *string            `json:"legacy_table"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ImageUrl     *string            `json:"image_url"`
+	Images       []string           `json:"images"`
 }
 
 type EventOccurrence struct {
@@ -522,11 +524,12 @@ type EventPrice struct {
 }
 
 type Fulfillment struct {
-	ID        pgtype.UUID        `json:"id"`
-	OrderID   pgtype.UUID        `json:"order_id"`
-	Status    string             `json:"status"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID              pgtype.UUID        `json:"id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	Status          string             `json:"status"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ShippingAddress []byte             `json:"shipping_address"`
 }
 
 type Fund struct {
@@ -868,6 +871,7 @@ type OrgSetting struct {
 	Address    []byte             `json:"address"`
 	RequireMfa bool               `json:"require_mfa"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	EventTypes []string           `json:"event_types"`
 }
 
 type P2pPage struct {
@@ -985,6 +989,8 @@ type Product struct {
 	LegacyTable  *string            `json:"legacy_table"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ImageUrl     *string            `json:"image_url"`
+	Images       []string           `json:"images"`
 }
 
 type ProductVariant struct {
@@ -1064,23 +1070,26 @@ type Refund struct {
 }
 
 type Registration struct {
-	ID           pgtype.UUID        `json:"id"`
-	EventID      pgtype.UUID        `json:"event_id"`
-	OccurrenceID pgtype.UUID        `json:"occurrence_id"`
-	ContactID    pgtype.UUID        `json:"contact_id"`
-	Status       string             `json:"status"`
-	Role         string             `json:"role"`
-	PriceID      pgtype.UUID        `json:"price_id"`
-	AmountCents  int64              `json:"amount_cents"`
-	OrderID      pgtype.UUID        `json:"order_id"`
-	PromoCodeID  pgtype.UUID        `json:"promo_code_id"`
-	CheckedInAt  pgtype.Timestamptz `json:"checked_in_at"`
-	Source       *string            `json:"source"`
-	LegacyCiviID *int64             `json:"legacy_civi_id"`
-	LegacyTable  *string            `json:"legacy_table"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	Answers      []byte             `json:"answers"`
+	ID                    pgtype.UUID        `json:"id"`
+	EventID               pgtype.UUID        `json:"event_id"`
+	OccurrenceID          pgtype.UUID        `json:"occurrence_id"`
+	ContactID             pgtype.UUID        `json:"contact_id"`
+	Status                string             `json:"status"`
+	Role                  string             `json:"role"`
+	PriceID               pgtype.UUID        `json:"price_id"`
+	AmountCents           int64              `json:"amount_cents"`
+	OrderID               pgtype.UUID        `json:"order_id"`
+	PromoCodeID           pgtype.UUID        `json:"promo_code_id"`
+	CheckedInAt           pgtype.Timestamptz `json:"checked_in_at"`
+	Source                *string            `json:"source"`
+	LegacyCiviID          *int64             `json:"legacy_civi_id"`
+	LegacyTable           *string            `json:"legacy_table"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	Answers               []byte             `json:"answers"`
+	RegisteredByContactID pgtype.UUID        `json:"registered_by_contact_id"`
+	ConfirmationSentAt    pgtype.Timestamptz `json:"confirmation_sent_at"`
+	ReminderSentAt        pgtype.Timestamptz `json:"reminder_sent_at"`
 }
 
 type RelationshipType struct {
@@ -1300,6 +1309,7 @@ type VolunteerOpportunity struct {
 	LegacyCiviID *int64             `json:"legacy_civi_id"`
 	LegacyTable  *string            `json:"legacy_table"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	EventID      pgtype.UUID        `json:"event_id"`
 }
 
 type VolunteerProfile struct {
