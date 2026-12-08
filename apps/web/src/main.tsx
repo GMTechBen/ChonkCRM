@@ -43,6 +43,7 @@ import { PublicDonateGeneral } from "./pages/PublicDonateGeneral";
 import { PublicVolunteer } from "./pages/PublicVolunteer";
 import { PublicEvent } from "./pages/PublicEvent";
 import { PublicEvents } from "./pages/PublicEvents";
+import { PublicCalendar } from "./pages/PublicCalendar";
 import { PublicJoin } from "./pages/PublicJoin";
 import { PublicStore } from "./pages/PublicStore";
 import { PublicHome } from "./pages/PublicHome";
@@ -96,6 +97,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/home" element={<PublicHome />} />
           <Route path="/e" element={<PublicEvents />} />
           <Route path="/e/:slug" element={<PublicEvent />} />
+          <Route path="/calendar" element={<PublicCalendar />} />
           <Route path="/join" element={<PublicJoin />} />
           <Route path="/shop" element={<PublicStore />} />
           <Route path="/shop/:slug" element={<PublicProduct />} />

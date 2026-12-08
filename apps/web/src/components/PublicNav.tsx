@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Menu, X, Home, Calendar, Store, IdCard, Heart, ChevronDown,
+  Menu, X, Home, Calendar, CalendarDays, Store, IdCard, Heart, ChevronDown,
   FileText, Gift, BookOpen, Megaphone, LogIn, HeartHandshake,
 } from "lucide-react";
 import { api, type PublicContentSection } from "@/lib/api";
@@ -30,6 +30,7 @@ const DONATE_TO = "/donate";
 const primaryLinks = [
   { to: "/home", label: "Home", icon: Home },
   { to: "/e", label: "Events", icon: Calendar },
+  { to: "/calendar", label: "Calendar", icon: CalendarDays },
   { to: "/shop", label: "Shop", icon: Store },
   { to: "/join", label: "Join", icon: IdCard },
   { to: "/volunteer", label: "Volunteer", icon: HeartHandshake },
