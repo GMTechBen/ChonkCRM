@@ -231,7 +231,8 @@ func (s *Service) CheckInAssignment(ctx context.Context, assignmentID string, ho
 
 // ---------- Opportunities / shifts / signups ----------
 
-// Opportunity is a volunteer opportunity.
+// Opportunity is a volunteer opportunity. It may optionally be linked to an
+// event ("this event needs volunteers"); EventTitle is populated for display.
 type Opportunity struct {
 	ID          string  `json:"id"`
 	Title       string  `json:"title"`
@@ -240,25 +241,29 @@ type Opportunity struct {
 	Location    *string `json:"location,omitempty"`
 	NeededCount int     `json:"needed_count"`
 	IsActive    bool    `json:"is_active"`
+	EventID     *string `json:"event_id,omitempty"`
+	EventTitle  *string `json:"event_title,omitempty"`
 }
 
-func (s *Service) CreateOpportunity(ctx context.Context, title, typ string, chapterID, location *string, needed int) (*Opportunity, error) {
+func (s *Service) CreateOpportunity(ctx context.Context, title, typ string, chapterID, location *string, needed int, eventID *string) (*Opportunity, error) {
 	if title == "" {
 		return nil, &ValidationError{Msg: "title is required"}
 	}
 	if typ == "" {
 		typ = "trail_day"
 	}
-	o := &Opportunity{Title: title, Type: typ, ChapterID: chapterID, Location: location, NeededCount: needed, IsActive: true}
-	err := s.db.QueryRow(ctx, `INSERT INTO volunteer_opportunities (title, type, chapter_id, location, needed_count)
-		VALUES ($1,$2,NULLIF($3,'')::uuid,$4,$5) RETURNING id::text`,
-		title, typ, deref(chapterID), location, needed).Scan(&o.ID)
+	o := &Opportunity{Title: title, Type: typ, ChapterID: chapterID, Location: location, NeededCount: needed, IsActive: true, EventID: eventID}
+	err := s.db.QueryRow(ctx, `INSERT INTO volunteer_opportunities (title, type, chapter_id, location, needed_count, event_id)
+		VALUES ($1,$2,NULLIF($3,'')::uuid,$4,$5,NULLIF($6,'')::uuid) RETURNING id::text`,
+		title, typ, deref(chapterID), location, needed, deref(eventID)).Scan(&o.ID)
 	return o, err
 }
 
 func (s *Service) ListOpportunities(ctx context.Context) ([]Opportunity, error) {
-	rows, err := s.db.Query(ctx, `SELECT id::text, title, type, chapter_id::text, location, needed_count, is_active
-		FROM volunteer_opportunities WHERE is_active ORDER BY starts_on DESC NULLS LAST, created_at DESC`)
+	rows, err := s.db.Query(ctx, `SELECT o.id::text, o.title, o.type, o.chapter_id::text, o.location, o.needed_count, o.is_active,
+		o.event_id::text, e.title
+		FROM volunteer_opportunities o LEFT JOIN events e ON e.id = o.event_id
+		WHERE o.is_active ORDER BY o.starts_on DESC NULLS LAST, o.created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +271,7 @@ func (s *Service) ListOpportunities(ctx context.Context) ([]Opportunity, error) 
 	out := []Opportunity{}
 	for rows.Next() {
 		var o Opportunity
-		if err := rows.Scan(&o.ID, &o.Title, &o.Type, &o.ChapterID, &o.Location, &o.NeededCount, &o.IsActive); err != nil {
+		if err := rows.Scan(&o.ID, &o.Title, &o.Type, &o.ChapterID, &o.Location, &o.NeededCount, &o.IsActive, &o.EventID, &o.EventTitle); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -300,9 +305,10 @@ func (s *Service) DeleteOpportunity(ctx context.Context, id string) error { retu
 func (s *Service) GetOpportunity(ctx context.Context, id string) (*OpportunityDetail, error) {
 	var d OpportunityDetail
 	var startsOn *time.Time
-	err := s.db.QueryRow(ctx, `SELECT id::text, title, type, chapter_id::text, location, needed_count, is_active, description, starts_on
-		FROM volunteer_opportunities WHERE id=$1`, id).
-		Scan(&d.ID, &d.Title, &d.Type, &d.ChapterID, &d.Location, &d.NeededCount, &d.IsActive, &d.Description, &startsOn)
+	err := s.db.QueryRow(ctx, `SELECT o.id::text, o.title, o.type, o.chapter_id::text, o.location, o.needed_count, o.is_active,
+		o.description, o.starts_on, o.event_id::text, e.title
+		FROM volunteer_opportunities o LEFT JOIN events e ON e.id = o.event_id WHERE o.id=$1`, id).
+		Scan(&d.ID, &d.Title, &d.Type, &d.ChapterID, &d.Location, &d.NeededCount, &d.IsActive, &d.Description, &startsOn, &d.EventID, &d.EventTitle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -332,15 +338,50 @@ func (s *Service) GetOpportunity(ctx context.Context, id string) (*OpportunityDe
 	return &d, rows.Err()
 }
 
+// OpportunitiesForEvent returns the active opportunities linked to an event,
+// each enriched with its shifts (same shape the public/volunteer pages render).
+func (s *Service) OpportunitiesForEvent(ctx context.Context, eventID string) ([]OpportunityDetail, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text FROM volunteer_opportunities
+		WHERE event_id=$1 AND is_active ORDER BY starts_on DESC NULLS LAST, created_at DESC`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []OpportunityDetail{}
+	for _, id := range ids {
+		det, err := s.GetOpportunity(ctx, id)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		out = append(out, *det)
+	}
+	return out, nil
+}
+
 // UpdateOpportunity edits an opportunity's core fields.
-func (s *Service) UpdateOpportunity(ctx context.Context, id, title, typ string, chapterID, location, description *string, needed int, startsOn string, active bool) (*OpportunityDetail, error) {
+func (s *Service) UpdateOpportunity(ctx context.Context, id, title, typ string, chapterID, location, description *string, needed int, startsOn string, active bool, eventID *string) (*OpportunityDetail, error) {
 	if title == "" {
 		return nil, &ValidationError{Msg: "title is required"}
 	}
 	ct, err := s.db.Exec(ctx, `UPDATE volunteer_opportunities SET title=$1, type=$2,
 		chapter_id=NULLIF($3,'')::uuid, location=$4, description=$5, needed_count=$6,
-		starts_on=NULLIF($7,'')::date, is_active=$8 WHERE id=$9`,
-		title, typ, deref(chapterID), location, description, needed, startsOn, active, id)
+		starts_on=NULLIF($7,'')::date, is_active=$8, event_id=NULLIF($9,'')::uuid WHERE id=$10`,
+		title, typ, deref(chapterID), location, description, needed, startsOn, active, deref(eventID), id)
 	if err != nil {
 		return nil, err
 	}

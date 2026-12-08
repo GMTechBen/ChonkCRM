@@ -184,7 +184,7 @@ export type PromoInput = { code: string; description?: string; discount_type?: s
 export interface VolNamed { id: string; name: string }
 export interface VolCert { id: string; name: string; status: string; expires_at?: string }
 export interface VolSummary { skills: VolNamed[]; certs: VolCert[]; hours_total: number }
-export interface Opportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean }
+export interface Opportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean; event_id?: string; event_title?: string }
 export interface ShiftView { id: string; start_at: string; end_at?: string; capacity: number; role_id?: string; role_name?: string; signup_count: number }
 export interface OpportunityDetail extends Opportunity { description?: string; starts_on?: string; shifts: ShiftView[] }
 export interface SignupRow { id: string; contact_id: string; contact_name: string; status: string; checked_in_at?: string }
@@ -206,7 +206,7 @@ export interface AskResult { answer: string; sources: SearchHit[]; sql?: string;
 export interface PublicDonationPage { slug: string; title: string; intro?: string; allow_recurring: boolean; config?: { preset_amounts?: number[]; currency?: string } }
 export interface DonateResult { order_id?: string; plan_id?: string; status: string; amount_cents: number; recurring: boolean }
 export interface VolunteerShift { id: string; start_at: string; end_at?: string; capacity: number; role_id?: string; role_name?: string; signup_count: number }
-export interface VolunteerOpportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean; description?: string; starts_on?: string; shifts: VolunteerShift[] }
+export interface VolunteerOpportunity { id: string; title: string; type: string; chapter_id?: string; location?: string; needed_count: number; is_active: boolean; description?: string; starts_on?: string; event_id?: string; event_title?: string; shifts: VolunteerShift[] }
 export interface RecurringPlan {
   id: string; contact_id: string; contact_name?: string; amount_cents: number; currency: string;
   frequency: string; interval_count: number; fund_id?: string; campaign_id?: string; processor: string;
@@ -558,7 +558,7 @@ export const api = {
   },
   publicCheckout: (body: CheckoutBody) => post<CheckoutResult>("/public/checkout", body),
   publicVolunteer: {
-    list: () => get<VolunteerOpportunity[]>("/public/volunteer-opportunities"),
+    list: (eventId?: string) => get<VolunteerOpportunity[]>(`/public/volunteer-opportunities${eventId ? `?event_id=${eventId}` : ""}`),
     signup: (body: { shift_id: string; email: string; first_name?: string; last_name?: string; captcha_token?: string }) =>
       post<{ status: string }>("/public/volunteer-signup", body),
   },
@@ -855,8 +855,8 @@ export const api = {
     attachSkill: (cid: string, skill_id: string) => post<void>(`/contacts/${cid}/skills`, { skill_id }),
     issueCert: (cid: string, certification_id: string) => post<void>(`/contacts/${cid}/certifications`, { certification_id, source: "manual" }),
     logHours: (cid: string, hours: number, note: string) => post<void>(`/contacts/${cid}/hours`, { hours, note, source: "manual" }),
-    opportunities: () => get<Opportunity[]>("/opportunities"),
-    createOpportunity: (body: { title: string; type?: string }) => post<Opportunity>("/opportunities", body),
+    opportunities: (eventId?: string) => get<Opportunity[]>(`/opportunities${eventId ? `?event_id=${eventId}` : ""}`),
+    createOpportunity: (body: { title: string; type?: string; location?: string; needed_count?: number; event_id?: string }) => post<Opportunity>("/opportunities", body),
     getOpportunity: (id: string) => get<OpportunityDetail>(`/opportunities/${id}`),
     deleteOpportunity: (id: string) => del<void>(`/opportunities/${id}`),
     deleteSkill: (id: string) => del<void>(`/skills/${id}`),

@@ -22,7 +22,7 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 export function Volunteers() {
   const qc = useQueryClient();
   const stats = useQuery({ queryKey: ["volunteer-stats"], queryFn: api.reports.volunteerStats });
-  const opps = useQuery({ queryKey: ["opportunities"], queryFn: api.volunteer.opportunities });
+  const opps = useQuery({ queryKey: ["opportunities"], queryFn: () => api.volunteer.opportunities() });
   const skills = useQuery({ queryKey: ["skillCat"], queryFn: api.volunteer.skills });
   const certs = useQuery({ queryKey: ["certCat"], queryFn: api.volunteer.certs });
 

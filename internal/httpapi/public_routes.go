@@ -194,10 +194,21 @@ func registerPublic(api huma.API, d Deps) {
 	// ---- Public volunteer signup ----
 	// Active opportunities with their shifts (each shift carries capacity +
 	// signup_count so the frontend can show spots remaining).
+	// With ?event_id=<uuid> returns only that event's linked opportunities
+	// ("this event needs volunteers"); otherwise all active opportunities.
 	huma.Register(api, huma.Operation{
 		OperationID: "public-volunteer-opportunities", Method: http.MethodGet, Path: "/public/volunteer-opportunities",
 		Summary: "List active volunteer opportunities with shifts", Tags: []string{"public"},
-	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []volunteer.OpportunityDetail }, error) {
+	}, func(ctx context.Context, in *struct {
+		EventID string `query:"event_id"`
+	}) (*struct{ Body []volunteer.OpportunityDetail }, error) {
+		if in.EventID != "" {
+			out, err := d.Volunteer.OpportunitiesForEvent(ctx, in.EventID)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body []volunteer.OpportunityDetail }{Body: out}, nil
+		}
 		opps, err := d.Volunteer.ListOpportunities(ctx)
 		if err != nil {
 			return nil, err

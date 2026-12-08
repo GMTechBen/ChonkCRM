@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/sonner";
 import { RegFormEditor } from "@/components/RegFormEditor";
 import { SessionsEditor } from "@/components/SessionsEditor";
+import { VolunteerNeedsEditor } from "@/components/VolunteerNeedsEditor";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
@@ -151,6 +152,8 @@ export function EventDetail() {
             <Panel title="Sessions"><SessionsEditor event={e} /></Panel>
 
             <Panel title="Registration form"><RegFormEditor event={e} /></Panel>
+
+            <Panel title="Volunteer needs"><VolunteerNeedsEditor event={e} /></Panel>
 
             <Panel title="Public registration">
               <p className="mb-2 text-sm text-muted-foreground">Share this link — anyone can register, no login needed.</p>

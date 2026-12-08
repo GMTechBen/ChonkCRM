@@ -302,23 +302,39 @@ func registerVolunteer(api huma.API, d Deps) {
 				ChapterID   *string `json:"chapter_id,omitempty"`
 				Location    *string `json:"location,omitempty"`
 				NeededCount int     `json:"needed_count,omitempty"`
+				EventID     *string `json:"event_id,omitempty"`
 			}
 		}) (*struct{ Body volunteer.Opportunity }, error) {
 			if _, err := requirePermission(ctx, "volunteers.write"); err != nil {
 				return nil, err
 			}
-			o, err := d.Volunteer.CreateOpportunity(ctx, in.Body.Title, in.Body.Type, in.Body.ChapterID, in.Body.Location, in.Body.NeededCount)
+			o, err := d.Volunteer.CreateOpportunity(ctx, in.Body.Title, in.Body.Type, in.Body.ChapterID, in.Body.Location, in.Body.NeededCount, in.Body.EventID)
 			if err != nil {
 				return nil, volunteerErr(err)
 			}
 			return &struct{ Body volunteer.Opportunity }{Body: *o}, nil
 		})
 
+	// List volunteer opportunities. An optional ?event_id filters to one event's
+	// linked opportunities (returned with their shifts); otherwise all active ones.
 	huma.Register(api, huma.Operation{OperationID: "list-opportunities", Method: http.MethodGet, Path: "/opportunities",
 		Summary: "List volunteer opportunities", Tags: []string{"volunteers"}, Security: sec()},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body []volunteer.Opportunity }, error) {
+		func(ctx context.Context, in *struct {
+			EventID string `query:"event_id"`
+		}) (*struct{ Body []volunteer.Opportunity }, error) {
 			if _, err := requirePermission(ctx, "volunteers.read"); err != nil {
 				return nil, err
+			}
+			if in.EventID != "" {
+				dets, err := d.Volunteer.OpportunitiesForEvent(ctx, in.EventID)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]volunteer.Opportunity, 0, len(dets))
+				for _, det := range dets {
+					out = append(out, det.Opportunity)
+				}
+				return &struct{ Body []volunteer.Opportunity }{Body: out}, nil
 			}
 			o, err := d.Volunteer.ListOpportunities(ctx)
 			if err != nil {
@@ -370,13 +386,14 @@ func registerVolunteer(api huma.API, d Deps) {
 				NeededCount int     `json:"needed_count,omitempty"`
 				StartsOn    string  `json:"starts_on,omitempty"`
 				IsActive    bool    `json:"is_active,omitempty"`
+				EventID     *string `json:"event_id,omitempty"`
 			}
 		}) (*struct{ Body volunteer.OpportunityDetail }, error) {
 			if _, err := requirePermission(ctx, "volunteers.write"); err != nil {
 				return nil, err
 			}
 			o, err := d.Volunteer.UpdateOpportunity(ctx, in.ID, in.Body.Title, in.Body.Type, in.Body.ChapterID,
-				in.Body.Location, in.Body.Description, in.Body.NeededCount, in.Body.StartsOn, in.Body.IsActive)
+				in.Body.Location, in.Body.Description, in.Body.NeededCount, in.Body.StartsOn, in.Body.IsActive, in.Body.EventID)
 			if err != nil {
 				return nil, volunteerErr(err)
 			}

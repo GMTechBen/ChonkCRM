@@ -8,6 +8,7 @@ const resolveImg = (u?: string) => (!u ? "" : u.startsWith("http") ? u : `${API_
 import { api, money } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
 import { ImageGallery } from "@/components/ImageGallery";
+import { VolunteerOpportunities } from "@/components/VolunteerOpportunities";
 import { RegFields, missingRequired, type Answers } from "@/components/RegFields";
 import { useCart } from "@/lib/cart";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,13 @@ export function PublicEvent() {
   const navigate = useNavigate();
   const { add } = useCart();
   const event = useQuery({ queryKey: ["public-event", slug], queryFn: () => api.publicEvents.get(slug), retry: false });
+  const eventId = event.data?.id ?? "";
+  const volOpps = useQuery({
+    queryKey: ["public-event-volunteer", eventId],
+    queryFn: () => api.publicVolunteer.list(eventId),
+    enabled: !!eventId,
+    retry: false,
+  });
 
   const [priceId, setPriceId] = useState("");
   const [occurrenceId, setOccurrenceId] = useState("");
@@ -155,6 +163,18 @@ export function PublicEvent() {
           Add more attendees or items, then enter your details once at checkout.
         </p>
       </div>
+
+      {volOpps.data && volOpps.data.length > 0 && (
+        <div className="mt-8 border-t pt-6">
+          <h2 className="text-xl font-semibold tracking-tight">Help make this happen — volunteer</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            This event needs volunteers. Pick a shift below and we'll be in touch.
+          </p>
+          <div className="mt-4">
+            <VolunteerOpportunities opportunities={volOpps.data} />
+          </div>
+        </div>
+      )}
     </PublicShell>
   );
 }
