@@ -232,7 +232,12 @@ export function PublicCheckout() {
         {paid && stripeEnabled && <StripeCardField cardRef={card.ref} />}
         {paymentUnavailable && (
           <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-            Online payment is currently unavailable, so paid orders can’t be completed right now. Please try again later or contact us.
+            <p className="font-medium">Card payment isn’t connected yet</p>
+            <p className="mt-0.5">
+              This site can’t take card payments right now, so paid orders can’t be completed here.
+              Free items (like free event registrations) still check out normally — remove the paid
+              items above to continue, or check back once online payment is enabled.
+            </p>
           </div>
         )}
 
@@ -240,12 +245,12 @@ export function PublicCheckout() {
         {checkout.isError && <p className="text-sm text-destructive">{friendlyError(checkout.error)}</p>}
 
         <Button className="w-full" size="lg" disabled={blocked} onClick={() => checkout.mutate()}>
-          {checkout.isPending ? "Placing order…" : paid ? `Pay ${money(subtotalCents)}` : "Place order"}
+          {checkout.isPending ? "Placing order…"
+            : paymentUnavailable ? "Card payment unavailable"
+            : paid ? `Pay ${money(subtotalCents)}`
+            : "Place order"}
         </Button>
         {!paid && <p className="text-center text-xs text-muted-foreground">No payment needed — this order is free.</p>}
-        {paid && !stripeEnabled && (
-          <p className="text-center text-xs text-muted-foreground">Secure demo checkout · no real charge</p>
-        )}
       </div>
     </PublicShell>
   );
