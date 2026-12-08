@@ -1,8 +1,9 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { API, adminApi } from "../helpers";
 
-// Public event registration: land on /e/:slug for a free, active event, enter an
-// email, and reach the "registered" confirmation. Creates and deletes its own
+// Public event registration via the cart → checkout flow: land on /e/:slug for a
+// free, active event, add the seat to the cart, then enter an email once at
+// checkout and reach the "Order confirmed" receipt. Creates and deletes its own
 // event so it runs against a fresh DB.
 let api: APIRequestContext;
 let eventId: string;
@@ -35,9 +36,15 @@ test("guest can register for an event", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: /E2E Trail Work Day/i })).toBeVisible();
 
-  // Free event → no ticket picker; email is all that's required.
-  await page.locator('input[type="email"]').fill(`e2e-attendee-${Date.now()}@example.com`);
-  await page.getByRole("button", { name: /^Register$/i }).click();
+  // Free event → no ticket picker. Add the seat to the cart; attendee details are
+  // entered once at checkout. Wait for the post-add "Go to checkout" affordance to
+  // confirm the line landed in the cart before navigating.
+  await page.getByRole("button", { name: /^Add to cart$/i }).click();
+  await expect(page.getByRole("button", { name: /Go to checkout/i })).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: /registered/i })).toBeVisible();
+  await page.goto("/checkout");
+  await page.locator('input[type="email"]').fill(`e2e-attendee-${Date.now()}@example.com`);
+  await page.getByRole("button", { name: /^Place order$/i }).click();
+
+  await expect(page.getByRole("heading", { name: /Order confirmed/i })).toBeVisible();
 });
