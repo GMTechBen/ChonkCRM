@@ -61,6 +61,13 @@ services:
       PORTAL_BASE_URL: ${PORTAL_BASE_URL:-http://localhost:5174}
       BLOB_LOCAL_DIR: /data/blobs
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:9823,http://localhost:5174}
+      # Payment processor: "mock" simulates card success (demo, no real charge) so
+      # paid checkout works end-to-end locally. Set "stripe" + STRIPE_SECRET_KEY for real.
+      PAY_ADAPTER: ${PAY_ADAPTER:-mock}
+      # Rate limits relaxed for local dev/demo (and local e2e); prod defaults are strict.
+      RATE_LIMIT_PUBLIC_PER_MIN: ${RATE_LIMIT_PUBLIC_PER_MIN:-100000}
+      RATE_LIMIT_AUTH_PER_MIN: ${RATE_LIMIT_AUTH_PER_MIN:-100000}
+      RATE_LIMIT_LOGIN_PER_15MIN: ${RATE_LIMIT_LOGIN_PER_15MIN:-100000}
       # AI layer — any OpenAI-compatible endpoint. Empty by default (AI disabled).
       # Set via a gitignored .env file (see deploy/ai.env.example) or the shell.
       # AuthScheme is "Bearer" for most providers, "Api-Key" for GMTech.
@@ -91,6 +98,7 @@ services:
     environment:
       APP_ENV: local
       DATABASE_URL: postgres://chonk:chonk@postgres:5432/chonk?sslmode=disable
+      PAY_ADAPTER: ${PAY_ADAPTER:-mock}
     depends_on:
       postgres:
         condition: service_healthy

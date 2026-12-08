@@ -36,14 +36,22 @@ test.afterAll(async () => {
 test("gift card is redeemed at checkout and balance is debited", async ({ page }) => {
   await page.goto("/shop");
 
-  const card = page.locator("div.rounded-xl.border.p-4").filter({ hasText: name });
-  await card.getByRole("button", { name: /^Buy$/ }).click();
+  // Open our product (unique name) and buy now → checkout.
+  await page.getByRole("link", { name: new RegExp(name) }).first().click();
+  await expect(page.getByRole("heading", { name: new RegExp(name) })).toBeVisible();
+  await page.getByRole("button", { name: /^Buy now$/ }).click();
 
   await page.locator('input[type="email"]').fill(`e2e-giftbuyer-${Date.now()}@example.com`);
+  // Physical product → shipping required.
+  await page.getByLabel("Address line 1").fill("123 Main St");
+  await page.getByLabel("City").fill("Portland");
+  await page.getByLabel("State or region").fill("OR");
+  await page.getByLabel("Postal code").fill("97201");
+  // Apply the gift card; it fully covers the $20 order, so nothing is charged.
   await page.getByPlaceholder("CHONK-XXXX-XXXX-XXXX").fill(code);
-  await page.getByRole("button", { name: /Buy for \$/ }).click();
+  await page.getByRole("button", { name: /^Pay \$/ }).click();
 
-  await expect(page.getByRole("heading", { name: /order placed/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /order confirmed/i })).toBeVisible();
 
   // The card should now hold CARD - PRICE (credit capped at the order total).
   const bal = await api.get(`${API}/public/gift-cards/${code}`);

@@ -29,16 +29,21 @@ func registerPublic(api huma.API, d Deps) {
 		Body struct {
 			TurnstileSitekey     string `json:"turnstile_sitekey"`
 			StripePublishableKey string `json:"stripe_publishable_key"`
+			PaymentMode          string `json:"payment_mode"`
 		}
 	}, error) {
 		out := &struct {
 			Body struct {
 				TurnstileSitekey     string `json:"turnstile_sitekey"`
 				StripePublishableKey string `json:"stripe_publishable_key"`
+				PaymentMode          string `json:"payment_mode"`
 			}
 		}{}
 		out.Body.TurnstileSitekey = d.TurnstileSitekey
 		out.Body.StripePublishableKey = d.StripePublishableKey
+		// "stripe" | "mock" | "manual" — lets the checkout UI complete paid orders in
+		// mock/demo mode (no real charge) without a Stripe publishable key.
+		out.Body.PaymentMode = d.PaymentMode
 		return out, nil
 	})
 

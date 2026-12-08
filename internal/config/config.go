@@ -88,6 +88,12 @@ type Config struct {
 
 	CORSOrigins []string // allowed browser origins for the SPA
 
+	// Per-IP rate limits (fixed-window). Defaults are strict for prod; raise them
+	// (e.g. in CI/e2e, which drives many requests from one IP) to avoid 429s.
+	RateLimitPublicPerMin   int // general /public/ GETs
+	RateLimitAuthPerMin     int // /public/auth/* (constituent register/login)
+	RateLimitLoginPer15Min  int // staff password login, per email
+
 	ShutdownGrace time.Duration
 }
 
@@ -103,6 +109,9 @@ func Load() (Config, error) {
 		SMSAdapter:            getenv("SMS_ADAPTER", "log"),
 		AuthAdapter:           getenv("AUTH_ADAPTER", "local"),
 		PayAdapter:            getenv("PAY_ADAPTER", "manual"),
+		RateLimitPublicPerMin:  getenvInt("RATE_LIMIT_PUBLIC_PER_MIN", 30),
+		RateLimitAuthPerMin:    getenvInt("RATE_LIMIT_AUTH_PER_MIN", 20),
+		RateLimitLoginPer15Min: getenvInt("RATE_LIMIT_LOGIN_PER_15MIN", 8),
 		BlobLocalDir:          getenv("BLOB_LOCAL_DIR", "./.data/blobs"),
 		SMTPAddr:              getenv("SMTP_ADDR", "localhost:1025"),
 		MailFrom:              getenv("MAIL_FROM", "no-reply@chonk.local"),

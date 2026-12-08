@@ -86,6 +86,10 @@ func run() error {
 		TurnstileSitekey: cfg.TurnstileSitekey,
 		StripePublishableKey: cfg.StripePublishableKey,
 		StripeWebhookSecret: cfg.StripeWebhookSecret,
+		PaymentMode: cfg.PayAdapter,
+		RateLimitPublicPerMin: cfg.RateLimitPublicPerMin,
+		RateLimitAuthPerMin: cfg.RateLimitAuthPerMin,
+		RateLimitLoginPer15Min: cfg.RateLimitLoginPer15Min,
 		CORSOrigins: cfg.CORSOrigins,
 	})
 

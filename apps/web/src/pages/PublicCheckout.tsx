@@ -5,7 +5,7 @@ import { ShoppingCart, Ticket, Heart, Trash2, CheckCircle2 } from "lucide-react"
 import { api, money, type CheckoutResult, type ShippingAddress } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
 import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
-import { useStripeCard, StripeCardField, stripeEnabled } from "@/components/StripeCard";
+import { useStripeCard, StripeCardField, stripeEnabled, usePaymentMode } from "@/components/StripeCard";
 import { useCart, lineCents, toPayload, type CartLine } from "@/lib/cart";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,9 +58,13 @@ export function PublicCheckout() {
 
   const captchaRequired = useCaptchaRequired();
   const card = useStripeCard();
+  const paymentMode = usePaymentMode();
   const paid = subtotalCents > 0;
-  // Paid carts need online payment; block if Stripe isn't configured.
-  const paymentUnavailable = paid && !stripeEnabled;
+  // A paid order can be taken when Stripe is configured (real card entry) OR the
+  // server runs the mock processor (demo: simulated success, no real charge).
+  const mockPay = paymentMode === "mock";
+  const canPay = stripeEnabled || mockPay;
+  const paymentUnavailable = paid && !canPay;
 
   // Any product line means a physical shipment: collect + require a destination.
   const needsShipping = items.some((l) => l.kind === "product");
@@ -94,7 +98,7 @@ export function PublicCheckout() {
         last_name: last || undefined,
         items: items.map(toPayload),
         shipping_address: shipPayload,
-        method: card.enabled && paid ? "card" : undefined,
+        method: paid && canPay ? "card" : undefined,
         token,
         gift_card_code: giftCode.trim() || undefined,
         promo_code: promo.trim() || undefined,
@@ -205,15 +209,15 @@ export function PublicCheckout() {
         {needsShipping && (
           <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
             <h2 className="text-sm font-semibold">Shipping address</h2>
-            <div><Label>Address line 1 *</Label><Input value={shipping.line1} onChange={(e) => setShip("line1", e.target.value)} placeholder="123 Main St" /></div>
-            <div><Label>Address line 2</Label><Input value={shipping.line2 ?? ""} onChange={(e) => setShip("line2", e.target.value)} placeholder="Apt, suite, unit (optional)" /></div>
+            <div><Label>Address line 1 *</Label><Input aria-label="Address line 1" value={shipping.line1} onChange={(e) => setShip("line1", e.target.value)} placeholder="123 Main St" /></div>
+            <div><Label>Address line 2</Label><Input aria-label="Address line 2" value={shipping.line2 ?? ""} onChange={(e) => setShip("line2", e.target.value)} placeholder="Apt, suite, unit (optional)" /></div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>City *</Label><Input value={shipping.city} onChange={(e) => setShip("city", e.target.value)} /></div>
-              <div><Label>State / region *</Label><Input value={shipping.region} onChange={(e) => setShip("region", e.target.value)} /></div>
+              <div><Label>City *</Label><Input aria-label="City" value={shipping.city} onChange={(e) => setShip("city", e.target.value)} /></div>
+              <div><Label>State / region *</Label><Input aria-label="State or region" value={shipping.region} onChange={(e) => setShip("region", e.target.value)} /></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>Postal code *</Label><Input value={shipping.postal_code} onChange={(e) => setShip("postal_code", e.target.value)} /></div>
-              <div><Label>Country</Label><Input value={shipping.country ?? ""} onChange={(e) => setShip("country", e.target.value.toUpperCase())} placeholder="US" /></div>
+              <div><Label>Postal code *</Label><Input aria-label="Postal code" value={shipping.postal_code} onChange={(e) => setShip("postal_code", e.target.value)} /></div>
+              <div><Label>Country</Label><Input aria-label="Country" value={shipping.country ?? ""} onChange={(e) => setShip("country", e.target.value.toUpperCase())} placeholder="US" /></div>
             </div>
           </div>
         )}
@@ -251,6 +255,9 @@ export function PublicCheckout() {
             : "Place order"}
         </Button>
         {!paid && <p className="text-center text-xs text-muted-foreground">No payment needed — this order is free.</p>}
+        {paid && mockPay && !stripeEnabled && (
+          <p className="text-center text-xs text-muted-foreground">Demo checkout · no real charge</p>
+        )}
       </div>
     </PublicShell>
   );

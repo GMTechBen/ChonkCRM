@@ -529,7 +529,7 @@ export const api = {
     submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string; captcha_token?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
-  publicConfig: () => get<{ turnstile_sitekey: string }>("/public/config"),
+  publicConfig: () => get<{ turnstile_sitekey: string; stripe_publishable_key?: string; payment_mode?: string }>("/public/config"),
   publicContent: () => get<PublicContentSection[]>("/public/content"),
   publicContentItem: (slug: string) => get<PublicContentItem>(`/public/content/${encodeURIComponent(slug)}`),
   publicGiving: {

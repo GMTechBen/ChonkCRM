@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Gated Stripe card entry. Active only when VITE_STRIPE_PUBLISHABLE_KEY is set;
@@ -8,6 +9,24 @@ import { useEffect, useRef } from "react";
 
 const PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY as string | undefined;
 export const stripeEnabled = !!PK;
+
+// Payment processor the server is running ("stripe" | "mock" | "manual"). When
+// "mock", paid orders complete via a simulated processor (no real charge), so the
+// checkout can accept them without a Stripe publishable key. Memoized so repeated
+// hook uses share a single /public/config request.
+let paymentModePromise: Promise<string> | null = null;
+function loadPaymentMode(): Promise<string> {
+  if (!paymentModePromise) {
+    paymentModePromise = api.publicConfig().then((c) => c.payment_mode || "manual").catch(() => "manual");
+  }
+  return paymentModePromise;
+}
+
+export function usePaymentMode(): string {
+  const [mode, setMode] = useState("manual");
+  useEffect(() => { loadPaymentMode().then(setMode); }, []);
+  return mode;
+}
 
 declare global {
   interface Window { Stripe?: (pk: string) => any }

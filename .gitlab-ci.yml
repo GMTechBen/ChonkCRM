@@ -157,7 +157,9 @@ e2e:
     - for i in $(seq 1 30); do ./bin/goose -dir db/migrations postgres "$DSN" up && break; echo "waiting for postgres ($i)"; sleep 2; done
     - DATABASE_URL="$DSN" ./bin/migrate seed
     # Start the API against the fresh DB; MailHog absorbs any outbound mail.
-    - DATABASE_URL="$DSN" MAIL_ADAPTER=smtp SMTP_ADDR=mailhog:1025 PORT=8080 CORS_ORIGINS="http://localhost:5173,http://localhost:5174" ./bin/server >/tmp/api.log 2>&1 &
+    # PAY_ADAPTER=mock lets paid checkout complete (no real charge); the relaxed
+    # rate limits keep the many-requests-from-one-IP suite from tripping 429s.
+    - DATABASE_URL="$DSN" MAIL_ADAPTER=smtp SMTP_ADDR=mailhog:1025 PORT=8080 PAY_ADAPTER=mock RATE_LIMIT_PUBLIC_PER_MIN=100000 RATE_LIMIT_AUTH_PER_MIN=100000 RATE_LIMIT_LOGIN_PER_15MIN=100000 CORS_ORIGINS="http://localhost:5173,http://localhost:5174" ./bin/server >/tmp/api.log 2>&1 &
     - |
       for i in $(seq 1 60); do
         node -e "require('http').get('http://localhost:8080/docs',r=>process.exit(0)).on('error',()=>process.exit(1))" 2>/dev/null && { echo "api up"; break; }

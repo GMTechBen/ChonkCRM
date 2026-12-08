@@ -23,6 +23,14 @@ type window struct {
 	reset time.Time
 }
 
+// orDefault returns v when it's a positive limit, else the built-in default.
+func orDefault(v, def int) int {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
 func newRateLimiter(limit int, interval time.Duration) *rateLimiter {
 	return &rateLimiter{windows: map[string]*window{}, limit: limit, interval: interval}
 }

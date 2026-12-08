@@ -92,6 +92,15 @@ type Deps struct {
 	TurnstileSitekey string
 	StripePublishableKey string
 	StripeWebhookSecret string
+	// PaymentMode is the configured payment processor ("stripe" | "mock" | "manual").
+	// Surfaced via /public/config so the checkout UI knows whether it can take a
+	// (real or simulated) card payment without a Stripe publishable key.
+	PaymentMode string
+	// Per-IP rate limits (0 = use the built-in default). Configurable so CI/e2e,
+	// which drives many requests from one IP, can relax them.
+	RateLimitPublicPerMin  int
+	RateLimitAuthPerMin    int
+	RateLimitLoginPer15Min int
 	CORSOrigins []string
 
 	// loginLimiter throttles constituent login attempts per email (set in New).
@@ -106,9 +115,9 @@ type Deps struct {
 func New(d Deps) (http.Handler, huma.API) {
 	mux := http.NewServeMux()
 
-	// Per-email login throttle: 8 attempts / 15 min. Blunts credential stuffing
-	// against a single account even from rotating IPs. Captured by the login route.
-	d.loginLimiter = newRateLimiter(8, 15*time.Minute)
+	// Per-email login throttle: 8 attempts / 15 min (configurable). Blunts credential
+	// stuffing against a single account even from rotating IPs. Captured by the login route.
+	d.loginLimiter = newRateLimiter(orDefault(d.RateLimitLoginPer15Min, 8), 15*time.Minute)
 
 	// Real-time hub for live fundraising displays. Created here so it can both
 	// mount a raw SSE handler on the mux (Huma can't stream) and be referenced by
@@ -187,8 +196,8 @@ func New(d Deps) (http.Handler, huma.API) {
 	handler = auditMiddleware(d.DB, d.Log, handler)
 	handler = authMiddleware(d.Provider, d.APIKeys, handler)
 	handler = liveRateLimit(newRateLimiter(600, time.Minute), handler) // generous for gala venues (shared NAT)
-	handler = authRateLimit(newRateLimiter(20, time.Minute), handler)  // strict ceiling on /public/auth/*
-	handler = publicRateLimit(newRateLimiter(30, time.Minute), handler)
+	handler = authRateLimit(newRateLimiter(orDefault(d.RateLimitAuthPerMin, 20), time.Minute), handler)  // ceiling on /public/auth/*
+	handler = publicRateLimit(newRateLimiter(orDefault(d.RateLimitPublicPerMin, 30), time.Minute), handler)
 	handler = corsMiddleware(d.CORSOrigins, handler)
 	handler = withRequestLogging(d.Log, handler)
 	handler = securityHeaders(handler) // outermost: applies to every response, including errors
