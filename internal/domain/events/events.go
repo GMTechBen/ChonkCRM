@@ -211,13 +211,16 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (*Event, error
 	}
 	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
 	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	// images is NOT NULL ('{}' default) — a nil slice must go in as an empty array,
+	// not SQL NULL (explicit NULL bypasses the column default → 23502).
 	cover := nonEmpty(coverOf(in.Images))
+	images := nonNilStrs(in.Images)
 	var id string
 	err := s.db.QueryRow(ctx, `INSERT INTO events
 		(slug, title, event_type, description, chapter_id, capacity, has_waitlist, start_at, end_at, location, image_url, images)
 		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10,$11,$12) RETURNING id::text`,
 		in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
-		in.StartAt, in.EndAt, in.Location, cover, in.Images).Scan(&id)
+		in.StartAt, in.EndAt, in.Location, cover, images).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +251,9 @@ func (s *Service) UpdateEvent(ctx context.Context, id string, in EventInput) (*E
 	}
 	waitlist := in.HasWaitlist == nil || *in.HasWaitlist
 	// image_url stays in sync with the gallery: it's always images[0] (the cover).
+	// images is NOT NULL — normalize a nil slice to an empty array (see CreateEvent).
 	cover := nonEmpty(coverOf(in.Images))
+	images := nonNilStrs(in.Images)
 	tag, err := s.db.Exec(ctx, `UPDATE events SET
 		slug=$2, title=$3, event_type=$4, description=$5,
 		chapter_id=NULLIF($6,'')::uuid, capacity=$7, has_waitlist=$8,
@@ -256,7 +261,7 @@ func (s *Service) UpdateEvent(ctx context.Context, id string, in EventInput) (*E
 		image_url=$13, images=$14, updated_at=now()
 		WHERE id=$1`,
 		id, in.Slug, in.Title, in.EventType, in.Description, deref(in.ChapterID), in.Capacity, waitlist,
-		in.StartAt, in.EndAt, in.Location, in.Status, cover, in.Images)
+		in.StartAt, in.EndAt, in.Location, in.Status, cover, images)
 	if err != nil {
 		return nil, err
 	}
@@ -994,6 +999,15 @@ func nonEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// nonNilStrs returns s, or an empty (non-nil) slice when s is nil — so a missing
+// gallery is written as the array '{}' rather than SQL NULL into a NOT NULL column.
+func nonNilStrs(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 func maxZero(v int64) int64 {
 	if v < 0 {
