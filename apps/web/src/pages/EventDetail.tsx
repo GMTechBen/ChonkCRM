@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Trash2, Calendar } from "lucide-react";
+import { Trash2, Calendar, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, type EventItem } from "@/lib/api";
 import { DetailShell } from "@/components/DetailShell";
@@ -25,8 +25,9 @@ const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 const regStatus: Record<string, "success" | "warning" | "muted"> = {
   attended: "success", registered: "warning", waitlisted: "warning", cancelled: "muted", no_show: "muted",
 };
-const EVENT_TYPES = ["adoption", "clinic", "class", "fundraiser", "social", "volunteer_day", "event", "other"];
+const DEFAULT_EVENT_TYPES = ["adoption", "clinic", "class", "fundraiser", "social", "volunteer_day", "event", "other"];
 const EVENT_STATUSES = ["draft", "active", "cancelled", "completed"];
+const prettyType = (t: string) => t.replace(/_/g, " ");
 const toLocalInput = (iso?: string) => {
   if (!iso) return "";
   const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0");
@@ -39,6 +40,9 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 
 function EventEditForm({ e }: { e: EventItem }) {
   const qc = useQueryClient();
+  const orgSettings = useQuery({ queryKey: ["org-settings"], queryFn: api.admin.orgSettings });
+  const allTags = useQuery({ queryKey: ["tags"], queryFn: api.tags.list });
+  const eventTagOptions = (allTags.data ?? []).filter((t) => t.used_for === "event");
   const [title, setTitle] = useState(e.title);
   const [desc, setDesc] = useState(e.description ?? "");
   const [type, setType] = useState(e.event_type ?? "");
@@ -49,11 +53,14 @@ function EventEditForm({ e }: { e: EventItem }) {
   const [end, setEnd] = useState(toLocalInput(e.end_at));
   const [waitlist, setWaitlist] = useState(e.has_waitlist ?? true);
   const [images, setImages] = useState<string[]>(e.images ?? (e.image_url ? [e.image_url] : []));
+  const [tagIds, setTagIds] = useState<string[]>((e.tags ?? []).map((t) => t.id));
+  const toggleTag = (id: string) => setTagIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  const typeOptions = orgSettings.data?.event_types?.length ? orgSettings.data.event_types : DEFAULT_EVENT_TYPES;
   const save = useMutation({
     mutationFn: () => api.events.update(e.id, {
       title, slug: e.slug, description: desc || undefined, event_type: type || undefined, status,
       location: location || undefined, capacity: parseInt(capacity || "0", 10), has_waitlist: waitlist,
-      images,
+      images, tag_ids: tagIds,
       start_at: start ? new Date(start).toISOString() : undefined,
       end_at: end ? new Date(end).toISOString() : undefined,
     }),
@@ -71,10 +78,31 @@ function EventEditForm({ e }: { e: EventItem }) {
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5"><Label>Type</Label>
           <Select value={type} onValueChange={setType}><SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-            <SelectContent>{EVENT_TYPES.map((t) => <SelectItem key={t} value={t} className="capitalize">{t.replace("_", " ")}</SelectItem>)}</SelectContent></Select></div>
+            <SelectContent>{typeOptions.map((t) => <SelectItem key={t} value={t} className="capitalize">{prettyType(t)}</SelectItem>)}</SelectContent></Select></div>
         <div className="space-y-1.5"><Label>Status</Label>
           <Select value={status} onValueChange={setStatus}><SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{EVENT_STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent></Select></div>
+      </div>
+      <div className="space-y-1.5">
+        <Label>Tags</Label>
+        {eventTagOptions.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No event tags yet. Create tags with “Event” usage in Settings → Catalogs.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {eventTagOptions.map((t) => {
+              const on = tagIds.includes(t.id);
+              return (
+                <button key={t.id} type="button" onClick={() => toggleTag(t.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${on ? "border-transparent text-white" : "border-input bg-background text-muted-foreground hover:bg-muted"}`}
+                  style={on ? { background: t.color ?? "#8b5cf6" } : undefined}>
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: on ? "rgba(255,255,255,0.9)" : (t.color ?? "#8b5cf6") }} />
+                  {t.label}
+                  {on && <X className="h-3 w-3" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5"><Label>Starts</Label><Input type="datetime-local" value={start} onChange={(ev) => setStart(ev.target.value)} /></div>

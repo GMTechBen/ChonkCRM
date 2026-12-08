@@ -94,8 +94,11 @@ type Event struct {
 	Location    *string    `json:"location,omitempty"`
 	ImageUrl    *string    `json:"image_url,omitempty"`
 	Images      []string   `json:"images"`
-	Prices      []Price    `json:"prices,omitempty"`
-	Registered  int        `json:"registered"`
+	// Tags are the event's labels (rows in `tags` with used_for='event', linked via
+	// taggables). Always serialized as a non-nil array (empty = []).
+	Tags        []crmcore.Tag `json:"tags"`
+	Prices      []Price       `json:"prices,omitempty"`
+	Registered  int           `json:"registered"`
 	// Config carries the raw event config JSONB (holds registration_fields). Occurrences
 	// are the dated sessions for multi-day events (camps, class series). Both are loaded
 	// on detail/upcoming fetches, not on the plain admin list.
@@ -168,6 +171,9 @@ type EventInput struct {
 	ImageUrl    *string    `json:"image_url,omitempty"`
 	Images      []string   `json:"images,omitempty"`
 	Status      *string    `json:"status,omitempty" enum:"draft,active,cancelled,completed"`
+	// TagIDs, when non-nil, replaces the event's tags with exactly this set (empty
+	// array clears them; omitted = leave existing tags untouched).
+	TagIDs      []string   `json:"tag_ids,omitempty"`
 }
 
 // coverOf returns the first non-empty gallery URL (the cover) or "". Used to keep
@@ -215,6 +221,11 @@ func (s *Service) CreateEvent(ctx context.Context, in EventInput) (*Event, error
 	if err != nil {
 		return nil, err
 	}
+	if in.TagIDs != nil {
+		if err := s.syncTags(ctx, id, in.TagIDs); err != nil {
+			return nil, err
+		}
+	}
 	return s.GetEvent(ctx, id)
 }
 
@@ -251,6 +262,11 @@ func (s *Service) UpdateEvent(ctx context.Context, id string, in EventInput) (*E
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, ErrNotFound
+	}
+	if in.TagIDs != nil {
+		if err := s.syncTags(ctx, id, in.TagIDs); err != nil {
+			return nil, err
+		}
 	}
 	return s.GetEvent(ctx, id)
 }
@@ -289,6 +305,7 @@ func (s *Service) ListEvents(ctx context.Context, publicOnly bool) ([]Event, err
 		return nil, err
 	}
 	for i := range out {
+		_ = s.loadTags(ctx, &out[i])
 		out[i].Registered = s.registeredCount(ctx, out[i].ID)
 	}
 	return out, nil
@@ -323,6 +340,7 @@ func (s *Service) ListUpcoming(ctx context.Context) ([]Event, error) {
 		_ = s.loadPrices(ctx, &out[i])
 		_ = s.loadConfig(ctx, &out[i])
 		_ = s.loadOccurrences(ctx, &out[i])
+		_ = s.loadTags(ctx, &out[i])
 		out[i].Registered = s.registeredCount(ctx, out[i].ID)
 	}
 	return out, nil
@@ -354,6 +372,7 @@ func (s *Service) GetEvent(ctx context.Context, id string) (*Event, error) {
 	}
 	_ = s.loadConfig(ctx, e)
 	_ = s.loadOccurrences(ctx, e)
+	_ = s.loadTags(ctx, e)
 	e.Registered = s.registeredCount(ctx, e.ID)
 	return e, nil
 }
@@ -406,7 +425,48 @@ func scanEvent(row pgx.Row) (*Event, error) {
 	if e.Images == nil {
 		e.Images = []string{}
 	}
+	e.Tags = []crmcore.Tag{}
 	return &e, nil
+}
+
+// loadTags fills e.Tags with the event's active tags (rows in `tags` with
+// used_for='event', joined through taggables). e.Tags is always a non-nil slice.
+func (s *Service) loadTags(ctx context.Context, e *Event) error {
+	e.Tags = []crmcore.Tag{}
+	rows, err := s.db.Query(ctx, `SELECT t.id::text, t.name, t.label, t.parent_id::text, t.color, t.used_for
+		FROM tags t JOIN taggables tg ON tg.tag_id = t.id
+		WHERE tg.entity_type='event' AND tg.entity_id=$1::uuid AND t.is_active
+		ORDER BY t.label`, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t crmcore.Tag
+		if err := rows.Scan(&t.ID, &t.Name, &t.Label, &t.ParentID, &t.Color, &t.UsedFor); err != nil {
+			return err
+		}
+		e.Tags = append(e.Tags, t)
+	}
+	return rows.Err()
+}
+
+// syncTags sets an event's tags to exactly tagIDs: clears the existing taggables
+// for the event, then re-attaches each id via the generic crmcore tag linker.
+func (s *Service) syncTags(ctx context.Context, eventID string, tagIDs []string) error {
+	if _, err := s.db.Exec(ctx,
+		`DELETE FROM taggables WHERE entity_type='event' AND entity_id=$1::uuid`, eventID); err != nil {
+		return err
+	}
+	for _, id := range tagIDs {
+		if id == "" {
+			continue
+		}
+		if err := s.core.AttachTag(ctx, id, "event", eventID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------- Promo codes ----------

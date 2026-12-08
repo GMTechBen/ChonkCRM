@@ -489,17 +489,21 @@ type OrgSettings struct {
 	Timezone   string         `json:"timezone"`
 	Address    map[string]any `json:"address"`
 	RequireMFA bool           `json:"require_mfa"`
+	EventTypes []string       `json:"event_types"`
 }
 
 func (s *Service) GetOrg(ctx context.Context) (*OrgSettings, error) {
 	var o OrgSettings
-	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa FROM org_settings WHERE id`).
-		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA)
+	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa, event_types FROM org_settings WHERE id`).
+		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA, &o.EventTypes)
 	if err != nil {
 		return nil, err
 	}
 	if o.Address == nil {
 		o.Address = map[string]any{}
+	}
+	if o.EventTypes == nil {
+		o.EventTypes = []string{}
 	}
 	return &o, nil
 }
@@ -508,11 +512,13 @@ func (s *Service) UpdateOrg(ctx context.Context, in OrgSettings) (*OrgSettings, 
 	if in.Address == nil {
 		in.Address = map[string]any{}
 	}
+	// EventTypes nil = caller omitted it; preserve existing via COALESCE. An
+	// explicit empty slice would clear it (though the UI never sends one).
 	_, err := s.db.Exec(ctx, `UPDATE org_settings SET
 		org_name=COALESCE(NULLIF($1,''),org_name), brand_color=COALESCE(NULLIF($2,''),brand_color),
 		currency=COALESCE(NULLIF($3,''),currency), timezone=COALESCE(NULLIF($4,''),timezone),
-		address=$5, require_mfa=$6, updated_at=now() WHERE id`,
-		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA)
+		address=$5, require_mfa=$6, event_types=COALESCE($7, event_types), updated_at=now() WHERE id`,
+		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA, in.EventTypes)
 	if err != nil {
 		return nil, err
 	}

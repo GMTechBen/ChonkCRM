@@ -7,7 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { api, type EventItem, type VolunteerOpportunity } from "@/lib/api";
+import { api, type EventItem, type Tag, type VolunteerOpportunity } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { PublicNav } from "@/components/PublicNav";
 import { cn } from "@/lib/utils";
@@ -132,6 +132,7 @@ const MAX_CHIPS = 3;
 export function PublicCalendar() {
   const [month, setMonth] = useState(() => ym(new Date()));
   const [filter, setFilter] = useState<Filter>("all");
+  const [tagIds, setTagIds] = useState<string[]>([]);
 
   const events = useQuery({
     queryKey: ["public-events"],
@@ -146,14 +147,29 @@ export function PublicCalendar() {
 
   const loading = events.isLoading || volunteer.isLoading;
 
+  // Distinct event tags in use, for the tag filter row (tags apply to events only).
+  const allTags = useMemo(() => {
+    const m = new Map<string, Tag>();
+    for (const e of events.data ?? []) for (const t of e.tags ?? []) if (!m.has(t.id)) m.set(t.id, t);
+    return Array.from(m.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [events.data]);
+
+  const toggleTag = (id: string) =>
+    setTagIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+
   const items = useMemo(() => {
+    // Tag filter narrows the events (an event matches ANY selected tag); volunteer
+    // shifts carry no tags so they're left as-is.
+    const evs = tagIds.length
+      ? (events.data ?? []).filter((e) => (e.tags ?? []).some((t) => tagIds.includes(t.id)))
+      : events.data ?? [];
     const all = [
-      ...eventItems(events.data ?? []),
+      ...eventItems(evs),
       ...volunteerItems(volunteer.data ?? []),
     ];
     const kept = filter === "all" ? all : all.filter((i) => i.kind === filter);
     return kept.sort((a, b) => a.start.getTime() - b.start.getTime());
-  }, [events.data, volunteer.data, filter]);
+  }, [events.data, volunteer.data, filter, tagIds.join(",")]);
 
   // Bucket items by day-of-month for the visible month.
   const [yy, mm] = month.split("-").map(Number);
@@ -223,6 +239,37 @@ export function PublicCalendar() {
             </span>
           </div>
         </div>
+
+        {/* Tag filter row — narrows the events shown (volunteer shifts are untagged) */}
+        {allTags.length > 0 && filter !== "volunteer" && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-xs font-medium text-muted-foreground">Tags:</span>
+            {allTags.map((t) => {
+              const on = tagIds.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => toggleTag(t.id)}
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
+                    on
+                      ? t.color ? "border-transparent text-white" : "border-transparent bg-primary text-primary-foreground"
+                      : "border-border text-muted-foreground hover:bg-muted",
+                  )}
+                  style={on && t.color ? { backgroundColor: t.color } : undefined}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+            {tagIds.length > 0 && (
+              <button type="button" onClick={() => setTagIds([])} className="ml-1 text-xs font-medium text-muted-foreground underline-offset-2 hover:underline">
+                Clear
+              </button>
+            )}
+          </div>
+        )}
 
         <p className="mt-3 text-sm text-muted-foreground">
           {monthCount} thing{monthCount === 1 ? "" : "s"} this month

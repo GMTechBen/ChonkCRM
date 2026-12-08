@@ -163,8 +163,8 @@ export interface CheckoutResult {
   registrations?: { event_id: string; status: string }[];
 }
 export interface Occurrence { id: string; start_at: string; end_at?: string; capacity: number; location?: string }
-export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; image_url?: string; images?: string[]; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[] }
-export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; image_url: string; images: string[]; chapter_id: string; status: string }>;
+export interface EventItem { id: string; slug: string; title: string; event_type?: string; description?: string; status: string; capacity: number; registered: number; start_at?: string; end_at?: string; location?: string; image_url?: string; images?: string[]; chapter_id?: string; has_waitlist?: boolean; prices?: EventPrice[]; config?: { registration_fields?: FormField[] } & Record<string, unknown>; occurrences?: Occurrence[]; tags?: Tag[] }
+export type EventInput = Partial<{ slug: string; title: string; event_type: string; description: string; capacity: number; has_waitlist: boolean; start_at: string; end_at: string; location: string; image_url: string; images: string[]; chapter_id: string; status: string; tag_ids: string[] }>;
 export interface Registration { id: string; event_id: string; occurrence_id?: string; contact_id: string; contact_name?: string; status: string; role: string; amount_cents: number; answers?: Record<string, unknown>; checked_in_at?: string; created_at?: string }
 export interface GiftCard {
   id: string; code: string; initial_cents: number; balance_cents: number; currency: string;
@@ -358,7 +358,7 @@ export interface WebhookDetail { id: string; url: string; events: string[]; is_a
 export interface WebhookDelivery { event: string; status: string; attempts: number; response_code?: number }
 export interface ConnectorRun { status: string; detail: string; at: string }
 export interface ConnectorDetail { id: string; name: string; kind: string; config: Record<string, unknown>; is_active: boolean; runs: ConnectorRun[] }
-export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean }
+export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean; event_types?: string[] }
 export interface AuditEntry { action: string; entity_type: string; entity_id: string; actor: string; at: string }
 
 // ---- Community Hub: content + access ----

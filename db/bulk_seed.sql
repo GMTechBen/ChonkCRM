@@ -507,6 +507,33 @@ BEGIN
   RAISE NOTICE 'Bulk CHONK cat seed complete: % cats + % cat orgs across 11 clowders, 12 years of treats/memberships/adoption fairs/cuddle hours, grants, pledges, pipeline, comms, survey. Maximum chonk. 🐈', N, array_length(orgs,1);
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- Event tags (demo) — generic, filterable categories powering the public Events
+-- + Calendar tag filters and the admin event tagger. Uses the generic tags model
+-- (used_for='event', taggables.entity_type='event'). Idempotent: upserts the tags
+-- and re-attaches links (demo events get fresh ids on each reseed).
+-- ---------------------------------------------------------------------------
+INSERT INTO tags (name, label, color, used_for) VALUES
+  ('evt-family','Family-friendly','#0ea5e9','event'),
+  ('evt-youth','Youth','#7c3aed','event'),
+  ('evt-free','Free','#16a34a','event'),
+  ('evt-fundraiser','Fundraiser','#db2777','event')
+ON CONFLICT (name) DO UPDATE SET label=EXCLUDED.label, color=EXCLUDED.color, used_for='event', is_active=true;
+
+DELETE FROM taggables WHERE entity_type='event'
+  AND tag_id IN (SELECT id FROM tags WHERE name IN ('evt-family','evt-youth','evt-free','evt-fundraiser'));
+
+WITH ev AS (SELECT id, event_type FROM events WHERE is_public AND status='active')
+INSERT INTO taggables (tag_id, entity_type, entity_id)
+SELECT t.id, 'event', ev.id
+FROM ev JOIN tags t ON t.used_for='event' AND (
+       (t.name='evt-fundraiser' AND ev.event_type='fundraiser')
+    OR (t.name='evt-youth'      AND ev.event_type='class')
+    OR (t.name='evt-family'     AND ev.event_type IN ('class','social','event'))
+    OR (t.name='evt-free'       AND NOT EXISTS (SELECT 1 FROM event_prices p WHERE p.event_id=ev.id AND p.is_active))
+)
+ON CONFLICT DO NOTHING;
+
 SELECT 'cats'          AS entity, count(*) FROM contacts      WHERE source='bulkseed'
 UNION ALL SELECT 'orders',        count(*) FROM orders        WHERE source='bulkseed'
 UNION ALL SELECT 'memberships',   count(*) FROM memberships   WHERE source='bulkseed'

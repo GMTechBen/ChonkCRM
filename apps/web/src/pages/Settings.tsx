@@ -448,6 +448,19 @@ function OrganizationTab() {
     onSuccess: () => { toast.success("Settings saved"); qc.invalidateQueries({ queryKey: ["org-settings"] }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
+  const [newType, setNewType] = useState("");
+  const saveTypes = useMutation({
+    mutationFn: (types: string[]) => api.admin.saveOrgSettings({ ...f!, event_types: types }),
+    onSuccess: (_d, types) => { setF((p) => p && ({ ...p, event_types: types })); setNewType(""); qc.invalidateQueries({ queryKey: ["org-settings"] }); toast.success("Event types saved"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
+  });
+  const eventTypes = f?.event_types ?? [];
+  const addEventType = () => {
+    const norm = newType.trim().toLowerCase().replace(/\s+/g, "_");
+    if (!norm || eventTypes.includes(norm)) { setNewType(""); return; }
+    saveTypes.mutate([...eventTypes, norm]);
+  };
+  const removeEventType = (t: string) => saveTypes.mutate(eventTypes.filter((x) => x !== t));
   if (!f) return <div className="py-12 text-center text-muted-foreground">Loading…</div>;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -487,6 +500,29 @@ function OrganizationTab() {
             <label className="flex items-start gap-2 text-sm"><Checkbox checked={f.require_mfa} onCheckedChange={(v) => setF({ ...f, require_mfa: !!v })} /> <span>Require multi-factor authentication for all staff<br /><span className="text-xs text-muted-foreground">Users without MFA must enroll on next sign-in.</span></span></label>
             <p className="text-xs text-muted-foreground">Staff sessions use signed HS256 JWTs. Sign-ins are recorded in the audit log below.</p>
             <Button variant="outline" size="sm" onClick={() => save.mutate()} disabled={save.isPending}><Save className="h-4 w-4" /> Save security</Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Event types</CardTitle><CardDescription>Choices available in the event “Type” dropdown.</CardDescription></CardHeader>
+          <CardContent className="space-y-3">
+            {eventTypes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No event types yet. Add one below.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {eventTypes.map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs capitalize">
+                    {t.replace(/_/g, " ")}
+                    <button type="button" className="text-muted-foreground hover:text-foreground disabled:opacity-50" disabled={saveTypes.isPending} onClick={() => removeEventType(t)}><X className="h-3 w-3" /></button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Input value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="e.g. Fundraiser" className="h-8"
+                onKeyDown={(e) => { if (e.key === "Enter") addEventType(); }} />
+              <Button size="sm" disabled={!newType.trim() || saveTypes.isPending} onClick={addEventType}><Plus className="h-4 w-4" /> Add</Button>
+            </div>
           </CardContent>
         </Card>
 
@@ -604,14 +640,17 @@ function NamedCatalog({ title, description, queryKey, list, onCreate, onRename, 
   );
 }
 
+const TAG_USES = ["contact", "event"];
+
 function TagCatalog() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["cat-tags"], queryFn: api.tags.list });
   const [editing, setEditing] = useState<Tag | null>(null);
   const [addLabel, setAddLabel] = useState("");
+  const [addUse, setAddUse] = useState("contact");
   const inv = () => qc.invalidateQueries({ queryKey: ["cat-tags"] });
   const create = useMutation({
-    mutationFn: () => api.tags.create({ name: addLabel.trim().toLowerCase().replace(/\s+/g, "-"), label: addLabel.trim() }),
+    mutationFn: () => api.tags.create({ name: addLabel.trim().toLowerCase().replace(/\s+/g, "-"), label: addLabel.trim(), used_for: addUse }),
     onSuccess: () => { setAddLabel(""); inv(); qc.invalidateQueries({ queryKey: ["tags"] }); toast.success("Tag added"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Failed"),
   });
@@ -622,7 +661,7 @@ function TagCatalog() {
   });
   return (
     <Card>
-      <CardHeader className="pb-3"><CardTitle className="text-sm">Tags</CardTitle><CardDescription>Labels applied across records</CardDescription></CardHeader>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">Tags</CardTitle><CardDescription>Labels applied to contacts and events</CardDescription></CardHeader>
       <CardContent>
         <ul className="divide-y">
           {(q.data ?? []).map((t) => (
@@ -632,6 +671,10 @@ function TagCatalog() {
                   <input type="color" value={editing.color ?? "#8b5cf6"} onChange={(e) => setEditing({ ...editing, color: e.target.value })} className="h-8 w-8 shrink-0 rounded border" />
                   <Input value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} className="h-8" autoFocus
                     onKeyDown={(e) => { if (e.key === "Enter" && editing.label.trim()) rename.mutate(editing); if (e.key === "Escape") setEditing(null); }} />
+                  <Select value={editing.used_for ?? "contact"} onValueChange={(v) => setEditing({ ...editing, used_for: v })}>
+                    <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+                    <SelectContent>{TAG_USES.map((u) => <SelectItem key={u} value={u} className="capitalize">{u}</SelectItem>)}</SelectContent>
+                  </Select>
                   <Button size="icon" variant="ghost" className="h-8 w-8" disabled={rename.isPending} onClick={() => rename.mutate(editing)}><Check className="h-4 w-4" /></Button>
                   <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditing(null)}><X className="h-4 w-4" /></Button>
                 </>
@@ -639,6 +682,7 @@ function TagCatalog() {
                 <>
                   <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color ?? "#8b5cf6" }} />
                   <span className="flex-1 text-sm">{t.label}</span>
+                  <Badge variant="muted" className="capitalize">{t.used_for ?? "contact"}</Badge>
                   <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" onClick={() => setEditing(t)}><Pencil className="h-3.5 w-3.5" /></Button>
                 </>
               )}
@@ -649,6 +693,10 @@ function TagCatalog() {
         <div className="mt-3 flex gap-2">
           <Input value={addLabel} onChange={(e) => setAddLabel(e.target.value)} placeholder="New tag" className="h-8"
             onKeyDown={(e) => { if (e.key === "Enter" && addLabel.trim()) create.mutate(); }} />
+          <Select value={addUse} onValueChange={setAddUse}>
+            <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+            <SelectContent>{TAG_USES.map((u) => <SelectItem key={u} value={u} className="capitalize">{u}</SelectItem>)}</SelectContent>
+          </Select>
           <Button size="sm" disabled={!addLabel.trim() || create.isPending} onClick={() => create.mutate()}><Plus className="h-4 w-4" /> Add</Button>
         </div>
       </CardContent>

@@ -2,12 +2,13 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, List as ListIcon, MapPin, Search, X, ChevronLeft, ChevronRight, Users } from "lucide-react";
-import { api, money, type EventItem } from "@/lib/api";
+import { api, money, type EventItem, type Tag } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PublicNav } from "@/components/PublicNav";
+import { cn } from "@/lib/utils";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
@@ -25,6 +26,7 @@ export function PublicEvents() {
   const type = sp.get("type") ?? "";
   const chapter = sp.get("chapter") ?? "";
   const price = sp.get("price") ?? "";
+  const selectedTags = (sp.get("tags") ?? "").split(",").filter(Boolean);
 
   const events = useQuery({ queryKey: ["public-events"], queryFn: () => api.publicEvents.list() });
   const chapters = useQuery({ queryKey: ["public-chapters"], queryFn: () => api.chapters() });
@@ -32,13 +34,29 @@ export function PublicEvents() {
   const setParam = (k: string, v: string) =>
     setSp((prev) => { const n = new URLSearchParams(prev); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
 
+  const toggleTag = (id: string) =>
+    setSp((prev) => {
+      const cur = (prev.get("tags") ?? "").split(",").filter(Boolean);
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      const n = new URLSearchParams(prev);
+      if (next.length) n.set("tags", next.join(",")); else n.delete("tags");
+      return n;
+    }, { replace: true });
+
   const chapterName = (id?: string) => chapters.data?.find((c) => c.id === id)?.name;
-  const hasFilters = !!(q || type || chapter || price);
+  const hasFilters = !!(q || type || chapter || price || selectedTags.length);
 
   const types = useMemo(
     () => Array.from(new Set((events.data ?? []).map((e) => e.event_type).filter(Boolean))) as string[],
     [events.data],
   );
+
+  // Distinct event tags present across the loaded events (for the tag filter row).
+  const allTags = useMemo(() => {
+    const m = new Map<string, Tag>();
+    for (const e of events.data ?? []) for (const t of e.tags ?? []) if (!m.has(t.id)) m.set(t.id, t);
+    return Array.from(m.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [events.data]);
 
   const filtered = useMemo(() => {
     let list = events.data ?? [];
@@ -47,8 +65,10 @@ export function PublicEvents() {
     if (chapter) list = list.filter((e) => e.chapter_id === chapter);
     if (price === "free") list = list.filter((e) => !(e.prices && e.prices.length));
     if (price === "paid") list = list.filter((e) => e.prices && e.prices.length);
+    // Tag filter: an event matches if it carries ANY of the selected tags (OR).
+    if (selectedTags.length) list = list.filter((e) => (e.tags ?? []).some((t) => selectedTags.includes(t.id)));
     return list;
-  }, [events.data, q, type, chapter, price]);
+  }, [events.data, q, type, chapter, price, selectedTags.join(",")]);
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -91,7 +111,7 @@ export function PublicEvents() {
             </SelectContent>
           </Select>
           {hasFilters && (
-            <Button variant="ghost" size="sm" onClick={() => setSp((p) => { const n = new URLSearchParams(p); ["q", "type", "chapter", "price"].forEach((k) => n.delete(k)); return n; }, { replace: true })}>
+            <Button variant="ghost" size="sm" onClick={() => setSp((p) => { const n = new URLSearchParams(p); ["q", "type", "chapter", "price", "tags"].forEach((k) => n.delete(k)); return n; }, { replace: true })}>
               <X className="mr-1 h-3.5 w-3.5" /> Clear
             </Button>
           )}
@@ -100,6 +120,32 @@ export function PublicEvents() {
             <Button variant={view === "calendar" ? "secondary" : "ghost"} size="sm" onClick={() => setParam("view", "calendar")}><CalendarDays className="mr-1.5 h-4 w-4" /> Calendar</Button>
           </div>
         </div>
+
+        {/* Tag filter row — toggleable chips for every event tag in use */}
+        {allTags.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-xs font-medium text-muted-foreground">Tags:</span>
+            {allTags.map((t) => {
+              const on = selectedTags.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => toggleTag(t.id)}
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
+                    on
+                      ? t.color ? "border-transparent text-white" : "border-transparent bg-primary text-primary-foreground"
+                      : "border-border text-muted-foreground hover:bg-muted",
+                  )}
+                  style={on && t.color ? { backgroundColor: t.color } : undefined}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <p className="mt-3 text-sm text-muted-foreground">{filtered.length} event{filtered.length === 1 ? "" : "s"}{hasFilters ? " match your filters" : ""}</p>
 
