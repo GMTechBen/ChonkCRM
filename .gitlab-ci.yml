@@ -37,12 +37,15 @@ vet:
 
 sqlc-verify:
   stage: check
-  # The sqlc/sqlc image is distroless (no shell), so install the prebuilt binary
-  # in the golang image and fail if committed generated code is stale.
+  # The sqlc/sqlc image is distroless (no shell), so install the prebuilt binary in
+  # the golang image and fail if committed generated code is stale. Fetch from GitHub
+  # releases with retries — the downloads.sqlc.dev CDN has timed out in CI. (sqlc
+  # v1.31.1 is the last release that builds on Go 1.25, which this image pins.)
   variables:
     SQLC_VERSION: "1.31.1"
+    SQLC_URL: "https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz"
   script:
-    - wget -q "https://downloads.sqlc.dev/sqlc_${SQLC_VERSION}_linux_amd64.tar.gz" -O /tmp/sqlc.tgz
+    - for i in 1 2 3 4 5; do wget -q -O /tmp/sqlc.tgz "$SQLC_URL" && break || { echo "sqlc download attempt $i failed; retrying"; sleep 5; }; done
     - tar -xzf /tmp/sqlc.tgz -C /usr/local/bin sqlc
     - sqlc generate
     - git diff --exit-code -- internal/db || (echo "generated code is stale — run 'make sqlc' and commit"; exit 1)
