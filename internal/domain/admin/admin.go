@@ -490,12 +490,15 @@ type OrgSettings struct {
 	Address    map[string]any `json:"address"`
 	RequireMFA bool           `json:"require_mfa"`
 	EventTypes []string       `json:"event_types"`
+	// Modules is a sparse map of module-id -> enabled used by the Functionality
+	// Map. An absent key means enabled (default-on). nil on input = preserve.
+	Modules map[string]bool `json:"modules"`
 }
 
 func (s *Service) GetOrg(ctx context.Context) (*OrgSettings, error) {
 	var o OrgSettings
-	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa, event_types FROM org_settings WHERE id`).
-		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA, &o.EventTypes)
+	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa, event_types, modules FROM org_settings WHERE id`).
+		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA, &o.EventTypes, &o.Modules)
 	if err != nil {
 		return nil, err
 	}
@@ -504,6 +507,9 @@ func (s *Service) GetOrg(ctx context.Context) (*OrgSettings, error) {
 	}
 	if o.EventTypes == nil {
 		o.EventTypes = []string{}
+	}
+	if o.Modules == nil {
+		o.Modules = map[string]bool{}
 	}
 	return &o, nil
 }
@@ -514,11 +520,19 @@ func (s *Service) UpdateOrg(ctx context.Context, in OrgSettings) (*OrgSettings, 
 	}
 	// EventTypes nil = caller omitted it; preserve existing via COALESCE. An
 	// explicit empty slice would clear it (though the UI never sends one).
+	// Modules nil = caller omitted it; preserve existing via COALESCE. Passing an
+	// untyped nil yields SQL NULL (a nil map would encode as jsonb 'null' and
+	// clobber). An explicit (possibly empty) map replaces the stored overrides.
+	var modulesArg any
+	if in.Modules != nil {
+		modulesArg = in.Modules
+	}
 	_, err := s.db.Exec(ctx, `UPDATE org_settings SET
 		org_name=COALESCE(NULLIF($1,''),org_name), brand_color=COALESCE(NULLIF($2,''),brand_color),
 		currency=COALESCE(NULLIF($3,''),currency), timezone=COALESCE(NULLIF($4,''),timezone),
-		address=$5, require_mfa=$6, event_types=COALESCE($7, event_types), updated_at=now() WHERE id`,
-		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA, in.EventTypes)
+		address=$5, require_mfa=$6, event_types=COALESCE($7, event_types),
+		modules=COALESCE($8, modules), updated_at=now() WHERE id`,
+		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA, in.EventTypes, modulesArg)
 	if err != nil {
 		return nil, err
 	}

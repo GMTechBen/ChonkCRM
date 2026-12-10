@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, Link } from "react-router-dom";
 import "./index.css";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
@@ -63,6 +63,10 @@ import { AskAI } from "./pages/AskAI";
 import { Content } from "./pages/Content";
 import { Badges } from "./pages/Badges";
 import { Settings } from "./pages/Settings";
+import { FunctionalityMap } from "./pages/FunctionalityMap";
+import { Layout } from "@/components/Layout";
+import { api } from "./lib/api";
+import { isPathEnabled, moduleForPath } from "./lib/modules";
 import { UserDetail } from "./pages/settings/UserDetail";
 import { RoleDetail } from "./pages/settings/RoleDetail";
 import { TeamDetail } from "./pages/settings/TeamDetail";
@@ -79,7 +83,43 @@ applyTheme(getTheme());
 const queryClient = new QueryClient();
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  return token.get() ? <>{children}</> : <Navigate to="/login" replace />;
+  if (!token.get()) return <Navigate to="/login" replace />;
+  return <ModuleGate>{children}</ModuleGate>;
+}
+
+// ModuleGate blocks direct navigation to a route whose module the super-admin has
+// switched off on the Functionality Map. Unmapped/core routes always pass; while
+// settings load we render optimistically (modules default to on).
+function ModuleGate({ children }: { children: React.ReactNode }) {
+  const loc = useLocation();
+  const org = useQuery({ queryKey: ["org-settings"], queryFn: api.admin.orgSettings, staleTime: 60_000 });
+  if (org.data && !isPathEnabled(org.data.modules, loc.pathname)) {
+    return <ModuleDisabled path={loc.pathname} />;
+  }
+  return <>{children}</>;
+}
+
+function ModuleDisabled({ path }: { path: string }) {
+  const mod = moduleForPath(path);
+  return (
+    <Layout>
+      <div className="mx-auto max-w-md py-24 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="9" /><path d="M5 5l14 14" />
+          </svg>
+        </div>
+        <h1 className="text-lg font-semibold">{mod?.title ?? "This module"} is turned off</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          A super-admin has disabled this module for your organization. Your data is safe — it's just
+          hidden. Turn it back on from the Functionality Map.
+        </p>
+        <Link to="/settings/map" className="mt-5 inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+          Open Functionality Map
+        </Link>
+      </div>
+    </Layout>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
@@ -150,6 +190,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/content" element={<RequireAuth><Content /></RequireAuth>} />
           <Route path="/badges" element={<RequireAuth><Badges /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+          <Route path="/settings/map" element={<RequireAuth><FunctionalityMap /></RequireAuth>} />
           <Route path="/settings/users/:id" element={<RequireAuth><UserDetail /></RequireAuth>} />
           <Route path="/settings/roles/:id" element={<RequireAuth><RoleDetail /></RequireAuth>} />
           <Route path="/settings/teams/:id" element={<RequireAuth><TeamDetail /></RequireAuth>} />

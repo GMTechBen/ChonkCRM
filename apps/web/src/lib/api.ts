@@ -358,7 +358,7 @@ export interface WebhookDetail { id: string; url: string; events: string[]; is_a
 export interface WebhookDelivery { event: string; status: string; attempts: number; response_code?: number }
 export interface ConnectorRun { status: string; detail: string; at: string }
 export interface ConnectorDetail { id: string; name: string; kind: string; config: Record<string, unknown>; is_active: boolean; runs: ConnectorRun[] }
-export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean; event_types?: string[] }
+export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean; event_types?: string[]; modules?: Record<string, boolean> }
 export interface AuditEntry { action: string; entity_type: string; entity_id: string; actor: string; at: string }
 
 // ---- Community Hub: content + access ----

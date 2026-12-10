@@ -319,7 +319,10 @@ func registerSettings(api huma.API, d Deps) {
 	// ---- Org settings + audit ----
 	huma.Register(api, huma.Operation{OperationID: "get-org-settings", Method: http.MethodGet, Path: "/org-settings", Summary: "Get organization settings", Tags: []string{"settings"}, Security: sec()},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body admin.OrgSettings }, error) {
-			if err := adminOnly(ctx); err != nil {
+			// Readable by any authenticated staff: branding, currency, timezone, and
+			// the module toggles drive the shared app shell (sidebar + route gating).
+			// Writes (PUT) remain admin-only.
+			if _, err := requirePrincipal(ctx); err != nil {
 				return nil, err
 			}
 			o, err := d.Admin.GetOrg(ctx)

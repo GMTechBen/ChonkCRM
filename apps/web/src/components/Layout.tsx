@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, ListFilter, Heart, Calendar, HandHeart, Store,
-  Mail, Sparkles, Settings, Search, Menu, LogOut, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers, FileText, Gift, Radio,
+  Mail, Sparkles, Settings, Search, Menu, LogOut, IdCard, BarChart3, Filter, Moon, Sun, Award, CheckSquare, ShieldCheck, HandCoins, Briefcase, Target, ClipboardList, MapPin, Zap, Layers, FileText, Gift, Radio, Network,
 } from "lucide-react";
 import { api, token } from "@/lib/api";
+import { isPathEnabled } from "@/lib/modules";
 import { getTheme, toggleTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,13 @@ const groups: NavGroup[] = [
       { to: "/ask-ai", label: "Ask AI", icon: Sparkles },
     ],
   },
-  { heading: "Admin", items: [{ to: "/settings", label: "Settings", icon: Settings }] },
+  {
+    heading: "Admin",
+    items: [
+      { to: "/settings", label: "Settings", icon: Settings },
+      { to: "/settings/map", label: "Functionality Map", icon: Network },
+    ],
+  },
 ];
 
 function isActive(pathname: string, to: string) {
@@ -111,13 +118,20 @@ function isActive(pathname: string, to: string) {
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const loc = useLocation();
   const current = loc.pathname + loc.search;
+  // Hide nav for modules the super-admin has switched off. While settings load,
+  // modules is undefined and everything shows (default-on) — no flicker of hiding.
+  const org = useQuery({ queryKey: ["org-settings"], queryFn: api.admin.orgSettings, staleTime: 60_000 });
+  const mods = org.data?.modules;
   return (
     <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
-      {groups.map((g) => (
+      {groups.map((g) => {
+        const items = g.items.filter((n) => isPathEnabled(mods, n.to));
+        if (items.length === 0) return null;
+        return (
         <div key={g.heading}>
           <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.heading}</p>
           <div className="space-y-0.5">
-            {g.items.map((n) => {
+            {items.map((n) => {
               const active = isActive(loc.pathname, n.to);
               return (
                 <div key={n.to}>
@@ -151,7 +165,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             })}
           </div>
         </div>
-      ))}
+        );
+      })}
     </nav>
   );
 }
