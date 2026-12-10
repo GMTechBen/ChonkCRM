@@ -872,6 +872,7 @@ type OrgSetting struct {
 	RequireMfa bool               `json:"require_mfa"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 	EventTypes []string           `json:"event_types"`
+	Modules    []byte             `json:"modules"`
 }
 
 type P2pPage struct {
