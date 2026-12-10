@@ -42,5 +42,7 @@ test("guest bids, leads, then is outbid", async ({ page }) => {
   });
   expect(resp.ok()).toBeTruthy();
 
-  await expect(page.getByText(/outbid/i)).toBeVisible({ timeout: 15000 });
+  // Match the status line ("You've been outbid — bid again!"), not the always-present
+  // helper text ("We'll text you if you're outbid.") — /outbid/i matches both.
+  await expect(page.getByText(/been outbid/i)).toBeVisible({ timeout: 15000 });
 });
