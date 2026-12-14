@@ -29,7 +29,10 @@ body {
 .accent-grad { background-image: linear-gradient(135deg, var(--accent), var(--accent-strong)); }
 
 .card {
-  background: #ffffff;   /* solid white containers on the cream page */
+  background-color: #ffffff;   /* solid white containers on the cream page.
+    Use background-color (not the `background` shorthand) so .card doesn't reset
+    background-image to none — .accent-grad layers its gradient on top (e.g. the
+    community-level widget), which the shorthand would otherwise wipe. */
   backdrop-filter: blur(6px);
   border: 1px solid rgba(226,232,240,0.9);
   border-radius: 1rem;
