@@ -20,9 +20,9 @@ Everything you need to log in and poke at the live deployment. **Dev/test enviro
 
 | Field | Value |
 |-------|-------|
-| Email | `admin@chonk.local` |
-| Password | `REDACTED` |
-| Role | Administrator (full `*` permissions) |
+| Email | `demo@chonk.local` |
+| Password | `demo12345` |
+| Role | Demo — create/edit across modules; no admin hub or superuser |
 
 The admin account and 11 Chonk chapters are seeded. For more clickable sample data (contacts, donations, events, etc.), load the demo dataset — see [Loading demo data](#loading-demo-data).
 

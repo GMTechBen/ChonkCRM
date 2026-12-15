@@ -8,7 +8,7 @@ Built for Chonk Cat Collective; designed so any nonprofit can self-host it on an
 Postgres and any container host.
 
 > 🚀 **Try the live demo** — admin at <https://app.chonkcrm.com>, member portal at
-> <https://my.chonkcrm.com>. Log in with `admin@chonk.local` / `REDACTED`.
+> <https://my.chonkcrm.com>. Log in with `demo@chonk.local` / `demo12345`.
 > It's a shared, resettable sandbox — **don't enter real personal data.** Full URLs and
 > credentials: **[ONBOARDING.md](ONBOARDING.md)**.
 

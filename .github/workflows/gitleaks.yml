@@ -1,0 +1,21 @@
+name: gitleaks
+# Server-side secret scan on every push/PR — backstop to the local pre-commit hook.
+# Runs the OSS gitleaks binary directly (no license gate, works on private + public).
+on:
+  push:
+  pull_request:
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so a secret committed-then-removed is still caught
+      - name: Install gitleaks
+        run: |
+          VERSION=8.30.1
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          sudo mv gitleaks /usr/local/bin/
+      - name: Scan full history
+        run: gitleaks detect --source . --redact --no-banner --log-opts="--all"

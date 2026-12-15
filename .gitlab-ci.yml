@@ -35,6 +35,18 @@ vet:
     - go mod download
     - go vet ./...
 
+gitleaks:
+  stage: check
+  # Full-history secret scan — backstop to the local pre-commit hook. Uses the
+  # default golang:1.25-alpine image (git from before_script); fetches the OSS binary.
+  variables:
+    GIT_DEPTH: 0 # full clone so history is scanned, not just the shallow tip
+    GITLEAKS_VERSION: "8.30.1"
+  script:
+    - wget -q -O /tmp/gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+    - tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks
+    - gitleaks detect --source . --redact --no-banner --log-opts="--all"
+
 sqlc-verify:
   stage: check
   # The sqlc/sqlc image is distroless (no shell), so install the prebuilt binary in
