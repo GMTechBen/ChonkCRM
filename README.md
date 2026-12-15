@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/chonk.png" alt="Chonk the cat" width="160">
+</p>
+
 # Chonk
 
 A modern, open-source CRM — the successor to CiviCRM. API-first, AI-agent-accessible (MCP),
