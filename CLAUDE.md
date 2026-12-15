@@ -119,12 +119,11 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
 - **Frontend deps**: install via editing `apps/web/package.json` + `rm -rf
   node_modules package-lock.json && npm install` — incremental `npm install <pkg>`
   hit an arborist "Cannot read properties of null (matches)" bug.
-- **git push**: if SSH :22 to gitlab.com times out, push over 443:
-  `GIT_SSH_COMMAND="ssh -i REDACTED -o IdentitiesOnly=yes -o HostName=REDACTED -o Port=443" git push origin main`
-- Remotes: `origin` = GitLab (`REDACTED`, SSH alias
-  `gitlab.com-gmtech`) for CI/CD + deploys; `github` = public mirror
-  (`github.com/GMTechBen/ChonkCRM`). Push to both. Go module path:
-  `gitlab.com/gmtech1/chonk` (unchanged — a rename would touch every import).
+- **Repos:** the public mirror is `github.com/GMTechBen/ChonkCRM` (issues · PRs ·
+  discussions). **No CI/deploy pipelines run on GitHub** — build, CI/CD, and deploys all
+  run on a separate private GitLab mirror. Go module path stays `gitlab.com/gmtech1/chonk`
+  (a rename would touch every import). Maintainer-only remote/SSH details live in the
+  gitignored `CLAUDE.local.md`.
 
 ## Auth / RBAC
 - Staff JWT (HS256) + MFA + Google OAuth; constituents (portal) are a separate

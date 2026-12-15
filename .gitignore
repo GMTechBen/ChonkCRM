@@ -30,3 +30,6 @@ e2e/test-results/
 e2e/playwright-report/
 e2e/.auth/
 apps/web/tsconfig.tsbuildinfo
+
+# Maintainer-only notes (not for the public mirror)
+CLAUDE.local.md
