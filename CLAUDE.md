@@ -56,7 +56,7 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
 - Full stack: `docker compose --env-file .env -f deploy/docker-compose.yml up -d`
   - Postgres host port **5455** (5432/5433 taken). API :8080 (`/docs`). MailHog
     :8025. MinIO :9001.
-- Seed admin + 11 chapters: `migrate seed` → `admin@chonk.local` / `REDACTED`.
+- Seed admin + 11 chapters: `migrate seed` (prints the generated admin password; set `SEED_ADMIN_PASSWORD` to pin it).
 - **Demo data** (for clicking around): `docker exec -i chonk-postgres-1 psql -U
   chonk -d chonk < db/bulk_seed.sql` (idempotent; wipes+rebuilds `source='bulkseed'` —
   ~5,000 cats w/ ~12yr history). Canonical seed; also run on the deployed DB.

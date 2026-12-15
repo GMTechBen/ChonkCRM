@@ -15,9 +15,9 @@ Thanks for helping build an open, modern successor to CiviCRM. This guide covers
 
 ## Trying it before you file anything
 
-- **Public demo** — click around in seconds: admin at <https://chonk-web.pages.dev>,
-  member portal at <https://chonk-portal.pages.dev>. Login `admin@chonk.local` /
-  `REDACTED`. **This is a shared, resettable sandbox — never enter real personal data.**
+- **Public demo** — click around in seconds: admin at <https://app.chonkcrm.com>,
+  member portal at <https://my.chonkcrm.com>. Login `demo@chonk.local` /
+  `demo12345`. **This is a shared, resettable sandbox — never enter real personal data.**
 - **Run it locally** — `make up && make seed`, then open <http://localhost:8080/docs>.
   Full steps in the [README](README.md) and [ONBOARDING.md](ONBOARDING.md).
 

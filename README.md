@@ -35,11 +35,11 @@ Then open:
 - Liveness: http://localhost:8080/healthz — Readiness: http://localhost:8080/readyz
 - MailHog: http://localhost:8025 — MinIO console: http://localhost:9001
 
-Log in with the seeded admin: `admin@chonk.local` / `REDACTED`
+Log in as the admin `make seed` creates — its password is printed in the seed output (set `SEED_ADMIN_PASSWORD` to choose your own)
 
 ```bash
 curl -s -XPOST localhost:8080/auth/login -H 'content-type: application/json' \
-  -d '{"email":"admin@chonk.local","password":"REDACTED"}'
+  -d '{"email":"admin@chonk.local","password":"<your-seed-admin-password>"}'
 ```
 
 ### Web admin (SPA)

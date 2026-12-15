@@ -6,21 +6,21 @@ import (
 )
 
 func TestPasswordHashAndCheck(t *testing.T) {
-	hash, err := HashPassword("REDACTED")
+	hash, err := HashPassword("test-password-123")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hash == "REDACTED" {
+	if hash == "test-password-123" {
 		t.Fatal("password stored in plaintext")
 	}
-	if !CheckPassword(hash, "REDACTED") {
+	if !CheckPassword(hash, "test-password-123") {
 		t.Error("correct password should verify")
 	}
 	if CheckPassword(hash, "wrong") {
 		t.Error("wrong password must not verify")
 	}
 	// Same plaintext hashed twice yields different hashes (salted).
-	hash2, _ := HashPassword("REDACTED")
+	hash2, _ := HashPassword("test-password-123")
 	if hash == hash2 {
 		t.Error("hashes should be salted (differ per call)")
 	}

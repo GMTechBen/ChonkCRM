@@ -170,7 +170,7 @@ e2e:
     - chmod +x bin/*
     # goose up is idempotent, so retrying it doubles as a DB-readiness wait.
     - for i in $(seq 1 30); do ./bin/goose -dir db/migrations postgres "$DSN" up && break; echo "waiting for postgres ($i)"; sleep 2; done
-    - DATABASE_URL="$DSN" ./bin/migrate seed
+    - DATABASE_URL="$DSN" SEED_ADMIN_PASSWORD=e2e-local-pw ./bin/migrate seed
     # Start the API against the fresh DB; MailHog absorbs any outbound mail.
     # PAY_ADAPTER=mock lets paid checkout complete (no real charge); the relaxed
     # rate limits keep the many-requests-from-one-IP suite from tripping 429s.

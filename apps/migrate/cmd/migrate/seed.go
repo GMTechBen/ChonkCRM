@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
+	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -47,10 +50,21 @@ var permissions = []string{
 }
 
 const (
-	adminEmail    = "admin@chonk.local"
-	adminPassword = "REDACTED" // dev only
-	adminRole     = "Administrator"
+	adminEmail = "admin@chonk.local"
+	adminRole  = "Administrator"
 )
+
+// adminSeedPassword returns the admin password to seed: SEED_ADMIN_PASSWORD if set,
+// otherwise a freshly generated random one (printed once after seeding). No
+// superuser password is hardcoded anywhere.
+func adminSeedPassword() (pw string, generated bool) {
+	if pw = os.Getenv("SEED_ADMIN_PASSWORD"); pw != "" {
+		return pw, false
+	}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b), true
+}
 
 func seed(ctx context.Context, db *pgxpool.Pool) error {
 	// Chapters
@@ -85,7 +99,8 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 		return fmt.Errorf("grant admin perm: %w", err)
 	}
 
-	// Admin user
+	// Admin user — password from SEED_ADMIN_PASSWORD or a generated random one.
+	adminPassword, adminPasswordGenerated := adminSeedPassword()
 	hash, err := auth.HashPassword(adminPassword)
 	if err != nil {
 		return err
@@ -166,7 +181,10 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 		}
 	}
 
-	fmt.Printf("seed complete: %d chapters, admin=%s / %s, role=%s\n",
-		len(chapters), adminEmail, adminPassword, adminRole)
+	fmt.Printf("seed complete: %d chapters, admin=%s, role=%s\n",
+		len(chapters), adminEmail, adminRole)
+	if adminPasswordGenerated {
+		fmt.Printf("  generated admin password: %s\n  (set SEED_ADMIN_PASSWORD to choose your own)\n", adminPassword)
+	}
 	return nil
 }

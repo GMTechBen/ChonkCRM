@@ -15,7 +15,7 @@ set -uo pipefail
 API="${API:-https://chonk-api.fly.dev}"
 WEB_ORIGIN="${WEB_ORIGIN:-https://chonk-web.pages.dev}"
 EMAIL="${ADMIN_EMAIL:-admin@chonk.local}"
-PASS="${ADMIN_PASS:-REDACTED}"
+PASS="${ADMIN_PASS:?set ADMIN_PASS to the deployed admin password}"
 ok=0; bad=0
 good() { printf "  \033[32mPASS\033[0m %s\n" "$1"; ok=$((ok+1)); }
 fail() { printf "  \033[31mFAIL\033[0m %s\n" "$1"; bad=$((bad+1)); }

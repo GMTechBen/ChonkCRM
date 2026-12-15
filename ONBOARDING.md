@@ -48,7 +48,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d
 ```
 
 - Postgres on host port **5455**, API on **:8080** (`/docs`), MailHog on **:8025**, MinIO on **:9001**.
-- Seed admin + 11 chapters: `migrate seed` → `admin@chonk.local` / `REDACTED`.
+- Seed admin + 11 chapters: `migrate seed` (prints the generated admin password; set `SEED_ADMIN_PASSWORD` to pin it).
 - Admin UI dev server: `cd apps/web && npx vite --port 5173 --strictPort` (calls the API at `VITE_API_URL`, default `http://localhost:8080`).
 
 ### Loading demo data

@@ -10,7 +10,7 @@ set -uo pipefail
 
 API="${API:-http://localhost:8080}"
 EMAIL="${ADMIN_EMAIL:-admin@chonk.local}"
-PASS="${ADMIN_PASS:-REDACTED}"
+PASS="${ADMIN_PASS:?set ADMIN_PASS to the deployed admin password}"
 PG="docker exec chonk-postgres-1 psql -U chonk -d chonk -tAc"
 ok=0; bad=0
 say()  { printf "  %s\n" "$1"; }

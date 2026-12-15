@@ -5,7 +5,7 @@ import { request, type APIRequestContext } from "@playwright/test";
 export const API = process.env.VITE_API_URL || "http://localhost:8080";
 
 // The seeded staff admin (created by `migrate seed`). Present in every fresh DB.
-export const ADMIN = { email: "admin@chonk.local", password: "REDACTED" };
+export const ADMIN = { email: "admin@chonk.local", password: "e2e-local-pw" };
 
 // Log in via the REST API and return a bearer token. Used by tests that need to
 // set up or tear down fixtures directly (rather than clicking through the UI), so

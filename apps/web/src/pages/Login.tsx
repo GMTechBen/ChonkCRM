@@ -9,8 +9,8 @@ import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 
 export function Login() {
   const nav = useNavigate();
-  const [email, setEmail] = useState("admin@chonk.local");
-  const [password, setPassword] = useState("REDACTED");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
