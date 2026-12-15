@@ -7,8 +7,8 @@ memberships, volunteer/education/camp/trail-day management, and a merch storefro
 Built for Chonk Cat Collective; designed so any nonprofit can self-host it on any
 Postgres and any container host.
 
-> 🚀 **Try the live demo** — admin at <https://chonk-web.pages.dev>, member portal at
-> <https://chonk-portal.pages.dev>. Log in with `admin@chonk.local` / `REDACTED`.
+> 🚀 **Try the live demo** — admin at <https://app.chonkcrm.com>, member portal at
+> <https://my.chonkcrm.com>. Log in with `admin@chonk.local` / `REDACTED`.
 > It's a shared, resettable sandbox — **don't enter real personal data.** Full URLs and
 > credentials: **[ONBOARDING.md](ONBOARDING.md)**.
 
