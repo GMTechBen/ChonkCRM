@@ -112,8 +112,8 @@ Notes:
 - Real processor fees are captured per charge (`fee_cents` / `net_cents`).
 - Verify inert: `curl -XPOST https://<api-app>.fly.dev/webhooks/stripe` → 503.
 
-## 6. CI/CD (GitLab → manual deploy on green `main`)
-Set these masked CI/CD variables (Settings → CI/CD → Variables):
+## 6. CI/CD (manual deploy on green `main`)
+Set these masked CI/CD variables in your CI/CD settings:
 
 | Variable | What |
 |---|---|

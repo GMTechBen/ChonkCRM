@@ -119,11 +119,9 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
 - **Frontend deps**: install via editing `apps/web/package.json` + `rm -rf
   node_modules package-lock.json && npm install` — incremental `npm install <pkg>`
   hit an arborist "Cannot read properties of null (matches)" bug.
-- **Repos:** the public mirror is `github.com/GMTechBen/ChonkCRM` (issues · PRs ·
-  discussions). **No CI/deploy pipelines run on GitHub** — build, CI/CD, and deploys all
-  run on a separate private GitLab mirror. Go module path stays `gitlab.com/gmtech1/chonk`
-  (a rename would touch every import). Maintainer-only remote/SSH details live in the
-  gitignored `CLAUDE.local.md`.
+- **Repo:** `github.com/GMTechBen/ChonkCRM` (issues · PRs · discussions). The Go module
+  path is `gitlab.com/gmtech1/chonk` — historical, kept to avoid rewriting every import.
+  Maintainer-only remote/deploy/push details live in the gitignored `CLAUDE.local.md`.
 
 ## Auth / RBAC
 - Staff JWT (HS256) + MFA + Google OAuth; constituents (portal) are a separate

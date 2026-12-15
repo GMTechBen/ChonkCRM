@@ -1,8 +1,3 @@
-<!--
-  Heads up: the GitHub repo is a read-only mirror of GitLab. GitHub PRs can't be merged here
-  directly — a maintainer carries the change into GitLab. See CONTRIBUTING.md.
--->
-
 ## What & why
 
 <!-- What does this change and what problem does it solve? Link the issue: Closes #123 -->

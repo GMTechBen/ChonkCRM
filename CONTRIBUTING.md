@@ -5,12 +5,8 @@ Thanks for helping build an open, modern successor to CiviCRM. This guide covers
 
 ## Where things live
 
-- **Code & community:** **GitHub** — `github.com/GMTechBen/ChonkCRM`. File bugs, feature
-  requests, and pull requests here.
-
-> The GitHub repo is a **read-only mirror** of the GitLab source, so code history flows
-> GitLab → GitHub. You can still open issues and discussions on GitHub freely. For code
-> contributions, see [Submitting changes](#submitting-changes) below.
+Chonk lives on **GitHub** — `github.com/GMTechBen/ChonkCRM`. File bugs, request features,
+open discussions, and send pull requests there.
 
 ## Trying it before you file anything
 
@@ -42,14 +38,8 @@ tracked **Feature request** issue. This keeps brainstorming out of the bug queue
 
 ## Submitting changes
 
-Because GitHub is a mirror, there are two paths:
-
-- **Preferred:** request access to GitLab and open a **Merge Request** there against `main`.
-- **No GitLab access?** Open a PR on the GitHub mirror or attach a patch to your issue, and
-  a maintainer will carry it over. (The mirror's `main` is overwritten on each sync, so
-  GitHub PRs can't be merged directly on GitHub.)
-
-Before you start non-trivial work, open an issue so we can agree on the approach.
+Fork the repo, create a feature branch, and open a **pull request** against `main`.
+Before you start non-trivial work, open an issue so we can agree on the approach first.
 
 ### Ground rules (from [CLAUDE.md](CLAUDE.md))
 

@@ -10,7 +10,7 @@ attackers how to exploit live self-hosted instances before operators can patch.
 
 Instead, report privately through either channel:
 
-1. **GitHub private vulnerability reporting** (preferred) — on the GitHub mirror, go to
+1. **GitHub private vulnerability reporting** (preferred) — on the GitHub repo, go to
    the **Security** tab → **Report a vulnerability**. This opens a private advisory only
    you and the maintainers can see.
 2. **Email** — `security@gmtech.com`. Encrypt if you can; include enough detail to
