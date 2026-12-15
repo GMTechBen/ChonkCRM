@@ -1,6 +1,6 @@
-<img src=".github/chonk.png" alt="Chonk the cat" width="150" align="right">
-
 # Chonk
+
+<img src=".github/chonk.png" alt="Chonk the cat" width="150" align="right">
 
 A modern, open-source CRM — the successor to CiviCRM. API-first, AI-agent-accessible (MCP),
 webhook- and connector-driven, fully documented. Handles nonprofit fundraising, events,
