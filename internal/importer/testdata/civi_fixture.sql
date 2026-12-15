@@ -40,7 +40,7 @@ INSERT INTO civicrm_contact VALUES
 INSERT INTO civicrm_email VALUES
   (1,1,'terry@example.org',1,0,0),
   (2,2,'morgan@example.org',1,1,0),
-  (3,3,'info@cascadetrails.org',1,0,0);
+  (3,3,'info@example.org',1,0,0);
 
 INSERT INTO civicrm_phone VALUES (1,1,'509-555-1000',1);
 
