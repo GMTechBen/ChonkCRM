@@ -5,9 +5,8 @@ Thanks for helping build an open, modern successor to CiviCRM. This guide covers
 
 ## Where things live
 
-- **Code (primary):** GitLab — `gitlab.com/gmtech1/chonkcrm`. CI/CD and deploys run here.
-- **Community (issues, discussions, mirror):** GitHub — `github.com/gmtech/chonk`.
-  File bugs and feature requests here, where most contributors are.
+- **Code & community:** **GitHub** — `github.com/GMTechBen/ChonkCRM`. File bugs, feature
+  requests, and pull requests here.
 
 > The GitHub repo is a **read-only mirror** of the GitLab source, so code history flows
 > GitLab → GitHub. You can still open issues and discussions on GitHub freely. For code

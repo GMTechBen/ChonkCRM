@@ -121,8 +121,10 @@ deploy/                # docker-compose.yml, CUTOVER.md, ai.env.example
   hit an arborist "Cannot read properties of null (matches)" bug.
 - **git push**: if SSH :22 to gitlab.com times out, push over 443:
   `GIT_SSH_COMMAND="ssh -i REDACTED -o IdentitiesOnly=yes -o HostName=REDACTED -o Port=443" git push origin main`
-- Remote: `REDACTED` (SSH alias `gitlab.com-gmtech`,
-  key `REDACTED`). Module: `gitlab.com/gmtech1/chonk`.
+- Remotes: `origin` = GitLab (`REDACTED`, SSH alias
+  `gitlab.com-gmtech`) for CI/CD + deploys; `github` = public mirror
+  (`github.com/GMTechBen/ChonkCRM`). Push to both. Go module path:
+  `gitlab.com/gmtech1/chonk` (unchanged — a rename would touch every import).
 
 ## Auth / RBAC
 - Staff JWT (HS256) + MFA + Google OAuth; constituents (portal) are a separate

@@ -78,12 +78,12 @@ Contributor guide (conventions, migration/sqlc workflow, gotchas): [`CLAUDE.md`]
 
 ## Community, bugs & feature requests
 
-Code lives on GitLab (`gitlab.com/gmtech1/chonkcrm`); community happens on the **GitHub
-mirror** (`github.com/gmtech/chonk`), where most contributors are.
+Code and community live on **GitHub** (`github.com/GMTechBen/ChonkCRM`) — open issues and
+discussions there.
 
-- 🐛 **Found a bug?** Open a [bug report](https://github.com/gmtech/chonk/issues/new/choose).
+- 🐛 **Found a bug?** Open a [bug report](https://github.com/GMTechBen/ChonkCRM/issues/new/choose).
   Include your commit SHA and how you're running it.
-- ✨ **Have an idea?** Start a [Discussion](https://github.com/gmtech/chonk/discussions).
+- ✨ **Have an idea?** Start a [Discussion](https://github.com/GMTechBen/ChonkCRM/discussions).
   Scoped ideas graduate into tracked feature requests.
 - 🔒 **Security issue?** **Don't** open a public issue — see [SECURITY.md](SECURITY.md).
 - 🤝 **Want to contribute code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
