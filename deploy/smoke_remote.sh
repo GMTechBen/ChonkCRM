@@ -8,12 +8,12 @@
 # public wildcard), auth enforcement, OpenAPI docs, and that the reporting surface
 # returns real multi-year data.
 #
-#   API=https://chonk-api.fly.dev ./deploy/smoke_remote.sh
+#   API=https://api.chonkcrm.com ./deploy/smoke_remote.sh
 #   (defaults to the live API below; override ADMIN_EMAIL/ADMIN_PASS as needed)
 set -uo pipefail
 
-API="${API:-https://chonk-api.fly.dev}"
-WEB_ORIGIN="${WEB_ORIGIN:-https://chonk-web.pages.dev}"
+API="${API:-https://api.chonkcrm.com}"
+WEB_ORIGIN="${WEB_ORIGIN:-https://app.chonkcrm.com}"
 EMAIL="${ADMIN_EMAIL:-admin@chonk.local}"
 PASS="${ADMIN_PASS:?set ADMIN_PASS to the deployed admin password}"
 ok=0; bad=0

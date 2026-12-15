@@ -6,11 +6,11 @@ Everything you need to log in and poke at the live deployment. **Dev/test enviro
 
 | What | URL |
 |------|-----|
-| **Admin UI** (staff CRM) | https://chonk-web.pages.dev |
-| **Member Portal** (constituents) | https://chonk-portal.pages.dev |
-| **API** | https://chonk-api.fly.dev |
-| **API docs** (OpenAPI/Swagger) | https://chonk-api.fly.dev/docs |
-| **Health check** | https://chonk-api.fly.dev/healthz |
+| **Admin UI** (staff CRM) | https://app.chonkcrm.com |
+| **Member Portal** (constituents) | https://my.chonkcrm.com |
+| **API** | https://api.chonkcrm.com |
+| **API docs** (OpenAPI/Swagger) | https://api.chonkcrm.com/docs |
+| **Health check** | https://api.chonkcrm.com/healthz |
 
 > ⏱️ The API scales to zero when idle, so the **first request after a quiet spell takes ~2s to wake**. After that it's fast.
 

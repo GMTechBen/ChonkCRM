@@ -68,8 +68,8 @@ cd apps/portal && VITE_API_URL="https://<api-app>.fly.dev" npm ci && npm run bui
 ## 5. Wire origins + Turnstile
 ```sh
 flyctl secrets set --app <api-app> \
-  CORS_ORIGINS="https://chonk-web.pages.dev,https://chonk-portal.pages.dev" \
-  PORTAL_BASE_URL="https://chonk-portal.pages.dev"
+  CORS_ORIGINS="https://app.chonkcrm.com,https://my.chonkcrm.com" \
+  PORTAL_BASE_URL="https://my.chonkcrm.com"
 ```
 Create a Turnstile widget for the web/portal domains + `localhost`, then:
 ```sh
@@ -131,7 +131,7 @@ deploy-web / deploy-portal** buttons. Flip `when: manual` → `on_success` in
 - The API is stateless except the blob volume; scale-to-zero means ~$0 when idle.
 - Email: `smtp` adapter is MailHog/dev only (no auth). For **real delivery** use `mailgun`
   or `resend` (HTTP-API adapters). One switch fixes every flow: password reset, welcome,
-  receipts, gala statements. Also set `PORTAL_BASE_URL=https://chonk-portal.pages.dev` so
+  receipts, gala statements. Also set `PORTAL_BASE_URL=https://my.chonkcrm.com` so
   reset links resolve.
   - **Mailgun:** `MAIL_ADAPTER=mailgun`, `MAILGUN_API_KEY=…`, `MAILGUN_DOMAIN=mg.<domain>`,
     `MAIL_FROM=no-reply@mg.<domain>` (EU accounts also set `MAILGUN_BASE_URL=https://api.eu.mailgun.net/v3`).

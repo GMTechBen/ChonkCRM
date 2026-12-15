@@ -29,7 +29,7 @@ commands.
   `STRIPE_WEBHOOK_SECRET` on api+worker; `VITE_STRIPE_PUBLISHABLE_KEY` baked
   into the web build). Start in **test mode** first.
 - ☐ Register the webhook in the Stripe dashboard →
-  `https://chonk-api.fly.dev/webhooks/stripe`, copy signing secret.
+  `https://api.chonkcrm.com/webhooks/stripe`, copy signing secret.
 - ☐ End-to-end test-mode smoke: one-time donation, membership join, paid event
   registration, store purchase → confirm payment + order rows flip to
   `completed` and fees land.
@@ -104,7 +104,7 @@ off-session on each due date.
 ### Quick verify commands
 ```sh
 # webhook inert (expect 503 until STRIPE_WEBHOOK_SECRET set)
-curl -s -o /dev/null -w "%{http_code}\n" -XPOST https://chonk-api.fly.dev/webhooks/stripe
+curl -s -o /dev/null -w "%{http_code}\n" -XPOST https://api.chonkcrm.com/webhooks/stripe
 # api health
-curl -s -o /dev/null -w "%{http_code}\n" https://chonk-api.fly.dev/public/config
+curl -s -o /dev/null -w "%{http_code}\n" https://api.chonkcrm.com/public/config
 ```

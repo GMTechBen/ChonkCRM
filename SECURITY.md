@@ -33,7 +33,7 @@ Please include:
 
 In scope: the code in this repository and the official reference deployment.
 
-Out of scope: the public **demo instance** (`chonk-web.pages.dev` / `chonk-portal.pages.dev`)
+Out of scope: the public **demo instance** (`app.chonkcrm.com` / `my.chonkcrm.com`)
 is a throwaway environment that resets regularly and holds no real data — please don't run
 automated scanners or load tests against it. Report the *class* of issue instead; we'll
 verify it against a local build.
