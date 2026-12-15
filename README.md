@@ -1,6 +1,4 @@
-<p align="center">
-  <img src=".github/chonk.png" alt="Chonk the cat" width="160">
-</p>
+<img src=".github/chonk.png" alt="Chonk the cat" width="150" align="right">
 
 # Chonk
 
