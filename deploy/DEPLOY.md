@@ -46,6 +46,22 @@ flyctl ssh console --app <api-app> -C "/app/server"   # (or run `migrate seed` v
 > with the image, or temporarily set the worker/api CMD. For a throwaway test DB you
 > can also seed from your laptop with the Fly Postgres proxy (`flyctl proxy 5432 -a chonk-db`).
 
+### Reseed / blast the demo DB (repeatable)
+For a **throwaway demo DB**, reset it to a known state anytime — migrations +
+base seed (resets the `admin@chonk.local` password) + the canonical ~5,000-cat
+bulk dataset. Idempotent; schema preserved. Script: `deploy/reseed-demo.sh`.
+
+- **GitLab (one click):** play the manual **`reseed-prod-demo`** job on a green
+  `main` pipeline. Needs masked CI/CD variables `PROD_DATABASE_URL` and
+  `SEED_ADMIN_PASSWORD`.
+- **Local:** from the repo root, with `goose`/`psql`/Go on PATH —
+  ```sh
+  DATABASE_URL='<db-url>' SEED_ADMIN_PASSWORD='<pw>' sh deploy/reseed-demo.sh
+  ```
+
+⚠️ Destructive to demo data: overwrites the admin password and wipes+rebuilds
+`source='bulkseed'` rows. Never point it at a DB holding real data.
+
 ## 3. Worker app (optional for first test)
 Needed only for async automations/webhooks/journey/badge jobs (the live
 gala/auction flows + settlement emails run in the API). When you want it:
