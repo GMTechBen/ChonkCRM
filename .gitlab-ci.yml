@@ -247,3 +247,22 @@ deploy-portal:
     - cd apps/portal && npm ci --no-audit --no-fund
     - VITE_API_URL="$PUBLIC_API_URL" npm run build
     - npx wrangler pages deploy dist --project-name "$CF_PAGES_PORTAL" --branch main
+
+# ---------- reseed the demo DB (manual, main only) ----------
+# Blast the throwaway demo/prod DB back to a known state anytime: migrations +
+# base seed (resets admin@chonk.local's password) + the canonical bulk dataset.
+# Connects straight to Neon, so no Fly exec needed. Required CI/CD variables
+# (Settings → CI/CD → Variables, masked): PROD_DATABASE_URL, SEED_ADMIN_PASSWORD.
+# See deploy/reseed-demo.sh. NOTE: step 2 overwrites the admin password; step 3
+# wipes+rebuilds source='bulkseed' rows. Demo data only — never a real-data DB.
+reseed-prod-demo:
+  extends: .deploy
+  image: golang:1.25-alpine
+  before_script:
+    - apk add --no-cache git postgresql-client
+    - go install $GOOSE
+    - export PATH="$(go env GOPATH)/bin:$PATH"
+    - '[ -n "$PROD_DATABASE_URL" ] || { echo "set the PROD_DATABASE_URL CI variable"; exit 1; }'
+    - '[ -n "$SEED_ADMIN_PASSWORD" ] || { echo "set the SEED_ADMIN_PASSWORD CI variable"; exit 1; }'
+  script:
+    - DATABASE_URL="$PROD_DATABASE_URL" SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" sh deploy/reseed-demo.sh
