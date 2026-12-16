@@ -33,3 +33,6 @@ apps/web/tsconfig.tsbuildinfo
 
 # Maintainer-only notes (not for the public mirror)
 CLAUDE.local.md
+
+# Local deploy runbooks (maintainer-only; not for the public mirror)
+.claude/skills/
