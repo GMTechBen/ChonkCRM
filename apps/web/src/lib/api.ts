@@ -358,7 +358,7 @@ export interface WebhookDetail { id: string; url: string; events: string[]; is_a
 export interface WebhookDelivery { event: string; status: string; attempts: number; response_code?: number }
 export interface ConnectorRun { status: string; detail: string; at: string }
 export interface ConnectorDetail { id: string; name: string; kind: string; config: Record<string, unknown>; is_active: boolean; runs: ConnectorRun[] }
-export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean; event_types?: string[]; modules?: Record<string, boolean> }
+export interface OrgSettings { org_name: string; brand_color: string; currency: string; timezone: string; address: Record<string, unknown>; require_mfa: boolean; event_types?: string[]; modules?: Record<string, boolean>; ga_measurement_id?: string }
 export interface AuditEntry { action: string; entity_type: string; entity_id: string; actor: string; at: string }
 
 // ---- Community Hub: content + access ----
@@ -529,7 +529,7 @@ export const api = {
     submit: (slug: string, body: { first_name?: string; last_name?: string; email?: string; answers?: string; comment?: string; captcha_token?: string }) =>
       post<{ status: string }>(`/public/surveys/${slug}/submit`, body),
   },
-  publicConfig: () => get<{ turnstile_sitekey: string; stripe_publishable_key?: string; payment_mode?: string }>("/public/config"),
+  publicConfig: () => get<{ turnstile_sitekey: string; stripe_publishable_key?: string; payment_mode?: string; ga_measurement_id?: string }>("/public/config"),
   publicContent: () => get<PublicContentSection[]>("/public/content"),
   publicContentItem: (slug: string) => get<PublicContentItem>(`/public/content/${encodeURIComponent(slug)}`),
   publicGiving: {

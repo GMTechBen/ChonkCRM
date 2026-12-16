@@ -76,16 +76,33 @@ declare global {
       render: (el: HTMLElement, opts: Record<string, unknown>) => string;
       reset: (id?: string) => void;
     };
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
   }
 }
 
-interface PublicConfig { turnstile_sitekey: string }
+interface PublicConfig { turnstile_sitekey: string; ga_measurement_id?: string }
 let configPromise: Promise<PublicConfig> | null = null;
 function publicConfig(apiUrl: string): Promise<PublicConfig> {
   if (!configPromise) {
     configPromise = j<PublicConfig>(`${apiUrl}/public/config`).catch(() => ({ turnstile_sitekey: "" }));
   }
   return configPromise;
+}
+
+// Fire a GA4 conversion event into the HOST page's existing analytics. We never
+// inject our own GA script onto a third-party site — the host owns its analytics;
+// we only contribute the event when the host already has gtag or a dataLayer.
+// (On our own Hugo marketing site, which loads GA, embed conversions are captured
+// automatically.) No-op when the host has no analytics.
+function hostGAEvent(name: string, params: Record<string, unknown>): void {
+  try {
+    if (typeof window.gtag === "function") {
+      window.gtag("event", name, params);
+    } else if (Array.isArray(window.dataLayer)) {
+      window.dataLayer.push({ event: name, ...params });
+    }
+  } catch { /* analytics must never break a checkout */ }
 }
 
 let scriptPromise: Promise<void> | null = null;
@@ -251,6 +268,7 @@ export async function mountDonation(target: string | HTMLElement, opts: MountOpt
         }),
       });
       showOk(msg, `Thank you! Your ${state.recurring ? "monthly " : ""}gift of ${fmt(state.amount, currency)} was received (${res.status}).`);
+      hostGAEvent("donation_complete", { value: state.amount / 100, recurring: state.recurring, page: opts.pageSlug || opts.p2pSlug });
       give.textContent = "Donate again";
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
@@ -325,6 +343,7 @@ export async function mountMembership(target: string | HTMLElement, opts: Member
         body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), type_id: state.typeId, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, `Welcome! Your membership is ${res.status}.`);
+      hostGAEvent("membership_join", { type_id: state.typeId });
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
       join.textContent = "Join";
@@ -402,6 +421,7 @@ export async function mountEventSignup(target: string | HTMLElement, opts: Event
         body: JSON.stringify({ email: email.value, first_name: first || "", last_name: rest.join(" "), price_id: state.priceId || undefined, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, res.status === "waitlisted" ? "You're on the waitlist — we'll be in touch!" : "You're registered! See you there.");
+      hostGAEvent("event_signup", { event: opts.slug, status: res.status });
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");
       reg.textContent = "Register";
@@ -478,6 +498,7 @@ function buyCard(apiUrl: string, p: Product): HTMLElement {
         body: JSON.stringify({ variant_id: v.id, quantity: 1, email: email.value, method: "card", token: "tok_embed_demo", captcha_token: captcha.token() || undefined }),
       });
       showOk(msg, "Thank you! Your order is confirmed.");
+      hostGAEvent("purchase", { value: v.price_cents / 100, currency: v.currency, items: 1 });
       buy.textContent = "Bought ✓";
     } catch (e) {
       showErr(msg, e instanceof Error ? e.message : "Something went wrong");

@@ -489,6 +489,11 @@ function OrganizationTab() {
             <div className="space-y-1.5"><Label>State</Label><Input value={addr.state ?? ""} onChange={(e) => setAddr("state", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>ZIP</Label><Input value={addr.zip ?? ""} onChange={(e) => setAddr("zip", e.target.value)} /></div>
           </div>
+          <div className="space-y-1.5">
+            <Label>Google Analytics measurement ID</Label>
+            <Input value={f.ga_measurement_id ?? ""} placeholder="G-XXXXXXXXXX" onChange={(e) => setF({ ...f, ga_measurement_id: e.target.value.trim() })} />
+            <p className="text-xs text-muted-foreground">GA4 ID for the public giving/event/store pages and the marketing site only — never the staff admin or member portal. Leave blank to disable.</p>
+          </div>
           <Button onClick={() => save.mutate()} disabled={save.isPending}><Save className="h-4 w-4" /> Save</Button>
         </CardContent>
       </Card>

@@ -53,6 +53,8 @@ export function PublicDonateGeneral() {
         <PublicSuccess
           title="Thank you for your gift!"
           note={`Your ${recurring ? "monthly " : ""}donation of ${money(donate.data.amount_cents)} makes a real difference.`}
+          event="donation_complete"
+          eventParams={{ value: donate.data.amount_cents / 100, recurring, page: "general" }}
         />
       </PublicShell>
     );
