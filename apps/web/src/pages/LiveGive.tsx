@@ -32,7 +32,7 @@ export function LiveGive() {
     mutationFn: () => api.live.give(slug, { email, first_name: first, last_name: last, amount_cents: cents, level_id: levelId || undefined, anonymous: anon, captcha_token: captcha || undefined }),
   });
 
-  if (give.isSuccess) return <PublicShell><PublicSuccess title="Thank you for your gift!" note="Watch the big screen — your gift is on it now." /></PublicShell>;
+  if (give.isSuccess) return <PublicShell><PublicSuccess title="Thank you for your gift!" note="Watch the big screen — your gift is on it now." event="donation_complete" eventParams={{ value: cents / 100, method: "live", page: slug }} /></PublicShell>;
   if (snap.isError) return <PublicShell><p className="text-center text-muted-foreground">This event isn’t available.</p></PublicShell>;
 
   const levels = snap.data?.levels ?? [];

@@ -493,12 +493,15 @@ type OrgSettings struct {
 	// Modules is a sparse map of module-id -> enabled used by the Functionality
 	// Map. An absent key means enabled (default-on). nil on input = preserve.
 	Modules map[string]bool `json:"modules"`
+	// GAMeasurementID is the GA4 measurement ID (e.g. "G-XXXXXXXXXX") loaded on
+	// public pages + the marketing site only. Empty = analytics disabled.
+	GAMeasurementID string `json:"ga_measurement_id"`
 }
 
 func (s *Service) GetOrg(ctx context.Context) (*OrgSettings, error) {
 	var o OrgSettings
-	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa, event_types, modules FROM org_settings WHERE id`).
-		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA, &o.EventTypes, &o.Modules)
+	err := s.db.QueryRow(ctx, `SELECT org_name, brand_color, currency, timezone, address, require_mfa, event_types, modules, ga_measurement_id FROM org_settings WHERE id`).
+		Scan(&o.OrgName, &o.BrandColor, &o.Currency, &o.Timezone, &o.Address, &o.RequireMFA, &o.EventTypes, &o.Modules, &o.GAMeasurementID)
 	if err != nil {
 		return nil, err
 	}
@@ -527,12 +530,15 @@ func (s *Service) UpdateOrg(ctx context.Context, in OrgSettings) (*OrgSettings, 
 	if in.Modules != nil {
 		modulesArg = in.Modules
 	}
+	// ga_measurement_id is set directly (not COALESCE-preserved) so clearing the
+	// field intentionally disables analytics. The Settings form always round-trips
+	// the full object, so a direct set never clobbers it unintentionally.
 	_, err := s.db.Exec(ctx, `UPDATE org_settings SET
 		org_name=COALESCE(NULLIF($1,''),org_name), brand_color=COALESCE(NULLIF($2,''),brand_color),
 		currency=COALESCE(NULLIF($3,''),currency), timezone=COALESCE(NULLIF($4,''),timezone),
 		address=$5, require_mfa=$6, event_types=COALESCE($7, event_types),
-		modules=COALESCE($8, modules), updated_at=now() WHERE id`,
-		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA, in.EventTypes, modulesArg)
+		modules=COALESCE($8, modules), ga_measurement_id=$9, updated_at=now() WHERE id`,
+		in.OrgName, in.BrandColor, in.Currency, in.Timezone, in.Address, in.RequireMFA, in.EventTypes, modulesArg, in.GAMeasurementID)
 	if err != nil {
 		return nil, err
 	}

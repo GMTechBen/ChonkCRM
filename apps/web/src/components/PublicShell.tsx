@@ -1,10 +1,29 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { PublicNav } from "./PublicNav";
+import { api } from "@/lib/api";
+import { initGA, gaPageView, gaEvent } from "@/lib/ga";
 
 // Shared chrome for the public, unauthenticated Chonk pages (donate, join,
 // register, shop, survey). Deliberately standalone — no admin layout/auth.
 // Every public page gets the shared PublicNav at the top.
+//
+// This is also the ONLY place GA is loaded. Because it wraps public pages and
+// nothing authenticated, analytics can never fire on the staff admin or portal.
 export function PublicShell({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
+  const loc = useLocation();
+  useEffect(() => {
+    let cancelled = false;
+    api.publicConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        initGA(cfg.ga_measurement_id);
+        gaPageView(loc.pathname);
+      })
+      .catch(() => { /* analytics is best-effort; never block the page */ });
+    return () => { cancelled = true; };
+  }, [loc.pathname]);
   return (
     <div className="min-h-screen bg-muted/30">
       <PublicNav />
@@ -20,7 +39,14 @@ export function PublicShell({ children, wide }: { children: React.ReactNode; wid
   );
 }
 
-export function PublicSuccess({ title, note }: { title: string; note?: string }) {
+// PublicSuccess renders the shared confirmation state. Pass `event` to fire a
+// GA4 conversion on mount — params must stay PII-free (value/currency/slug only).
+export function PublicSuccess({ title, note, event, eventParams }: { title: string; note?: string; event?: string; eventParams?: Record<string, unknown> }) {
+  useEffect(() => {
+    if (event) gaEvent(event, eventParams);
+    // Fire once on mount; the success screen renders after the conversion completes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div className="flex flex-col items-center gap-3 py-8 text-center">
       <CheckCircle2 className="h-12 w-12 text-emerald-500" />

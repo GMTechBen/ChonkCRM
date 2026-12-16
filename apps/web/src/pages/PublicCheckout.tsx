@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ShoppingCart, Ticket, Heart, Trash2, CheckCircle2 } from "lucide-react";
 import { api, money, type CheckoutResult, type ShippingAddress } from "@/lib/api";
 import { PublicShell } from "@/components/PublicShell";
+import { gaEvent } from "@/lib/ga";
 import { Turnstile, useCaptchaRequired } from "@/components/Turnstile";
 import { useStripeCard, StripeCardField, stripeEnabled, usePaymentMode } from "@/components/StripeCard";
 import { useCart, lineCents, toPayload, type CartLine } from "@/lib/cart";
@@ -275,6 +276,12 @@ function OrderConfirmation({
 }) {
   const { result, items, shipping } = confirmation;
   const waitlisted = (result.registrations ?? []).filter((r) => r.status === "waitlisted");
+
+  // GA4 purchase conversion — PII-free: value, item count, order id only.
+  useEffect(() => {
+    gaEvent("purchase", { value: result.total_cents / 100, items: items.length, transaction_id: result.order_id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div>

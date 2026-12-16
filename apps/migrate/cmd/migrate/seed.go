@@ -126,6 +126,16 @@ func seed(ctx context.Context, db *pgxpool.Pool) error {
 		return fmt.Errorf("assign admin role: %w", err)
 	}
 
+	// Optional GA4 measurement ID — pin it at setup via SEED_GA_MEASUREMENT_ID
+	// (e.g. "G-XXXXXXXXXX"). Left unset, analytics stays off until configured in
+	// the Settings UI. Updates the single org_settings row seeded by migration.
+	if ga := os.Getenv("SEED_GA_MEASUREMENT_ID"); ga != "" {
+		if _, err := db.Exec(ctx,
+			`UPDATE org_settings SET ga_measurement_id=$1, updated_at=now() WHERE id`, ga); err != nil {
+			return fmt.Errorf("seed ga measurement id: %w", err)
+		}
+	}
+
 	// Sample custom field defs on contacts
 	customFields := []struct {
 		key, label, dataType, group, options string

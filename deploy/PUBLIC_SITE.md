@@ -80,6 +80,24 @@ Vite inlines `VITE_*` at build time, so each org's Pages build carries its own v
 
 The portal (`apps/portal`) and API are configured as documented in `deploy/DEPLOY.md`.
 
+## Analytics (GA4)
+
+Marketing analytics is wired into the **public** surfaces only — never the staff
+admin or the member portal (both authenticated + PII-heavy). Two independent knobs:
+
+| Surface | Where the measurement ID comes from | How it loads |
+|---|---|---|
+| **Public app pages** (`apps/web`: `/give`, `/join`, `/e`, `/shop`, `/checkout`, …) + **embed SDK** conversions | `org_settings.ga_measurement_id`, served at `GET /public/config` | Loaded by `PublicShell` only (scoped to public routes — admin routes never load GA). Set it in **Settings → Organization**, or at seed via `SEED_GA_MEASUREMENT_ID`. |
+| **Hugo marketing site** | `HUGO_PARAMS_GAMEASUREMENTID` build env var (Cloudflare Pages → Settings → Environment variables) | `partials/ga.html`, gated — renders nothing when the var is unset. **Not** committed to `hugo.toml`. |
+
+- A GA4 ID (`G-XXXXXXXXXX`) is public by nature (it ships to browsers); we still
+  keep it out of source — in the DB for the app, in a build env var for Hugo.
+- Clearing the Settings field disables analytics on the app/embed with no deploy.
+- Conversion events fired: `donation_complete`, `membership_join`, `event_signup`,
+  `purchase` — all PII-free (value/slug/counts only). The embed SDK does **not**
+  inject its own GA onto third-party sites; it emits events into the host page's
+  existing `gtag`/`dataLayer` when present.
+
 ## New-org setup checklist (Model B)
 1. **Fork/duplicate** the repos; set the module/brand name.
 2. **API** (Fly): create the app + worker, set DB/secrets (`MAIL_ADAPTER`, Stripe, Turnstile,
@@ -91,6 +109,9 @@ The portal (`apps/portal`) and API are configured as documented in `deploy/DEPLO
    (and/or embed widgets per above).
 6. **DNS/CORS**: point all subdomains; add every public origin to the API's `CORS_ORIGINS`.
 7. **Content**: seed the org's content pages (CMS), donation pages, events, products.
+8. **Analytics** (optional): set the GA4 ID in Settings → Organization (or
+   `SEED_GA_MEASUREMENT_ID` at seed), and `HUGO_PARAMS_GAMEASUREMENTID` on the Hugo
+   Pages project. See **Analytics (GA4)** above.
 
 ## Notes / follow-ups
 - The in-app `/home` + full nav remain available for **standalone** orgs; `companion` orgs

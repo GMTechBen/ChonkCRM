@@ -32,8 +32,11 @@ export function PublicJoin() {
     },
   });
 
-  if (join.isSuccess) return <PublicShell><PublicSuccess title="Welcome to Chonk!" note="Your membership is active. Check your email for a welcome message." /></PublicShell>;
   const list = (types.data ?? []).slice().sort((a, b) => a.price_cents - b.price_cents);
+  if (join.isSuccess) {
+    const chosen = list.find((t) => t.id === typeId);
+    return <PublicShell><PublicSuccess title="Welcome to Chonk!" note="Your membership is active. Check your email for a welcome message." event="membership_join" eventParams={{ type_id: typeId, value: chosen ? chosen.price_cents / 100 : undefined }} /></PublicShell>;
+  }
 
   return (
     <PublicShell wide>

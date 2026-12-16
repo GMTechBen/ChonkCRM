@@ -863,16 +863,17 @@ type OrderItem struct {
 }
 
 type OrgSetting struct {
-	ID         bool               `json:"id"`
-	OrgName    string             `json:"org_name"`
-	BrandColor string             `json:"brand_color"`
-	Currency   string             `json:"currency"`
-	Timezone   string             `json:"timezone"`
-	Address    []byte             `json:"address"`
-	RequireMfa bool               `json:"require_mfa"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	EventTypes []string           `json:"event_types"`
-	Modules    []byte             `json:"modules"`
+	ID              bool               `json:"id"`
+	OrgName         string             `json:"org_name"`
+	BrandColor      string             `json:"brand_color"`
+	Currency        string             `json:"currency"`
+	Timezone        string             `json:"timezone"`
+	Address         []byte             `json:"address"`
+	RequireMfa      bool               `json:"require_mfa"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	EventTypes      []string           `json:"event_types"`
+	Modules         []byte             `json:"modules"`
+	GaMeasurementID string             `json:"ga_measurement_id"`
 }
 
 type P2pPage struct {

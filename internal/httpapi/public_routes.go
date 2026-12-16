@@ -30,6 +30,7 @@ func registerPublic(api huma.API, d Deps) {
 			TurnstileSitekey     string `json:"turnstile_sitekey"`
 			StripePublishableKey string `json:"stripe_publishable_key"`
 			PaymentMode          string `json:"payment_mode"`
+			GAMeasurementID      string `json:"ga_measurement_id"`
 		}
 	}, error) {
 		out := &struct {
@@ -37,6 +38,7 @@ func registerPublic(api huma.API, d Deps) {
 				TurnstileSitekey     string `json:"turnstile_sitekey"`
 				StripePublishableKey string `json:"stripe_publishable_key"`
 				PaymentMode          string `json:"payment_mode"`
+				GAMeasurementID      string `json:"ga_measurement_id"`
 			}
 		}{}
 		out.Body.TurnstileSitekey = d.TurnstileSitekey
@@ -44,6 +46,11 @@ func registerPublic(api huma.API, d Deps) {
 		// "stripe" | "mock" | "manual" — lets the checkout UI complete paid orders in
 		// mock/demo mode (no real charge) without a Stripe publishable key.
 		out.Body.PaymentMode = d.PaymentMode
+		// GA4 measurement ID for public pages only. Fail soft: a settings read error
+		// must never break public config (and thus the public pages themselves).
+		if org, err := d.Admin.GetOrg(ctx); err == nil {
+			out.Body.GAMeasurementID = org.GAMeasurementID
+		}
 		return out, nil
 	})
 
