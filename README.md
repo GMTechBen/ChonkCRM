@@ -78,6 +78,22 @@ migration), plus a live "raise-the-paddle" fundraising/auction platform. The sta
 
 Contributor guide (conventions, migration/sqlc workflow, gotchas): [`CLAUDE.md`](CLAUDE.md).
 
+## Deploy
+
+Three independent deploy targets — keep them distinct:
+
+| Target | What | Flow | Runbook |
+|---|---|---|---|
+| **Marketing site** | Hugo brand/content site (`chonkcrm.com`) | Separate `chonkhugo` repo → push → Cloudflare Pages auto-builds | [`deploy/PUBLIC_SITE.md`](deploy/PUBLIC_SITE.md) |
+| **CRM app** | API + worker + web + portal | **GitLab** = the real platform: push runs CI; deploy to Fly.io (API/worker) + Cloudflare Pages (admin/portal) is a manual step; migrations auto-apply on API deploy | [`deploy/DEPLOY.md`](deploy/DEPLOY.md) |
+| **GitHub** | public mirror of the CRM repo | push-only mirror — **no** pipelines/deploys run here | — |
+
+Demo DB reseed (admin + ~5,000-row dataset) is repeatable via the `reseed-prod-demo`
+CI job or [`deploy/reseed-demo.sh`](deploy/reseed-demo.sh).
+
+> **Maintainers:** each flow has a local Claude Code skill (gitignored) encoding the
+> exact steps — `/deploy-marketing`, `/deploy-crm-gitlab`, `/deploy-crm-github`.
+
 ## Community, bugs & feature requests
 
 Code and community live on **GitHub** (`github.com/GMTechBen/ChonkCRM`) — open issues and
