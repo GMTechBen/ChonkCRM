@@ -53,7 +53,8 @@ bulk dataset. Idempotent; schema preserved. Script: `deploy/reseed-demo.sh`.
 
 - **GitLab (one click):** play the manual **`reseed-prod-demo`** job on a green
   `main` pipeline. Needs masked CI/CD variables `PROD_DATABASE_URL` and
-  `SEED_ADMIN_PASSWORD`.
+  `SEED_ADMIN_PASSWORD`; optionally `SEED_GA_MEASUREMENT_ID` (the GA4 `G-…` id) to
+  set analytics on the public pages in the same pass.
 - **Local:** from the repo root, with `goose`/`psql`/Go on PATH —
   ```sh
   DATABASE_URL='<db-url>' SEED_ADMIN_PASSWORD='<pw>' sh deploy/reseed-demo.sh
